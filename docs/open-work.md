@@ -20,7 +20,9 @@ The owner's scope is items 6–8, reported at the P2 exit. The efficiency rules 
      EMS and protection modules dropped.
    - The donor's translator rules into `AGENTS.md`.
    - `docs/phases.md` and `docs/translator-design.md` copied, each decision marked kept
-     or changed. `docs/upstream.md` started.
+     or changed. The faithfulness-seam rule (`docs/faithfulness-seam.md`) written, with
+     how a hand-optimised routine replaces a generated one later and is checked at its
+     boundary (`docs/design.md`, Approach). `docs/upstream.md` started.
    - The result ledger (F4) and the bounded runner (F5).
    - **Acceptance:**
      - `make test` and `make test-sabotage` pass on the synthetic corpora;

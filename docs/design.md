@@ -12,7 +12,7 @@ Only the owner changes this table. The owner settled every row in the decision r
 | Earlier work to build on | The learnings of Secret Weapons of the Luftwaffe, Wing Commander 2, X-Wing and AmigaXDev are taken into account (owner, 2026-11-19); [port plan](port-plan.md) |
 | Current scope | Steps 6–8 of the [port plan](port-plan.md#steps): P0 import, the reference loop and the static and live map, reported at the P2 exit (owner, 2026-11-19) |
 | Base version | The 1992 floppy release, serial `CMO-1BB-102`, as the disks hold it (owner, 2026-11-19); [source inventory](source-inventory.md) |
-| Approach | Offline translation to 68k assembly with a 386/32-bit front end for the stub and the protected-mode segment (owner, 2026-11-19). Evidence: a home-grown DOS extender, 32-bit flat code, no x87 ([source inventory](source-inventory.md)) |
+| Approach | Offline translation to 68k assembly with a 386/32-bit front end for the stub and the protected-mode segment, as the main mechanism (owner, 2026-11-19). Hot routines will later be hand-optimised where needed (owner, 2026-11-19): the generated code is the baseline, a replacement is chosen from the target profile (F9) and validated against the original's state at the routine's boundary, so the translator and runtime keep routine boundaries replaceable from P0. Evidence: a home-grown DOS extender, 32-bit flat code, no x87 ([source inventory](source-inventory.md)) |
 | Donor port | X-Wing at its pinned HEAD for the translator, runtime, harness and reference loop, with WC2's later harness fixes where X-Wing lacks them; SWOTL for the release tooling and the FM re-hoster; WC2 for the Sound Blaster model (owner, 2026-11-19) |
 | Amiga CPU | 68030 minimum (owner, 2026-11-19). The DERIVED estimate is about 1 frame/s on a 68030/50 before speed work ([feasibility](feasibility.md#frame-time-open-work-4a)); step 12 measures it, and a contradiction returns to the owner then |
 | Chipset | AGA (owner, 2026-11-19): 256 colours through c2p |
@@ -22,7 +22,7 @@ Only the owner changes this table. The owner settled every row in the decision r
 | Reference machine | DOSBox-X (`make dos-tree`), 386 normal core at a fixed 30,000 cycles/ms, 4 MB, XMS on, EMS off, Sound Blaster Pro 2 at 220h/IRQ 7/DMA 1 with AdLib music (owner, 2026-11-19); [feasibility](feasibility.md#the-reference-machine) |
 | Memory contract | Little-endian guest RAM: guest byte x at host base+x, words and longs swapped on access (owner, 2026-11-19). Chosen on DERIVED instruction counts; the timed probe had no valid time base ([feasibility](feasibility.md#the-memory-contract-open-work-4e)) |
 | Validation policy | The efficiency rules F1–F11 as written in the [port plan](port-plan.md#how-this-port-stays-fast) (owner, 2026-11-19) |
-| Alpha scope | Boot, title, menus, attract flights and the training missions from generated code, matching the reference (owner, 2026-11-19) |
+| Alpha scope | Boot, title and menus to in-game flight from generated code: the player can fly and shoot (owner, 2026-11-19). Completing missions is not required |
 
 ## Faithfulness boundary
 
