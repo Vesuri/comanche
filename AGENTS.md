@@ -1,13 +1,14 @@
 # Comanche
 
 Amiga port of Comanche, from the owner's three-floppy DOS
-release. Current state: the evidence phase of the plan (`docs/port-plan.md`, steps 1–4) is
-done. The disks are inventoried (`make inspect`). The patched reference DOSBox-X builds
+release. Current state: the evidence phase and the owner decision round of the plan
+(`docs/port-plan.md`, steps 1–5) are done. The disks are inventoried (`make inspect`). The patched reference DOSBox-X builds
 (`make dos-emulator`), and the original installs, configures and runs under it
 (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit protected-mode
 code behind a home-grown DOS extender (MEASURED by census and trace). The measurements
-are in `docs/feasibility.md`. The approach, the donor port, the target and the other
-owner decisions are open (`docs/design.md`). Read `docs/open-work.md` first.
+are in `docs/feasibility.md`. The owner chose offline translation with X-Wing as the donor,
+little-endian guest RAM, and a 68030/AGA/8 MB target (`docs/design.md`). Next is the P0
+import. Read `docs/open-work.md` first.
 
 ## Rules
 
@@ -57,7 +58,7 @@ owner decisions are open (`docs/design.md`). Read `docs/open-work.md` first.
   at genuine decision points; proceed on documented defaults otherwise.
 
 The donor's translator rules and phase gates are copied into this file and
-`docs/phases.md` in P0, once the owner has chosen the approach (open work).
+`docs/phases.md` in P0 (open work 6).
 
 ## Validation scope
 

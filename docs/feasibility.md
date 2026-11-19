@@ -1,10 +1,11 @@
 # Feasibility
 
 What the original does on the reference machine, measured before the owner decision
-round (open work 5). Each figure names its workload and instrument. Addresses are
-`(root, offset)` in COMANCHE.EXE's unpacked load image (`docs/source-inventory.md`). All
-runs are under the patched DOSBox-X (`make dos-tree`) on a fresh copy of the configured
-install. They live in `ref/dosbox/runs/` and are not committed.
+round (port plan step 5; the choices are in `docs/design.md`). Each figure names its
+workload and instrument. Addresses are `(root, offset)` in COMANCHE.EXE's unpacked load
+image (`docs/source-inventory.md`). All runs are under the patched DOSBox-X
+(`make dos-tree`) on a fresh copy of the configured install. They live in
+`ref/dosbox/runs/` and are not committed.
 
 ## The reference machine
 
@@ -63,7 +64,7 @@ frame's first wait. Wait is the time in the retrace poll.
   68030, before any HLE of the renderer.
 - Comanche's code is flat 32-bit, which may lower more cheaply than the siblings'
   segmented code. That is a separate question for step 12's profile.
-- This is the figure that decides the CPU row (open work 5).
+- The owner set a 68030 minimum against this figure; step 12 measures the target.
 
 ## Where the time goes (open work 4a, 4e)
 
@@ -193,6 +194,6 @@ excluding the shared stepping:
 
 Weighted by the measured mix (byte 24.7–26.6%, dword 9.2%), the access lowering costs about
 61–63 instructions per 100 x86 instructions for LE and about 102–107 for REV. LE is the
-cheaper contract by instruction count (DERIVED, no cycle cost). A timed comparison needs a cycle-unit
-instrument such as SWOTL's profiler-based `amiga/cost_probe.sh`; item 5 states this
-alongside the recommendation.
+cheaper contract by instruction count (DERIVED, no cycle cost). A timed comparison needs
+a cycle-unit instrument such as SWOTL's profiler-based `amiga/cost_probe.sh`. The owner
+chose LE on these counts.

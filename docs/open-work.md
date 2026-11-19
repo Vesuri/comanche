@@ -1,31 +1,18 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–4 are done:
+Steps 1–5 are done:
 - the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
 - the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
   `make dos-tree`);
 - the original installs and configures (`make dos-install`, `make dos-control`,
   `make dos-configure`; `make dos-play` and `make dos-shell` open it);
-- step 4's figures are in [feasibility](feasibility.md).
+- step 4's figures are in [feasibility](feasibility.md);
+- the owner's choices from the decision round are in [design](design.md).
 
-Item 5 brings the owner the evidence for their decisions. The efficiency rules F1–F11
+The owner's scope is items 6–8, reported at the P2 exit. The efficiency rules F1–F11
 ([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
-5. **The owner decision round** (step 5). Put every open row of `docs/design.md` to the
-   owner in one round, each with a recommended default and the evidence from items 1–4:
-   - the approach (translation with a 386/32-bit front end), and the donor and its commit;
-   - the memory contract ([feasibility](feasibility.md#the-memory-contract-open-work-4e)):
-     LE wins by instruction count (DERIVED). The timed probe has no valid time base on
-     either FS-UAE machine, so a cycle-unit probe (SWOTL's `amiga/cost_probe.sh`) is the
-     timed check if the owner wants one;
-   - CPU, chipset, memory and sound: a flight frame is 0.79–0.92 M cycles of work on the
-     reference machine ([feasibility](feasibility.md#frame-time-open-work-4a));
-   - copy protection;
-   - the validation policy F1–F11;
-   - the alpha scope.
-
-   **Acceptance:** the owner's choices are in `docs/design.md`.
 6. **P0 import** (step 6), one commit.
    - The donor's translator, runtime, harness and tests at its pinned commit, with WC2's
      later fixes where the donor lacks them (port plan F3).
