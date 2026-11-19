@@ -20,11 +20,25 @@ their SHA-256 and `make verify-input` / `make dos-disks` check them before use.
 Each image is 1,474,560 bytes, the size of a raw 1.44 MB (80 × 2 × 18 × 512) floppy
 (MEASURED by size only).
 
-## Not yet known
+## First look (INFERRED)
 
-Nothing past the sizes and hashes has been examined here. Another session compared
-versions of the Comanche disk images and left an untracked LZEXE 0.91 unpacker in
-`tools/unlzexe.py`; its findings are not recorded and are INFERRED until re-derived. Open
-work item 1 records, with evidence classes: the volume labels and file systems, the file
-list of each disk, the installer and any archive format, the release (title, version, date,
-language), the executables and their packers, the drivers, and what the installer writes.
+A scratch scan outside the repo found the points below; open work 1 re-derives them
+reproducibly with `make inspect`. Until then they are INFERRED.
+
+- **Installer.** Disk 1 holds `INSTALL.BAT`, `COPYR.EXE` (the hard-disk install program),
+  `LHA.EXE`, `LHA.DOC`, `READ.ME` and `OVERKILL.002`. Disks 2 and 3 hold `OVERKILL.001`
+  and `OVERKILL.000`. The batch joins the three into an LHA 2.x self-extracting archive of
+  92 files, runs it, and then runs `SOUNDSET`.
+- **Release.** The executable's strings name "Comanche Maximum Overkill", "Copyright 1992
+  NovaLogic, Inc." and serial `CMO-1BB-102`. The archive's members are dated 1992-11-24.
+- **Other copies of this release.** Two other image sets compared outside the repo, not
+  supplied here, held earlier builds of the same program: 1992-10-29 (serial
+  `CMO-1B7-102`) and 1992-11-03 (`UBI-1B7-102`). This set is the latest of the three.
+  The later build adds the DMA choice to `SOUNDSET`, changes mission 0, and lengthens
+  `READ.ME`.
+- **Executables.** `COMANCHE.EXE` and `SOUNDSET.EXE` are LZEXE 0.91-packed. The game is
+  a 16-bit real-mode stub with its own DOS extender, running 32-bit protected-mode code
+  over flat 4 GB selectors, with XMS for memory above 1 MB
+  ([port plan](port-plan.md#what-comanche-is-at-first-look)).
+- **Requirements, as `READ.ME` states them.** A 386/486 with 4 MB; 500 KB conventional and
+  3 MB XMS; no EMS emulators; a VGA card; 12 MB free to install.

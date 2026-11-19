@@ -1,10 +1,11 @@
 # Comanche
 
 Amiga port of Comanche, from the owner's three-floppy DOS
-release. Current state: project setup only. The owner's archive and its three floppy images
-are pinned and extracted (`make dos-disks`); nothing has been installed, run or analysed.
-The approach, the donor port, the target and the other owner decisions are open
-(`docs/design.md`). Read `docs/open-work.md` first.
+release. Current state: project setup and a proposed plan (`docs/port-plan.md`). The owner's
+archive and its three floppy images are pinned and extracted (`make dos-disks`); nothing
+has been installed or run. A first look found 32-bit protected-mode code behind a
+home-grown DOS extender (INFERRED). The approach, the donor port, the target and the other
+owner decisions are open (`docs/design.md`). Read `docs/open-work.md` first.
 
 ## Rules
 
