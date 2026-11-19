@@ -27,6 +27,8 @@ make dos-configure  # the original SOUNDSET; CONFIGURE PASS
 make dos-play       # play the original in a window (CYCLES=, SOUND=adlib|none)
 make dos-shell      # the same machine at a DOS prompt in C:\COMANCHE
 make dos-run RUN=name ARGS="--time-limit 60 ..."   # a headless traced run
+make dos-reference  # gate 1: ten milestones, image proof and pins; MILESTONES PASS (about 65 s)
+make dos-reference-sabotage  # every planted defect of dos-reference must be caught
 make dos-oracle     # the unpatched debug DOSBox-X the boundary corpus checks against
 make test           # decoder, x86 and 68020 differentials, blocks, guards, unit tests
 make test-sabotage  # every planted defect of make test must be caught

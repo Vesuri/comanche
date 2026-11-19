@@ -130,7 +130,7 @@ def main() -> int:
                '-set', f'dosbox captures={run / "capture"}']
     for setting in MACHINE + ['cpu turbo=true'] + args.set:
         command += ['-set', setting]
-    command += ['-c', f'mount c "{run / "c"}"']
+    command += ['-c', 'mount c c']  # relative to cwd=run: guest memory holds no host path
     for line in LAUNCH[:-1] + [(LAUNCH[-1] + ' ' + args.args).strip()]:
         command += ['-c', line]
     command += ['-c', 'exit']

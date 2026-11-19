@@ -22,13 +22,14 @@ header; "adapted" in it points here.
 | `amiga/Makefile`, `run.sh`, `debug.sh`, `milestone.gdb.in` | copied; `audio.gdb.in` not imported; `amiga/env.sh` was already here |
 | `tools/comanche_model.py` | from X-Wing `tools/xwing_model.py`: the trace readers only |
 | `tools/hunk_relocs.py`, `tools/build_dosbox_x_debug.sh` | copied |
+| `tools/reference.py`, `tools/load_image.py`, `tools/snap_png.py` | adapted in P1 (changes below); `reference/milestones.csv` and `tools/root_model.py` written here |
 | `docs/phases.md`, `docs/translator-design.md` | rewritten from X-Wing's: each gate and decision marked kept or changed |
 | `Makefile` | X-Wing's gate targets merged into the existing one, behind `tools/ledger.py` |
 
 Not imported (port plan F10, take less): X-Wing's overlay check, sweep, surface, census,
-code-writes and seeds tools (P2 takes what it needs then), its reference loop and image
-tools (P1), its sound checks and the FM re-hoster (P7 takes SWOTL's, [design](design.md)),
-the release and WHDLoad tools (P9), the Macintosh tools.
+code-writes and seeds tools (P2 takes what it needs then), its sound checks and the FM
+re-hoster (P7 takes SWOTL's, [design](design.md)), the release and WHDLoad tools (P9), the
+Macintosh tools.
 
 ## Local changes
 
@@ -58,6 +59,10 @@ the release and WHDLoad tools (P9), the Macintosh tools.
 | `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
 | `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
 | `tools/build_dosbox_x_debug.sh` | `COM_DOSBOX_X_*` and `~/.local/src/comanche-dosbox-x*` | the rename |
+| `tools/reference.py` | Comanche's sites (`entry`, `pm`, `frame`, `keys`); pins of all 4 MB of RAM, VRAM except in text mode, DAC and written files; split into `check` and `compare` for `tools/test_reference.py`; a passing run's directory is removed unless `--keep` | the 32-bit game uses XMS; the sabotage plants |
+| `tools/load_image.py` | the root's model is the LZEXE unpack (`tools/root_model.py`): the stub's writes must equal the model, system writers explain bytes, the GDT/IDT layout is checked; no overlays | Comanche has one module behind LZEXE |
+| `tools/snap_png.py` | unchained 256-colour pages with an 82-byte stride; `--chain4` for mode 13h | Comanche's display |
+| `tools/pc_run.py` | C: is mounted as the relative `c` (cwd is the run) | the absolute host path left a byte in guest RAM, so pins depended on the checkout path |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's

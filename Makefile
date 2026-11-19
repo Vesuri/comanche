@@ -3,7 +3,8 @@ SHELL := /bin/bash
 ENV := . amiga/env.sh &&
 
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
-	dos-install dos-control dos-configure dos-play dos-shell dos-run contract-probe \
+	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
+	dos-reference-sabotage contract-probe \
 	dos-oracle gen gen-check gen-fresh test test-sabotage host amiga smoke smoke-sabotage affected
 
 help:
@@ -20,6 +21,8 @@ help:
 	@echo 'make dos-play       play the configured original in a window (CYCLES=, SOUND=adlib|none)'
 	@echo 'make dos-shell      the same machine at a DOS prompt in C:\COMANCHE'
 	@echo 'make dos-run RUN=name ARGS="..."   one headless traced run (tools/pc_run.py)'
+	@echo 'make dos-reference  gate 1: the ten milestones, image proof and pins; MILESTONES PASS'
+	@echo 'make dos-reference-sabotage  every planted defect of dos-reference must be caught'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make dos-oracle     build the unpatched debug DOSBox-X the boundary corpus checks against'
 	@echo 'make gen            translate the modules in scope -> build/gen (none before P2)'
@@ -73,6 +76,22 @@ dos-shell:
 
 dos-run:
 	@$(ENV) python3 tools/pc_run.py $(RUN) $(ARGS)
+
+# Gate 1 (tools/reference.py): through the ledger on its own inputs, not the translator's.
+COM_DOSBOX_X_SRC ?= $(HOME)/.local/src/comanche-dosbox-x
+REF_IN = --input tools/reference.py --input tools/load_image.py --input tools/root_model.py \
+	--input tools/unlzexe.py --input tools/comanche_model.py --input tools/pc_run.py \
+	--input tools/dos_reference.py --input tools/dosbox_x.py --input tools/pins.py \
+	--input tools/ledger.py --input reference --input manifest/milestones.sha256 \
+	--input tmp/dos/configured \
+	--tool 'python3 -c "import sys, capstone; print(sys.version, capstone.__version__)"' \
+	--tool 'shasum -a 256 "$(COM_DOSBOX_X_SRC)/src/dosbox-x"' --limit 600 --stall 300
+dos-reference:
+	@$(ENV) python3 tools/ledger.py run dos-reference $(REF_IN) -- \
+		python3 tools/reference.py --jobs $(JOBS)
+dos-reference-sabotage:
+	@$(ENV) python3 tools/ledger.py run sabotage-reference $(REF_IN) \
+		--input tools/test_reference.py -- python3 tools/test_reference.py
 
 contract-probe:
 	@amiga/contract_probe.sh

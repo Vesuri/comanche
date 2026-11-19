@@ -1,0 +1,11 @@
+name,after,keys,snapshots,time_limit,vga_mode,files
+m01-boot,,,entry pm,30,03,
+m02-logo,,,frame#100 frame#20,60,12,
+m03-title,,,frame#550 frame#30,60,12,
+m04-attract-external,,,frame#1000 frame#30,90,12,
+m05-attract-cockpit,,,frame#1450 frame#30,90,12,
+m06-attract-second,,,frame#2350 frame#30,150,12,
+m07-pilots,,frame#685=enter,keys#500000 keys#100000,60,12,
+m08-main-menu,m07-pilots,keys#500000=up keys#500000=up keys#500000=enter,keys#500000 keys#100000,60,12,
+m09-briefing,m08-main-menu,keys#500000=enter keys#500000=enter keys#500000=enter,keys#500000 keys#100000,90,12,
+m10-mission-start,m09-briefing,keys#500000=enter,frame#60 frame#30,120,12,COMANCHE.NAM

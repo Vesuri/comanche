@@ -1,0 +1,32 @@
+Comanche: a snapshot holds all of guest RAM (the XMS block lies above 1 MB) and the 32-bit
+registers, CR0, the code size and segment bases, and the GDTR and IDTR (gate 1 image proof).
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -618,8 +618,9 @@
+ 	const std::string dir = Path("snap-" + t.name);
+ 	mkdir(dir.c_str(), 0755);
+ 	const std::string prefix = "snap-" + t.name + "/";
+-	/* the EMS page frame through its page handlers: the mapped pages */
+-	std::vector<uint8_t> ram(MemBase, MemBase + 0x100000);
++	/* All of guest RAM (conventional and extended: the game keeps its XMS block above
++	 * 1 MB); the EMS page frame through its page handlers: the mapped pages. */
++	std::vector<uint8_t> ram(MemBase, MemBase + MEM_TotalPages() * 4096);
+ 	for (uint32_t a = 0xe0000; a < 0xf0000; ++a) ram[a] = mem_readb(a);
+ 	WriteFile(prefix + "ram.bin", ram.data(), ram.size());
+ 	if (vga.mem.linear) WriteFile(prefix + "vram.bin", vga.mem.linear, vga.mem.memsize);
+@@ -638,6 +639,15 @@
+ 		        (uint16_t)reg_eip, SegValue(ds), SegValue(es), SegValue(ss),
+ 		        (uint16_t)reg_flags);
+ 		fprintf(f, "load_seg=%04x vga_mode=%02x\n", load_seg, mem_readb(0x449));
++		/* 32-bit state: the game's protected-mode code and its descriptor tables. */
++		fprintf(f, "eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ebp=%08x esp=%08x\n",
++		        reg_eax, reg_ebx, reg_ecx, reg_edx, reg_esi, reg_edi, reg_ebp, reg_esp);
++		fprintf(f, "eip=%08x eflags=%08x cr0=%08x pmode=%d code_big=%d cs_base=%08x ds_base=%08x ss_base=%08x\n",
++		        reg_eip, (uint32_t)reg_flags, (uint32_t)cpu.cr0, cpu.pmode ? 1 : 0, cpu.code.big ? 1 : 0,
++		        (uint32_t)SegPhys(cs), (uint32_t)SegPhys(ds), (uint32_t)SegPhys(ss));
++		fprintf(f, "gdt_base=%08x gdt_limit=%04x idt_base=%08x idt_limit=%04x\n",
++		        (uint32_t)cpu.gdt.GetBase(), (uint32_t)cpu.gdt.GetLimit(),
++		        (uint32_t)cpu.idt.GetBase(), (uint32_t)cpu.idt.GetLimit());
+ 		fclose(f);
+ 	}
+ 	if (auto *f = fopen(Path(prefix + "residency.csv").c_str(), "w")) {

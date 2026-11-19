@@ -197,3 +197,79 @@ Weighted by the measured mix (byte 24.7–26.6%, dword 9.2%), the access lowerin
 cheaper contract by instruction count (DERIVED, no cycle cost). A timed comparison needs
 a cycle-unit instrument such as SWOTL's profiler-based `amiga/cost_probe.sh`. The owner
 chose LE on these counts.
+
+## The reference loop and the root image (gate 1)
+
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs ten
+milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
+Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
+- `frame` (root, 17408h), the page flip, runs once per displayed frame;
+- `keys` (root, 1A252h) is the keyboard poll every menu calls (the menus do not flip
+  pages through 17408h).
+
+The checks:
+- each run ends at its last snapshot;
+- consecutive snapshots differ;
+- every snapshot passes the image proof;
+- the last snapshot's RAM (all 4 MB), VRAM, DAC and any written file equal
+  `manifest/milestones.sha256`.
+
+A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.py`) plants
+13 defects into copies of real runs and requires each to be caught. The whole set takes
+65 s on 10 jobs (MEASURED).
+
+| Milestone | Reached by | Scene (VRAM rendered with `tools/snap_png.py`) |
+|---|---|---|
+| m01-boot | the unpacked entry, then the protected-mode entry | text mode |
+| m02-logo | 120 frames | the NovaLogic logo |
+| m03-title | 580 frames | the title helicopter |
+| m04-attract-external | 1,030 frames | attract flight 1, external view |
+| m05-attract-cockpit | 1,480 frames | attract flight 1, cockpit |
+| m06-attract-second | 2,380 frames | attract flight 2 |
+| m07-pilots | Enter at frame 685 | the pilot roster |
+| m08-main-menu | Up, Up, Enter (pilot Samuel Stinger) | the main menu |
+| m09-briefing | Enter ×3: Begin Mission, Comanche Training, Oil Tank Holiday | the briefing |
+| m10-mission-start | Enter ("I accept"), 90 frames | on the pad in the cockpit; `COMANCHE.NAM` written |
+
+With no input the attract loop is: the logo (frames 100–200), the title helicopter
+(300–800), flight 1 (900–1600), the RAH-66 info screen (1700–1900), flight 2 (2000–2800),
+then again (MEASURED, frames counted at the flip).
+
+**Reproduction.** Two invocations with different run names give all 30 pins equal
+(MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
+the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
+host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at
+another path would not have matched.
+
+**The image proof** (`tools/load_image.py`, the model in `tools/root_model.py`). All
+MEASURED:
+- The loader is LZEXE 0.91 (`tools/unlzexe.py`), loaded at segment 0824h. Its stub
+  copies itself to paragraph load + CS + inc, here linear 66D70h–66F24h. From there it
+  unpacks the image up from the load segment, adds the load segment to each relocation
+  word, and jumps to the unpacked entry, (root, 09BCh).
+- At that entry, all 387,584 image bytes equal the model, and the stub wrote every one.
+- At every later snapshot, each byte that differs from the model has a CPU writer:
+  - the game's code (data, or self-modified executed bytes: 580 by 195 writers in
+    m10-mission-start);
+  - system code (BIOS, DOS and interrupt frames on the game's stack);
+  - or the traced DOS read that put it there.
+
+  A byte the stub wrote last must equal the model.
+
+The real-mode code builds a GDT at (root, 0), limit 3Fh, and an IDT at (root, 70h), limit
+7FFh. It enters protected mode at (root, 2D38h) with CS = 20h. The descriptors, which
+every snapshot after that must match:
+
+| Selector | Base | Limit | Kind |
+|---|---|---|---|
+| 08h | load + 1800h | FFFFFh pages | 32-bit data |
+| 10h | load | FFFFh | 16-bit code (the real-mode image) |
+| 18h | load + 1800h | FFFFh | 16-bit data |
+| 20h | load + 1800h | FFFFFh pages | 32-bit code |
+| 28h | A0000h | FFFFh | data (the VGA window) |
+| 30h | 0 | FFFFFh pages | flat data |
+| 38h | the locked XMS block (its linear address kept at (root, 48h)) | FFFFFh pages | data |
+
+So a 32-bit offset is (root, EIP + 1800h). Every IDT gate is a 32-bit interrupt gate into
+20h or, once the game installs them, a 16-bit interrupt gate into 10h, and each targets the
+image.
