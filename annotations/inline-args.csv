@@ -1,0 +1,6 @@
+module,callee,kind,reason
+COMANCHE.EXE,0x1756c,asciiz,"a file name follows the call; the callee returns after its NUL (MEASURED: 5 traced calls, each resumes there)"
+COMANCHE.EXE,0x175d0,asciiz,"a file name follows the call (DERIVED: like the MEASURED callees, its body pops the return address, copies through the NUL and pushes the address after it; the five call sites are untraced)"
+COMANCHE.EXE,0x17660,asciiz,"a file name follows the call; the callee returns after its NUL (MEASURED: 12 traced calls, each resumes there)"
+COMANCHE.EXE,0x176fe,asciiz,"a file name follows the call; the callee returns after its NUL (MEASURED: 24 traced calls, each resumes there)"
+COMANCHE.EXE,0x17c11,asciiz,"a file name follows the call; the callee returns after its NUL (MEASURED: 13 traced calls, each resumes there)"

@@ -1,0 +1,2 @@
+module,base,stride,entries,reason
+COMANCHE.EXE,0x08480,4,256,"jmp ebx after lea ebx,[ebx*4+6C80h] (EIP; root 8480h) at the 232 column steps of the unrolled renderer: EBX is cleared and BL loaded, so the index is a byte; each entry is one 4-byte step of the unrolled run at 8480h-887Fh, which returns to the address pushed before the jump (DERIVED; the traces reach 2,000+ of the 59,000 site-entry pairs)"

@@ -2,7 +2,7 @@
 
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
-harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–7 of the plan
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–8 of the plan
 (`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
@@ -10,9 +10,10 @@ protected-mode code behind a home-grown DOS extender (MEASURED by census and tra
 measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
 68030/AGA/8 MB target. P0 imported X-Wing's code with an empty scope: `make test` and
 `make test-sabotage` pass on the synthetic corpora, and the empty image boots and hands
-back on the 68030 model (`make smoke`). P1's reference loop reaches ten milestones from
-boot to the mission start with reproducing pins and the image proof (`make dos-reference`).
-Next is P2, the static and live map. Read
+back on the 68030 model (`make smoke`). P1's reference loop reaches eleven milestones from
+boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
+static map agrees with their traces, maps the extender and the surface, and freezes the
+sync set (`make map`, `docs/static-map.md`). Next is P3, x86 semantics. Read
 `docs/open-work.md` first.
 
 ## Rules
@@ -112,6 +113,7 @@ Luftwaffe's standing rules) and adapted: the hand-optimised routines the owner p
 | `docs/port-plan.md` | before planning a phase: what the earlier DOS ports have, the choices they made late that this port makes first, and what to settle about this game first |
 | `docs/source-inventory.md` | anything about the supplied archive, disks and their contents |
 | `docs/feasibility.md` | the reference machine, frame cost, profile, memory, devices and the memory-contract probe |
+| `docs/static-map.md` | the code map, the extender, the surface, code writes and the frozen sync set |
 | `docs/phases.md` | before committing work of a new phase: the hard gates |
 | `docs/translator-design.md` | translator, runtime or test contract; each X-Wing decision kept or changed |
 | `docs/upstream.md` | the import from X-Wing: what came from where, every local change, what is deferred |

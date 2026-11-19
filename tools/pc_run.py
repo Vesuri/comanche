@@ -77,6 +77,8 @@ def main() -> int:
                         help='record the decoder slices of every REP at a poll point (trace/rep.csv)')
     parser.add_argument('--opl', action='store_true',
                         help='log every AdLib register write with emulated ms (trace/opl.csv)')
+    parser.add_argument('--read-watch', default='',
+                        help='MODULE+HEX:LEN: every read of those bytes -> trace/watched-reads.csv')
     parser.add_argument('--probes', default='',
                         help='MODULE+HEX:N=name,...: log entry ms and N far-call stack words')
     parser.add_argument('--polls', type=Path,
@@ -99,7 +101,7 @@ def main() -> int:
                COM_FIXED_FILE_CLOCK='1', COM_BIOS_TICKS=str(args.bios_ticks),
                COM_SNAPSHOTS=args.snapshots, COM_EXIT_AFTER=args.exit_after,
                COM_KEYS=args.keys)
-    for var in ('COM_JOYSTICK', 'COM_RETRACE', 'COM_SERVICES', 'COM_OPL', 'COM_PROBES', 'COM_POLLS',
+    for var in ('COM_JOYSTICK', 'COM_RETRACE', 'COM_SERVICES', 'COM_OPL', 'COM_PROBES', 'COM_POLLS', 'COM_READ_WATCH',
                 'COM_KEY_HOLD', 'COM_REP_CHUNKS', 'COM_SCRIPT', 'COM_WATCH', 'COM_SAMPLE',
                 'COM_SAMPLE_FROM_MS'):
         env.pop(var, None)
@@ -115,6 +117,8 @@ def main() -> int:
         env['COM_OPL'] = '1'
     if args.probes:
         env['COM_PROBES'] = args.probes
+    if args.read_watch:
+        env['COM_READ_WATCH'] = args.read_watch
     if args.polls:
         env['COM_POLLS'] = str(args.polls.resolve())
     if args.sample:

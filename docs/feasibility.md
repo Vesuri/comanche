@@ -32,8 +32,9 @@ across cycle settings. 2N below is 60,000.
 4. waits for retrace to start ((root, 17482h));
 5. toggles the page (7D00h apart).
 
-The 10-frame copy looks like the game measuring its own frame rate, probably to scale
-motion (INFERRED; open work 8 maps its readers).
+No game code reads the copy [19E74h] in any milestone, flight included, so the game
+does not scale motion by a measured frame rate: motion is per frame (DERIVED;
+[static map](static-map.md#the-frame-counter)).
 
 **The display.** Mode 12h timing (60 Hz), unchained 256 colours (sequencer memory mode
 06h), an 82-byte line stride (328 pixels, of which 320 are visible).
@@ -109,7 +110,7 @@ Addressing: 30.6% base+displacement, 4.3% indexed, 1.3% absolute.
 | XMS | The stub enables A20 (AH=05h), asks for the largest free block (AH=08h), allocates all of it (AH=09h) and locks it for its linear base (AH=0Ch). The size is kept at [180h:14E0h]. 3,008 KB on the 4 MB machine, 7,104 KB at 8 MB. | MEASURED: a snapshot at (root, 0CA6h); stub code at (root, 0C69h–0CBFh) |
 | Minimum | A 3 MB machine (1,984 KB XMS) exits to DOS at (root, 0C67h) before protected mode. The 4 MB machine runs. | MEASURED, `memsize=3/4/8` |
 | Conventional | The game shrinks its block to 5EB0h paragraphs (388,864 bytes: PSP, image and stack), then allocates the largest free block: 393Ah paragraphs (234,400 bytes) on this machine. | MEASURED, `--services` |
-| Use above 1 MB | Not measured: the trace watches writes only below C0000h. | open work 8 |
+| Use above 1 MB | Up to 3DF2E0h (2.8 MB of the block) in the attract flights, 3CA14Dh in flight, all written by the game's 32-bit code. | MEASURED, [static map](static-map.md#memory-above-1-mb) |
 
 ## Devices and interrupts (open work 4c)
 
@@ -133,9 +134,9 @@ The MPU-401 is never touched with this configuration.
 **DOS services from protected mode.** These reach real mode through one site,
 (root, 01432h): DOS file I/O there in 64,000-byte reads (AH=3Fh, CX=FA00h).
 
-**Interrupts.** The trace's interrupt hook skips protected mode, so the interrupt
-aggregates hold only real-mode entries (INT 08h, 10h, 1Ch, 21h, 2Fh). Open work 8 maps the
-protected-mode gates and the reflector.
+**Interrupts.** The [static map](static-map.md#the-extender) attributes both modes: the
+protected-mode IRQ0, IRQ1 and IRQ7 handlers, and the reflector from INT 21h through
+its 16-bit gate to DOS.
 
 ## Copy protection and switches (open work 4d)
 
@@ -200,7 +201,7 @@ chose LE on these counts.
 
 ## The reference loop and the root image (gate 1)
 
-`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs ten
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs eleven
 milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
 Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
 - `frame` (root, 17408h), the page flip, runs once per displayed frame;
@@ -216,7 +217,7 @@ The checks:
 
 A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.py`) plants
 13 defects into copies of real runs and requires each to be caught. The whole set takes
-65 s on 10 jobs (MEASURED).
+45 s with one job per core (MEASURED, its ledger record).
 
 | Milestone | Reached by | Scene (VRAM rendered with `tools/snap_png.py`) |
 |---|---|---|
@@ -230,12 +231,13 @@ A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.p
 | m08-main-menu | Up, Up, Enter (pilot Samuel Stinger) | the main menu |
 | m09-briefing | Enter ×3: Begin Mission, Comanche Training, Oil Tank Holiday | the briefing |
 | m10-mission-start | Enter ("I accept"), 90 frames | on the pad in the cockpit; `COMANCHE.NAM` written |
+| m11-flight | `e` (collective up) ×12, Up held, Space (fire) twice | in flight at about 320 ft |
 
 With no input the attract loop is: the logo (frames 100–200), the title helicopter
 (300–800), flight 1 (900–1600), the RAH-66 info screen (1700–1900), flight 2 (2000–2800),
 then again (MEASURED, frames counted at the flip).
 
-**Reproduction.** Two invocations with different run names give all 30 pins equal
+**Reproduction.** Two invocations with different run names give all 33 pins equal
 (MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
 the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
 host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at

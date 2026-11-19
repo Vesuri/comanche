@@ -1,1 +1,5 @@
 module,first,last,kind,writers,form,note
+COMANCHE.EXE,0x01669,0x016fd,operand,+034CB +0376E,,"jmp 20h:offset (pm16 thunks into the 32-bit segment): the 32-bit code stores the offset word before switching down, mov fs:[eax],bx with BX = its return EIP (1D30h, 20A0h) (MEASURED, map corpus)"
+COMANCHE.EXE,0x06b07,0x06b99,operand,+067C5-+067FC (6) +06883 +06A70-+06A7A (2) +06BD0-+06C3A (4),,"shr r8,imm and add r8,imm counts and one mov al,[eax+disp] displacement of a pixel loop, set per call (MEASURED, map corpus)"
+COMANCHE.EXE,0x0c7e2,0x0ebc5,operand,+07461-+078DB (192) +09692-+0C7CA (192),,"the unrolled column renderer: 192 mov al,[ebx+disp32] displacements set to one value per frame by 192 mov [disp],ecx at +07461-+078DB, and 192 add ch,imm8 counts each set by its step of the unrolled loop at +09692-+0C7CA (stride 42h) (MEASURED, map corpus)"
+COMANCHE.EXE,0x1da32,0x1e187,operand,+07B21-+07C0B (40),,"a second unrolled run: 40 mov al,[ebx+disp32] displacements set to one value per frame by mov [disp],ecx at +07B21-+07C0B (MEASURED, map corpus)"

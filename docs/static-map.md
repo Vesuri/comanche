@@ -1,0 +1,167 @@
+# Static and live map (gate 2)
+
+The map of COMANCHE.EXE's code, the external surface it reaches, and the sync set the
+translator and every host reference take interrupts at. Addresses are (root, offset):
+offsets in the unpacked load image (`tools/root_model.py`). In 32-bit code the offset
+is EIP + 1800h, and a DS offset is root offset − 1800h.
+
+| Command | What it does |
+|---|---|
+| `make map-corpus` | the milestones of `reference/milestones.csv`, kept as `ref/dosbox/runs/map-*` traces with the read watch on the frame counter and its neighbours (`tools/reference.py --read-watch COMANCHE.EXE+1b66c:12`); every pin is checked as in gate 1 |
+| `make map` | `tools/sweep.py` (the map, the agreement with the traces, the frame counter, the sync set), `tools/code_writes.py` (writes into executed code) and `tools/surface.py` (interrupts, ports, VGA); MAP, CODE WRITES and SURFACE PASS; outputs in `tmp/map` |
+| `make map-sabotage` | `tools/test_map.py`: 14 planted defects, each caught by the named check |
+
+The tracer's map features are `tools/patches/dosbox-x-com-map.patch`:
+- executed bytes carry their code mode;
+- executed bytes outside the modules are recorded;
+- writes are watched above 1 MB, and a read watch is available;
+- interrupts taken in protected mode are attributed through the IDT and GDT;
+- a protected-mode interrupt taken at a poll point is reported to the gate.
+
+## Coverage
+
+MEASURED on the corpus, 11 milestones from boot to flight, against the 387,591-byte root:
+
+| Pass | Decoded bytes | Executed bytes |
+|---|---|---|
+| Static seeds only: the entries, the protected-mode entry and the IDT's 256 gates | 99,512 | — |
+| Static and traced starts | 119,073 | 72,317 |
+
+The static descent reaches 80% of the executed instruction starts alone. It follows:
+- fall-through and direct transfers;
+- far transfers, classed by relocation word (a real-mode segment) or by selector (10h, 20h);
+- the constants loaded before `jmp/call reg`, a `push imm` return address, and the
+  annotated computed-jump table;
+- code pointers stored as immediates, to a fixpoint.
+
+Agreement (`tools/sweep.py`, MAP PASS):
+- every traced start is a decoded start in its traced mode, and no executed byte is
+  unclassified;
+- there are no conflicts outside the self-modified regions;
+- every traced root edge has a static reason;
+- every executed byte outside the root and the LZEXE stub is in the BIOS area: DOSBox-X's
+  callbacks and BIOS at C0000h and above, the XMS entry at C4000h among them.
+
+The static map has 373 indirect sites (`tmp/map/indirect.csv`, with their traced targets),
+48 mode switches and 569 loop heads.
+
+## The extender
+
+MEASURED (traces) and DERIVED (decoded code). The game is its own DOS extender, with three code modes:
+- **Real mode:** the startup, XMS and A20 (below), and the DOS calls.
+- **16-bit protected mode:** selector 10h, base at load. The thunks and reflector gates.
+- **32-bit protected mode:** selector 20h, base at load + 1800h. The game.
+
+| Piece | Where |
+|---|---|
+| GDT, IDT | (root, 0), (root, 70h); 256 gates, 236 into 32-bit code and 20 into 16-bit code (gates 30h–32h, 40h–50h); 208 share the default entry (root, 2CA1h) |
+| Into protected mode | `mov cr0, eax` after `or eax, 1` at (root, 0BB5h), then `jmp 20h:1538h` at (root, 0C01h) to the protected-mode entry (root, 2D38h) |
+| Thunks | 23 real-to-16-bit and 23 16-bit-to-real `mov cr0, eax` sites, 60h apart from (root, 0D5Ch); one 32-to-16-bit `jmp 10h:0C06h` at (root, 30F6h); 16-bit to 32-bit through `jmp 20h:offset` at (root, 1669h–16FDh), whose offset the 32-bit code writes before switching down (self-modified, below) |
+| Reflector | INT 21h in 32-bit code enters the gate at (root, 30E0h), whose `int 31h` enters the 16-bit gate (root, 13EEh). That gate switches to real mode and calls DOS (3,055 calls, every one). INT 22h: (root, 30E4h) → INT 32h → (root, 1478h), 10 calls. INT 40h: (root, 0DA0h), 10 calls |
+| Hardware interrupts in protected mode | IRQ0 → (root, 3098h), (root, 3530h): 14,823; IRQ1 → (root, 3390h): 124; IRQ7 (Sound Blaster) → (root, 38A0h): 1,095 |
+| Hardware interrupts in real mode | IRQ0 → (root, 1620h), IRQ7 → (root, 16B0h), before protected mode |
+| XMS and A20 | real mode, (root, 0C69h–0CBFh): `lcall cs:[6Ch]` at (root, 0C7Ah, 0C81h, 0CA1h, 0CADh) into the driver at C4000h: A20 on, largest block, allocate, lock ([feasibility](feasibility.md#memory-open-work-4b)) |
+
+## Surface
+
+MEASURED, corpus totals (`tools/surface.py`, SURFACE PASS):
+- every traced port access comes from a decoded `in`/`out` with the same immediate port;
+- every traced software interrupt comes from a decoded `int` with the same vector;
+- 92 static `int` sites, 30 of them traced; 229 port sites, 209 of them traced.
+
+| Vector | Mode | Kind | Count | Handler |
+|---|---|---|---|---|
+| 08h | real | hardware / INT | 143 / 10 | (root, 1620h), BIOS |
+| 08h | pm32 | hardware | 14,823 | (root, 3098h), (root, 3530h) |
+| 09h | pm32 | hardware | 124 | (root, 3390h) |
+| 0Fh | real / pm32 | hardware | 1 / 1,095 | (root, 16B0h) / (root, 38A0h) |
+| 10h, 1Ch, 2Fh | real | INT | 142, 21, 22 | BIOS, DOS |
+| 21h | real | INT | 3,132 | DOS |
+| 21h, 22h | pm32 | INT | 3,055, 10 | the reflector (above) |
+| 31h, 32h, 40h | pm32 | INT | 3,055, 10, 10 | the 16-bit gates |
+
+| Device | Ports |
+|---|---|
+| VGA | 3C0h, 3C4h/3C5h, 3C8h/3C9h, 3CEh/3CFh, 3D4h/3D5h, 3DAh (115.9 M reads: the retrace polls) |
+| AdLib OPL | 388h/389h |
+| Sound Blaster | 226h, 22Ah, 22Ch, 22Eh |
+| DMA channel 1 | 02h, 03h, 0Ah–0Ch, page 83h |
+| PIC, PIT, port 61h | 20h/21h; 40h, 42h, 43h; 61h |
+| keyboard, gameport | 60h; 201h |
+
+The MPU-401 is not reached with this configuration. VGA memory is reached from 165 sites
+(116.0 M writes, 2.7 M reads).
+
+## Memory above 1 MB
+
+MEASURED (`high-writes.csv`: the last writer per byte at 110000h and above). Every write
+there comes from the game's 32-bit code:
+- up to 14AEA5h in the menus;
+- up to 3CA14Dh in the mission and in flight;
+- up to 3DF2E0h in the attract flights, that is 2.8 MB of the 3,008 KB XMS block.
+
+The main writers are (root, 2D493h), (root, 17D34h), (root, 17D01h) and (root, 177DCh).
+The target's 8 MB covers this (design).
+
+## Code writes
+
+MEASURED (`tools/code_writes.py`, CODE WRITES PASS). Each write into an executed
+instruction's bytes is classed as:
+- the LZEXE stub's unpack: 71,183 bytes;
+- DOS or BIOS: none;
+- inside an `annotations/self-modifying.csv` region: 1,134 bytes in 433 instructions, all
+  of them immediates or displacements (no opcode or ModRM byte is written).
+
+Every other write by the game into an executed instruction fails the check. Game writes
+beside executed instructions are data: 141,237 bytes.
+
+| Region | What is written |
+|---|---|
+| (root, 1669h–16FDh) | the offset of the 16-to-32-bit `jmp 20h:offset` thunks |
+| (root, 6B07h–6B99h) | shift counts, immediates and one displacement of a pixel loop |
+| (root, C7E2h–EBC5h) | the unrolled column renderer: 192 displacements and 192 `add ch, imm8` immediates, set per frame |
+| (root, 1DA32h–1E187h) | a second unrolled run: 40 displacements |
+
+The other annotations:
+- `annotations/inline-args.csv`: the callees that return past a file name after the
+  call. Four are MEASURED; (root, 175D0h), the file write, is DERIVED.
+- `annotations/computed-jumps.csv`: the renderer's `jmp ebx` table at (root, 8480h),
+  with 256 entries (109 traced, all of them decoded through the row).
+
+The map fails if a row matches no decoded site, or if a traced target lies outside its table.
+
+## The frame counter
+
+[19E74h], at (root, 1B674h), is written only by the page flip, at (root, 1742Ah): every
+10 frames it copies the tick counter [19E6Ch]. No game code reads it in any of the 11
+milestones, flight included. The read watch over (root, 1B66Ch–1B677h) sees the control
+reads of the counter's neighbours:
+- (root, 3542h), the IRQ0 handler, reads [19E6Ch];
+- (root, 17416h), (root, 1741Ch) and (root, 17425h), the page flip, read [19E70h] and [19E6Ch].
+
+The only decoded instruction that names [19E74h] is the write. So the game does not scale
+motion by a measured frame rate; motion is per frame (DERIVED). The only reader in the
+corpus is the LZEXE stub's copy, during the unpack.
+
+## The sync set
+
+The sync set (port plan F1, `tools/sweep.py sync_points`) is derived from the static map, so
+that traces found later cannot change it. It holds:
+- every loop head of the decoded root: the target of a backward direct branch in the
+  same mode, excluding indirect, switch and table sites (569);
+- every mode switch (48);
+- every IDT gate entry (49 distinct).
+
+That makes 666 points, written as `tmp/map/poll-points.csv` in the tracer's `COM_POLLS`
+format. Their fingerprint is frozen in `manifest/sync-set.txt`:
+`polls=6aa834ccb816802d`, the tracer's FNV-1a over that file. `make map` fails on any
+difference. `tools/sweep.py --freeze` records a deliberate change, batched with others, and
+every host reference is then re-recorded.
+
+The control is the tracer under the gate (`pc_run.py --polls tmp/map/poll-points.csv`),
+which takes hardware interrupts only at these points:
+- it reports the same `polls=` digest;
+- it runs the m11 route from boot to flight;
+- it takes 1,967 interrupts there (MEASURED).
+
+The translator's poll points (P3, P4) are this set.

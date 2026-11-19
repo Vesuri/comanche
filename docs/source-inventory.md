@@ -58,7 +58,7 @@ result against `manifest/dos-disk-files.sha256`, `manifest/dos-archive-files.sha
     EAX.
   - The game proper starts at (root, 6D86h), behind `mov eax, 5586h; jmp eax`.
   - Five routines take an inline string after their call.
-  - 22 indirect transfers remain unresolved, for the traces of open work 8.
+  - 22 indirect transfers remain unresolved by the census; the [static map](static-map.md) resolves them with the traces.
 
 ## Other copies of this release (INFERRED)
 

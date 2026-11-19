@@ -1,0 +1,5 @@
+polls=6aa834ccb816802d
+points=666
+loop=569
+switch=48
+gate=49

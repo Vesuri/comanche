@@ -1,0 +1,308 @@
+Comanche (P2 map): executed bytes carry their mode (1 real, 2 16-bit, 4 32-bit protected);
+protected-mode interrupts through the IDT (interrupts.csv mode column); executed-other.csv;
+high-writes.csv (last writer above 110000h); COM_READ_WATCH=MODULE+HEX:LEN -> watched-reads.csv.
+Under COM_POLLS, an interrupt taken at a poll point is reported to the gate in either mode.
+Keys: pgup pgdn home end ins del kp5, and key/HOLD (instructions held, default COM_KEY_HOLD).
+--- a/include/com_trace.h
++++ b/include/com_trace.h
+@@ -6,6 +6,8 @@
+ #include <stdint.h>
+ 
+ extern bool com_active;
++/* COM_READ_WATCH: the linear bytes whose reads the hook sees (paging.h). */
++extern uint32_t com_read_lo, com_read_len;
+ /* COM_POLLS: hardware interrupts only through COM_IrqPoint (pic.cpp gate). */
+ extern bool com_irq_gate, com_irq_open;
+ /* IRQ0 edges that only the gate held while one was pending (pic.cpp
+@@ -33,7 +35,13 @@
+ void COM_DosExecOverlay(const char *name, uint16_t load_seg, uint16_t reloc, uint32_t image_bytes);
+ 
+ static inline bool COM_WatchedAddress(const uint32_t address) {
+-	return address < 0xc0000u;
++	return address < 0xc0000u || address >= 0x110000u;
+ }
+ 
++/* Reads the hook sees: VGA, the vector table, and the COM_READ_WATCH bytes. */
++static inline bool COM_WatchedRead(const uint32_t address) {
++	return (address >= 0xa0000u && address < 0xc0000u) || address < 0x400u ||
++	       address + 3u - com_read_lo < com_read_len + 3u;
++}
++
+ #endif
+--- a/include/paging.h
++++ b/include/paging.h
+@@ -441,14 +441,14 @@
+ /* Special inlined memory reading/writing */
+ 
+ static INLINE uint8_t mem_readb_inline(const LinearPt address) {
+-	if (com_active && ((address >= 0xa0000u && address < 0xc0000u) || address < 0x400u)) COM_MemoryAccess(false, address, 1);
++	if (com_active && COM_WatchedRead(address)) COM_MemoryAccess(false, address, 1);
+ 	const HostPt tlb_addr=get_tlb_read(address);
+ 	if (tlb_addr) return host_readb(tlb_addr+address);
+ 	else return (uint8_t)(get_tlb_readhandler(address))->readb(address);
+ }
+ 
+ static INLINE uint16_t mem_readw_inline(const LinearPt address) {
+-	if (com_active && ((address >= 0xa0000u && address < 0xc0000u) || address < 0x400u)) COM_MemoryAccess(false, address, 2);
++	if (com_active && COM_WatchedRead(address)) COM_MemoryAccess(false, address, 2);
+ 	if ((address & 0xfff)<0xfff) {
+ 		const HostPt tlb_addr=get_tlb_read(address);
+ 		if (tlb_addr) return host_readw(tlb_addr+address);
+@@ -457,7 +457,7 @@
+ }
+ 
+ static INLINE uint32_t mem_readd_inline(const LinearPt address) {
+-	if (com_active && ((address >= 0xa0000u && address < 0xc0000u) || address < 0x400u)) COM_MemoryAccess(false, address, 4);
++	if (com_active && COM_WatchedRead(address)) COM_MemoryAccess(false, address, 4);
+ 	if ((address & 0xfff)<0xffd) {
+ 		const HostPt tlb_addr=get_tlb_read(address);
+ 		if (tlb_addr) return host_readd(tlb_addr+address);
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -45,6 +45,7 @@
+ #include <unordered_set>
+ #include <vector>
+ 
++uint32_t com_read_lo = 0, com_read_len = 0;
+ bool com_active = false;
+ bool com_irq_gate = false, com_irq_open = false;
+ 
+@@ -92,6 +93,7 @@
+ 	KBD_KEYS key = KBD_NONE;
+ 	unsigned modifiers = 0;
+ 	bool done = false;
++	uint64_t hold = 0; /* key/HOLD: instructions held (default COM_KEY_HOLD) */
+ };
+ 
+ struct OpenFile {
+@@ -113,13 +115,24 @@
+ constexpr uint64_t WRITTEN = 1ull << 63;
+ std::vector<uint64_t> last_writer(PARAGRAPHS * 16, 0);
+ 
++/* Mode of each executed byte (COMANCHE map, P2): 1 real mode, 2 16-bit protected
++ * mode, 4 32-bit protected mode; outside module images per linear address. */
++uint8_t ExecMode() { return !cpu.pmode ? 1 : cpu.code.big ? 4 : 2; }
++std::map<uint32_t, uint8_t> other_executed;
++/* Writes above the module map (the XMS block): last writer per byte. */
++constexpr uint32_t HIGH_BASE = PARAGRAPHS * 16;
++std::vector<uint64_t> high_writer;
++/* COM_READ_WATCH=MODULE+HEX:LEN: every read of those bytes by (reader, offset, width). */
++std::string read_watch_module;
++uint32_t read_watch_offset = 0, read_watch_len = 0;
++std::map<std::tuple<Location, uint32_t, uint8_t>, uint64_t> watched_reads;
+ bool prev_valid = false;
+ uint64_t prev_packed = 0;
+ std::unordered_set<uint64_t> edges;
+ bool in_interrupt_hook = false;
+ Location last_int_source{0, 0};
+ 
+-std::map<std::tuple<uint8_t, uint8_t, uint16_t, Location, Location>, uint64_t> interrupts;
++std::map<std::tuple<uint8_t, uint8_t, uint16_t, Location, Location, uint8_t>, uint64_t> interrupts;
+ std::map<std::tuple<bool, uint8_t, uint16_t, uint32_t, Location>, uint64_t> ports;
+ std::map<std::tuple<bool, uint8_t, Location, uint32_t>, uint64_t> vga_accesses;
+ /* (writer, target linear, width, target at the time of the write) -> count */
+@@ -342,7 +355,8 @@
+ 		fputs("module,loads,executed_bytes,size\n", f);
+ 		for (size_t i = 1; i < modules.size(); ++i) {
+ 			auto &m = modules[i];
+-			const auto n = std::count(m.executed.begin(), m.executed.end(), 1);
++			const auto n = std::count_if(m.executed.begin(), m.executed.end(),
++			                             [](uint8_t b) { return b != 0; });
+ 			fprintf(f, "%s,%u,%ld,%zu\n", m.name.c_str(), m.loads, (long)n, m.executed.size());
+ 			WriteFile("executed-" + m.name + ".bin", m.executed.data(), m.executed.size());
+ 		}
+@@ -379,14 +393,14 @@
+ 		fclose(f);
+ 	}
+ 	if (auto *f = fopen(Path("interrupts.csv").c_str(), "w")) {
+-		fputs("vector,type,ax,source_module,source_offset,target_module,target_offset,count\n", f);
++		fputs("vector,type,ax,source_module,source_offset,target_module,target_offset,count,mode\n", f);
+ 		for (const auto &item : interrupts) {
+ 			fprintf(f, "0x%02x,%u,0x%04x,", std::get<0>(item.first), std::get<1>(item.first),
+ 			        std::get<2>(item.first));
+ 			WriteLocation(f, std::get<3>(item.first));
+ 			fputc(',', f);
+ 			WriteLocation(f, std::get<4>(item.first));
+-			fprintf(f, ",%llu\n", (unsigned long long)item.second);
++			fprintf(f, ",%llu,%u\n", (unsigned long long)item.second, std::get<5>(item.first));
+ 		}
+ 		fclose(f);
+ 	}
+@@ -420,6 +434,45 @@
+ 		}
+ 		fclose(f);
+ 	}
++	if (auto *f = fopen(Path("executed-other.csv").c_str(), "w")) {
++		fputs("first_linear,last_linear,modes\n", f);
++		uint32_t first = 0, last = 0;
++		uint8_t modes = 0;
++		bool open = false;
++		for (const auto &item : other_executed) {
++			if (open && item.first == last + 1) { last = item.first; modes |= item.second; continue; }
++			if (open) fprintf(f, "0x%06x,0x%06x,%u\n", first, last, modes);
++			first = last = item.first;
++			modes = item.second;
++			open = true;
++		}
++		if (open) fprintf(f, "0x%06x,0x%06x,%u\n", first, last, modes);
++		fclose(f);
++	}
++	if (auto *f = fopen(Path("high-writes.csv").c_str(), "w")) {
++		fputs("first_linear,last_linear,writer_module,writer_offset\n", f);
++		uint32_t start = 0;
++		for (uint32_t i = 1; i <= high_writer.size(); ++i) {
++			if (i < high_writer.size() && high_writer[i] == high_writer[start]) continue;
++			if (const uint64_t w = high_writer[start]) {
++				const uint16_t m = (uint16_t)((w & ~WRITTEN) >> 24);
++				fprintf(f, "0x%06x,0x%06x,%s,0x%05x\n", HIGH_BASE + start, HIGH_BASE + i - 1,
++				        modules[m].name.c_str(), (uint32_t)(w & 0xffffff));
++			}
++			start = i;
++		}
++		fclose(f);
++	}
++	if (read_watch_len)
++		if (auto *f = fopen(Path("watched-reads.csv").c_str(), "w")) {
++			fputs("reader_module,reader_offset,offset,width,count\n", f);
++			for (const auto &item : watched_reads) {
++				WriteLocation(f, std::get<0>(item.first));
++				fprintf(f, ",0x%05x,%u,%llu\n", std::get<1>(item.first), std::get<2>(item.first),
++				        (unsigned long long)item.second);
++			}
++			fclose(f);
++		}
+ 	if (auto *f = fopen(Path("summary.txt").c_str(), "w")) {
+ 		fprintf(f, "load_seg=0x%04x\ninstructions=%llu\nedges=%zu\n", load_seg,
+ 		        (unsigned long long)icount, edges.size());
+@@ -494,7 +547,9 @@
+ 	        {"up", KBD_up}, {"down", KBD_down}, {"left", KBD_left}, {"right", KBD_right},
+ 	        {"backspace", KBD_backspace}, {"f1", KBD_f1}, {"f2", KBD_f2}, {"f3", KBD_f3},
+ 	        {"f4", KBD_f4}, {"f5", KBD_f5}, {"f6", KBD_f6}, {"f7", KBD_f7}, {"f8", KBD_f8},
+-	        {"f9", KBD_f9}, {"f10", KBD_f10}, {"minus", KBD_minus}, {"equals", KBD_equals}};
++	        {"f9", KBD_f9}, {"f10", KBD_f10}, {"minus", KBD_minus}, {"equals", KBD_equals},
++	        {"pgup", KBD_pageup}, {"pgdn", KBD_pagedown}, {"home", KBD_home}, {"end", KBD_end},
++	        {"ins", KBD_insert}, {"del", KBD_delete}, {"kp5", KBD_kp5}};
+ 	const auto it = named.find(n);
+ 	if (it != named.end()) return it->second;
+ 	static const char *letters = "qwertyuiopasdfghjklzxcvbnm";
+@@ -528,6 +583,15 @@
+ 	if (const char *hold = getenv("COM_KEY_HOLD")) key_hold = strtoull(hold, nullptr, 10);
+ 	if (const char *e = getenv("COM_EXIT_AFTER")) exit_after = e;
+ 	if (const char *v = getenv("COM_SERVICES")) log_services = *v && strcmp(v, "0") != 0;
++	if (const char *v = getenv("COM_READ_WATCH")) {
++		const std::string spec = v;
++		const auto plus = spec.find('+'), colon = spec.find(':');
++		if (plus == std::string::npos || colon == std::string::npos || colon < plus)
++			E_Exit("COM: bad COM_READ_WATCH '%s'", v);
++		read_watch_module = spec.substr(0, plus);
++		read_watch_offset = (uint32_t)strtoul(spec.substr(plus + 1, colon - plus - 1).c_str(), nullptr, 16);
++		read_watch_len = (uint32_t)strtoul(spec.substr(colon + 1).c_str(), nullptr, 0);
++	}
+ 	if (const char *v = getenv("COM_SAMPLE")) sample_left = sample_every = strtoull(v, nullptr, 10);
+ 	if (const char *v = getenv("COM_SAMPLE_FROM_MS")) sample_from_ms = strtod(v, nullptr);
+ 	for (const auto &spec : Split(getenv("COM_SNAPSHOTS"), ',')) {
+@@ -556,6 +620,10 @@
+ 		if (eq == std::string::npos || !ParseTarget(spec.substr(0, eq), t))
+ 			E_Exit("COM: bad key spec '%s'", spec.c_str());
+ 		t.name = spec.substr(eq + 1);
++		if (const auto slash = t.name.find('/'); slash != std::string::npos) {
++			t.hold = strtoull(t.name.c_str() + slash + 1, nullptr, 10);
++			t.name = t.name.substr(0, slash);
++		}
+ 		t.key = KeyByName(t.name, t.modifiers);
+         const auto joy = SwotlParseJoystick(t.name);
+         if (joy.kind && !joystick_ports) E_Exit("COM: joystick input requires COM_JOYSTICK=1");
+@@ -686,6 +754,12 @@
+ 	dos.date.month = 2;
+ 	dos.date.day = 1;
+ 	MapRange((uint32_t)load_seg << 4, ROOT_IMAGE_BYTES, root, 0);
++	high_writer.assign(MEM_TotalPages() * 4096 > HIGH_BASE ? MEM_TotalPages() * 4096 - HIGH_BASE : 0, 0);
++	if (read_watch_len) {
++		if (read_watch_module != "COMANCHE.EXE") E_Exit("COM: COM_READ_WATCH names no root offset");
++		com_read_lo = ((uint32_t)load_seg << 4) + read_watch_offset;
++		com_read_len = read_watch_len;
++	}
+     if (joystick_ports) {
+         JOYSTICK_Enable(0, true);
+         JOYSTICK_Move_X(0, 0.0f);
+@@ -755,7 +829,9 @@
+ 	if (here.module) {
+ 		auto &exec = modules[here.module].executed;
+ 		if (here.offset >= exec.size()) exec.resize(here.offset + 16, 0);
+-		exec[here.offset] = 1;
++		exec[here.offset] |= ExecMode();
++	} else {
++		other_executed[linear] |= ExecMode();
+ 	}
+ 	if ((linear >> 4) < PARAGRAPHS) para_executed[linear >> 4] = 1;
+ 	const uint64_t packed = Pack(here);
+@@ -835,7 +911,7 @@
+ 		KEYBOARD_AddKey(t.key, true);
+ 		key_held = t.key;
+ 		held_trigger_hits = 0;
+-		key_release_at = icount + key_hold;
++		key_release_at = icount + (t.hold ? t.hold : key_hold);
+ 		Event("key_down", "%s", t.name.c_str());
+ 	}
+ }
+@@ -856,6 +932,21 @@
+ 		}
+ 		return;
+ 	}
++	if (!write && com_read_len && address + 3u - com_read_lo < com_read_len + 3u) {
++		const Location l = CurrentLocation();
++		for (uint32_t a = address; a < address + width; ++a)
++			if (a - com_read_lo < com_read_len) {
++				++watched_reads[std::make_tuple(l, (uint32_t)((int32_t)read_watch_offset + (int32_t)(address - com_read_lo)), width)];
++				break;
++			}
++		if (!(address >= 0xa0000u && address < 0xc0000u)) return;
++	}
++	if (write && address >= HIGH_BASE) {
++		const uint64_t w = WRITTEN | Pack(CurrentLocation());
++		for (uint32_t a = address; a < address + width && a - HIGH_BASE < high_writer.size(); ++a)
++			high_writer[a - HIGH_BASE] = w;
++		return;
++	}
+ 	const bool is_vga = address >= 0xa0000u && address < 0xc0000u;
+ 	const uint32_t para = address >> 4;
+ 	const bool code = write && para < PARAGRAPHS && para_executed[para];
+@@ -937,8 +1028,28 @@
+ }
+ 
+ void COM_Interrupt(const unsigned num, const unsigned type, const uint32_t oldeip) {
+-	if (!com_active || cpu.pmode) return;
++	if (!com_active) return;
++	/* the gate (COM_IrqPoint) learns here that a held interrupt was taken, in either mode */
+ 	if (com_irq_open && (type & CPU_INT_SOFTWARE) == 0) irq_vector = (int)num;
++	if (cpu.pmode) {
++		/* The gate's target through the IDT and the GDT; no service log (the game's own
++		 * gateway reaches DOS in real mode, where the real-mode path records it). */
++		in_interrupt_hook = true;
++		Location target{0, 0};
++		Descriptor gate;
++		if (cpu.idt.GetDescriptor(num * 8, gate)) {
++			Descriptor seg;
++			if (cpu.gdt.GetDescriptor(gate.GetSelector(), seg))
++				target = Locate((uint32_t)(seg.GetBase() + gate.GetOffset()));
++		}
++		const auto source = Locate(SegPhys(cs) + (cpu.code.big ? oldeip : (uint16_t)oldeip));
++		const bool software = (type & CPU_INT_SOFTWARE) != 0;
++		++interrupts[std::make_tuple((uint8_t)num, (uint8_t)type, software ? (uint16_t)reg_ax : (uint16_t)0,
++		                             source, target, ExecMode())];
++		if (!software && (type & CPU_INT_EXCEPTION)) Event("fault", "%02x pm", num);
++		in_interrupt_hook = false;
++		return;
++	}
+ 	in_interrupt_hook = true;
+ 	const auto vector = (uint32_t)num << 2;
+ 	const uint32_t target = ((uint32_t)mem_readw(vector + 2) << 4) + mem_readw(vector);
+@@ -946,7 +1057,7 @@
+ 	const bool software = (type & CPU_INT_SOFTWARE) != 0;
+ 	if (software) last_int_source = source;
+ 	const uint16_t ax = software ? (uint16_t)reg_ax : 0;
+-	++interrupts[std::make_tuple((uint8_t)num, (uint8_t)type, ax, source, Locate(target))];
++	++interrupts[std::make_tuple((uint8_t)num, (uint8_t)type, ax, source, Locate(target), (uint8_t)1)];
+ 	if (software && (num == 0x10 || num == 0x67 || num == 0x33 ||
+ 	                 (num == 0x21 && (reg_ah == 0x25 || reg_ah == 0x35 || reg_ah == 0x48 ||
+ 	                                  reg_ah == 0x49 || reg_ah == 0x4a || reg_ah == 0x4b ||

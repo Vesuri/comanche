@@ -4,7 +4,7 @@ ENV := . amiga/env.sh &&
 
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
-	dos-reference-sabotage contract-probe \
+	dos-reference-sabotage map-corpus map map-sabotage contract-probe \
 	dos-oracle gen gen-check gen-fresh test test-sabotage host amiga smoke smoke-sabotage affected
 
 help:
@@ -21,8 +21,11 @@ help:
 	@echo 'make dos-play       play the configured original in a window (CYCLES=, SOUND=adlib|none)'
 	@echo 'make dos-shell      the same machine at a DOS prompt in C:\COMANCHE'
 	@echo 'make dos-run RUN=name ARGS="..."   one headless traced run (tools/pc_run.py)'
-	@echo 'make dos-reference  gate 1: the ten milestones, image proof and pins; MILESTONES PASS'
+	@echo 'make dos-reference  gate 1: the eleven milestones, image proof and pins; MILESTONES PASS'
 	@echo 'make dos-reference-sabotage  every planted defect of dos-reference must be caught'
+	@echo 'make map-corpus     gate 2: the milestones kept as traces with the frame-counter read watch'
+	@echo 'make map            gate 2: static map, code writes and surface against the corpus; MAP PASS'
+	@echo 'make map-sabotage   every planted defect of make map must be caught'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make dos-oracle     build the unpatched debug DOSBox-X the boundary corpus checks against'
 	@echo 'make gen            translate the modules in scope -> build/gen (none before P2)'
@@ -92,6 +95,27 @@ dos-reference:
 dos-reference-sabotage:
 	@$(ENV) python3 tools/ledger.py run sabotage-reference $(REF_IN) \
 		--input tools/test_reference.py -- python3 tools/test_reference.py
+
+# Gate 2 (docs/static-map.md): the map corpus is gate 1's milestones kept, with the read
+# watch on the frame counter (DS 19E74h, root 1B674h) and its neighbours; the map checks
+# run on it. Only this project's map-* runs are replaced.
+MILESTONES := $(shell tail -n +2 reference/milestones.csv | cut -d, -f1)
+MAP_RUNS = $(foreach m,$(MILESTONES),--input ref/dosbox/runs/map-$(m))
+MAP_IN = --input tools/sweep.py --input tools/code_writes.py --input tools/surface.py \
+	--input tools/comanche_model.py --input tools/root_model.py --input tools/unlzexe.py \
+	--input tools/ledger.py --input annotations --input manifest/sync-set.txt \
+	--input tmp/dos/configured $(MAP_RUNS) \
+	--tool 'python3 -c "import sys, capstone; print(sys.version, capstone.__version__)"' --limit 300 --stall 120
+map-corpus:
+	@$(ENV) python3 tools/ledger.py run map-corpus $(REF_IN) -- bash -c \
+		'rm -rf ref/dosbox/runs/map-m[0-9]* && python3 tools/reference.py --name map --keep \
+		--jobs $(JOBS) --read-watch COMANCHE.EXE+1b66c:12'
+map:
+	@$(ENV) python3 tools/ledger.py run map $(MAP_IN) -- bash -c \
+		'python3 tools/sweep.py && python3 tools/code_writes.py && python3 tools/surface.py'
+map-sabotage:
+	@$(ENV) python3 tools/ledger.py run sabotage-map $(MAP_IN) --input tools/test_map.py -- \
+		python3 tools/test_map.py
 
 contract-probe:
 	@amiga/contract_probe.sh

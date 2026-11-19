@@ -23,11 +23,13 @@ header; "adapted" in it points here.
 | `tools/comanche_model.py` | from X-Wing `tools/xwing_model.py`: the trace readers only |
 | `tools/hunk_relocs.py`, `tools/build_dosbox_x_debug.sh` | copied |
 | `tools/reference.py`, `tools/load_image.py`, `tools/snap_png.py` | adapted in P1 (changes below); `reference/milestones.csv` and `tools/root_model.py` written here |
+| `tools/surface.py` | adapted in P2 (changes below) |
+| `tools/sweep.py`, `tools/code_writes.py` | written in P2 after X-Wing's, whose MS C, overlay and fixup rules do not apply; their byte classes and outputs follow X-Wing's |
 | `docs/phases.md`, `docs/translator-design.md` | rewritten from X-Wing's: each gate and decision marked kept or changed |
 | `Makefile` | X-Wing's gate targets merged into the existing one, behind `tools/ledger.py` |
 
-Not imported (port plan F10, take less): X-Wing's overlay check, sweep, surface, census,
-code-writes and seeds tools (P2 takes what it needs then), its sound checks and the FM
+Not imported (port plan F10, take less): X-Wing's overlay check, census and seeds tools,
+its sound checks and the FM
 re-hoster (P7 takes SWOTL's, [design](design.md)), the release and WHDLoad tools (P9), the
 Macintosh tools.
 
@@ -62,7 +64,10 @@ Macintosh tools.
 | `tools/reference.py` | Comanche's sites (`entry`, `pm`, `frame`, `keys`); pins of all 4 MB of RAM, VRAM except in text mode, DAC and written files; split into `check` and `compare` for `tools/test_reference.py`; a passing run's directory is removed unless `--keep` | the 32-bit game uses XMS; the sabotage plants |
 | `tools/load_image.py` | the root's model is the LZEXE unpack (`tools/root_model.py`): the stub's writes must equal the model, system writers explain bytes, the GDT/IDT layout is checked; no overlays | Comanche has one module behind LZEXE |
 | `tools/snap_png.py` | unchained 256-colour pages with an 82-byte stride; `--chain4` for mode 13h | Comanche's display |
-| `tools/pc_run.py` | C: is mounted as the relative `c` (cwd is the run) | the absolute host path left a byte in guest RAM, so pins depended on the checkout path |
+| `tools/pc_run.py` | C: is mounted as the relative `c` (cwd is the run); `--read-watch` (`COM_READ_WATCH`) | the absolute host path left a byte in guest RAM, so pins depended on the checkout path; the frame-counter readers (P2) |
+| `tools/reference.py` | `--read-watch` passed to every run | the map corpus (P2) |
+| `tools/surface.py` | one module in three code modes from `tools/sweep.py`; interrupts with their mode, protected mode included; a software interrupt matched by its return IP | Comanche's extender |
+| `tools/patches/dosbox-x-com-map.patch` (new in the series) | executed bytes with their mode, executed bytes outside modules, writes above 1 MB, a read watch, protected-mode interrupt attribution through the IDT and GDT, more key names and held keys | gate 2 |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's

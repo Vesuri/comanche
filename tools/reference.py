@@ -136,7 +136,7 @@ def read_pins(path: Path) -> dict[str, str]:
     return pins
 
 
-def run(base: str, rows: dict[str, dict], name: str) -> tuple[list[str], dict[str, str]]:
+def run(base: str, rows: dict[str, dict], name: str, extra: list[str] = ()) -> tuple[list[str], dict[str, str]]:
     m = rows[name]
     tokens = m['snapshots'].split()
     names = [f'{name}-{i}' for i in range(len(tokens))]
@@ -144,7 +144,7 @@ def run(base: str, rows: dict[str, dict], name: str) -> tuple[list[str], dict[st
     cmd = [sys.executable, str(REPO / 'tools/pc_run.py'), run_name, '--services',
            '--time-limit', m['time_limit'],
            '--snapshots', ','.join(f'{n}@{site(t)}' for n, t in zip(names, tokens)),
-           '--exit-after', names[-1], '--keys', ','.join(keys(rows, name))]
+           '--exit-after', names[-1], '--keys', ','.join(keys(rows, name)), *extra]
     status = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode
     if status != 0:
         return [f'run status {status}'], {}
@@ -159,6 +159,7 @@ def main() -> int:
     ap.add_argument('--print-manifest', action='store_true')
     ap.add_argument('--keep', action='store_true', help='keep the run directories of passing milestones')
     ap.add_argument('--pins', type=Path, default=PINS, help='the pin file to compare with')
+    ap.add_argument('--read-watch', help='pc_run.py --read-watch for every run (make map-corpus)')
     args = ap.parse_args()
     with TABLE.open() as f:
         rows = {r['name']: r for r in csv.DictReader(f)}
@@ -166,9 +167,10 @@ def main() -> int:
     unknown = [n for n in names if n not in rows]
     if unknown:
         ap.error(f"unknown milestones: {' '.join(unknown)}")
+    extra = ['--read-watch', args.read_watch] if args.read_watch else []
     base = args.name or 'ms-' + time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:6]
     with ThreadPoolExecutor(args.jobs) as ex:
-        results = dict(zip(names, ex.map(lambda n: run(base, rows, n), names)))
+        results = dict(zip(names, ex.map(lambda n: run(base, rows, n, extra), names)))
     pins = read_pins(args.pins)
     failed = False
     lines = []
