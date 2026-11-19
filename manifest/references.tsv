@@ -1,0 +1,5 @@
+project	commit	role
+AmigaXDev	b6d666f00c20a7ea9620236266d849cdb42b54cc	setup conventions, the shared port playbook, the DOS reference and x86 real-mode references
+Secret Weapons of Luftwaffe	b6fbf1770a7ca0db9287c7cf200f203669d6767c	lessons read for docs/port-plan.md; no code copied
+Wing Commander 2	4d57c7553acb0200cb3d3986e48c9dc85cd52f89	lessons read for docs/port-plan.md; no code copied
+X-Wing	ed523bf56482538d459990702e794d6be3c46376	setup layout and lessons read for docs/port-plan.md; no code copied
