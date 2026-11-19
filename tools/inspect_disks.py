@@ -137,6 +137,7 @@ def run_stub(data: bytes):
     relocated word minus LOAD_SEG), the entry and stack registers, and the bytes the stub wrote.
     """
     import ctypes as C
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tests'))
     import uc as U
     h = mz(data)
     hdr = h['header_paras'] * 16

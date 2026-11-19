@@ -27,8 +27,18 @@ make dos-configure  # the original SOUNDSET; CONFIGURE PASS
 make dos-play       # play the original in a window (CYCLES=, SOUND=adlib|none)
 make dos-shell      # the same machine at a DOS prompt in C:\COMANCHE
 make dos-run RUN=name ARGS="--time-limit 60 ..."   # a headless traced run
+make dos-oracle     # the unpatched debug DOSBox-X the boundary corpus checks against
+make test           # decoder, x86 and 68020 differentials, blocks, guards, unit tests
+make test-sabotage  # every planted defect of make test must be caught
+make amiga          # the A1200 image: amiga/out/Comanche.exe
+make smoke          # it boots on the 68030 model and hands back; COM_SMOKE_OK
+make affected       # the recorded checks whose inputs changed since their pass
 ```
 
+Checks run through the result ledger (`tools/ledger.py`): a check whose inputs are
+unchanged since its last pass prints that pass instead of running.
+
 See the [source inventory](docs/source-inventory.md), [design](docs/design.md),
-[feasibility](docs/feasibility.md), [port plan](docs/port-plan.md), [open work](docs/open-work.md) and the
-[agent rules](AGENTS.md).
+[feasibility](docs/feasibility.md), [port plan](docs/port-plan.md), [phases](docs/phases.md),
+[translator design](docs/translator-design.md), [upstream](docs/upstream.md),
+[open work](docs/open-work.md) and the [agent rules](AGENTS.md).

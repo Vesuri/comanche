@@ -1,41 +1,31 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–5 are done:
+Steps 1–6 are done:
 - the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
 - the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
   `make dos-tree`);
 - the original installs and configures (`make dos-install`, `make dos-control`,
   `make dos-configure`; `make dos-play` and `make dos-shell` open it);
 - step 4's figures are in [feasibility](feasibility.md);
-- the owner's choices from the decision round are in [design](design.md).
+- the owner's choices from the decision round are in [design](design.md);
+- P0 (step 6) imported X-Wing's translator, runtime, Amiga layer and harness with an
+  empty scope ([upstream](upstream.md)): `make test` and `make test-sabotage` pass on the
+  synthetic corpora, `make smoke` boots the empty image on the 68030 model, and every
+  check runs through the result ledger (`make affected`).
 
-The owner's scope is items 6–8, reported at the P2 exit. The efficiency rules F1–F11
-([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
+The owner's scope is items 7 and 8, reported at the P2 exit. [Upstream](upstream.md) lists
+what the imported code still models of X-Wing and the phase that adapts it. The efficiency
+rules F1–F11 ([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
-6. **P0 import** (step 6), one commit.
-   - The donor's translator, runtime, harness and tests at its pinned commit, with WC2's
-     later fixes where the donor lacks them (port plan F3).
-   - The mechanical `COM_` rename, emptied annotation tables, and the overlay, driver,
-     EMS and protection modules dropped.
-   - The donor's translator rules into `AGENTS.md`.
-   - `docs/phases.md` and `docs/translator-design.md` copied, each decision marked kept
-     or changed. The faithfulness-seam rule (`docs/faithfulness-seam.md`) written, with
-     how a hand-optimised routine replaces a generated one later and is checked at its
-     boundary (`docs/design.md`, Approach). `docs/upstream.md` started.
-   - The result ledger (F4) and the bounded runner (F5).
-   - **Acceptance:**
-     - `make test` and `make test-sabotage` pass on the synthetic corpora;
-     - an empty Amiga build boots and quits under `amiga/run.sh`;
-     - a ledger hit skips a rerun, and a changed input does not.
-7. **P1, the reference loop** (step 7): gate 1 in the donor's `docs/phases.md`.
+7. **P1, the reference loop** (step 7): gate 1 in [phases](phases.md).
    - **Acceptance (before the copy):**
      - one command boots the installed game from a disposable copy;
      - it reaches the title, the menu, the attract flights and the mission start by guest
        state;
      - it writes RAM, VRAM and DAC captures that reproduce;
      - the image proof covers the LZEXE unpack and the protected-mode segment.
-8. **P2, the static and live map** (step 8): gate 2.
+8. **P2, the static and live map** (step 8): gate 2 in [phases](phases.md).
    - **Acceptance (before the copy):**
      - the extender (thunks, GDT, IDT, reflector), entry points, indirect targets,
        interrupts, ports, VGA use, XMS and A20, and code writes are mapped;
@@ -49,5 +39,5 @@ The owner's scope is items 6–8, reported at the P2 exit. The efficiency rules 
      - the sync set is derived from the static map and its fingerprint is recorded
        (port plan F1).
 
-Steps 9–16 of the [port plan](port-plan.md#steps) become items here from the donor's
-`docs/phases.md` in item 6.
+Steps 9–16 of the [port plan](port-plan.md#steps) become items here as each phase starts
+([phases](phases.md)).

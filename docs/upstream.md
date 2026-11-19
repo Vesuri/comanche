@@ -1,0 +1,74 @@
+# Upstream: X-Wing
+
+Where the translator, runtime, Amiga layer, tests and contract docs came from, and every
+local change since, so fixes can move between the ports (port plan step 6, F3). Source:
+X-Wing at `7d52e3c` (`manifest/references.tsv`), which holds Secret Weapons of the
+Luftwaffe's translator at `658fc60` through X-Wing's own P3–P6. Paths are the same in both
+repositories unless a row says otherwise. Each copied file carries a one-line provenance
+header; "adapted" in it points here.
+
+## Imported at 7d52e3c
+
+| Path | Treatment |
+|---|---|
+| `translator/*.py` | copied; the empty-scope changes below |
+| `annotations/*.csv` | header line only; every row is derived for Comanche from P2 on |
+| `tests/` translator harnesses, oracles and unit tests: `uc.py`, `x86_diff.py`, `x86_sabotage.py`, `cross_flags_cases.py`, `test_decode.py`, `test_oracle_boundary.py`, `test_oracle_exception_writes.py`, `dosbox_retf.py`, `test_dosbox_retf.py`, `m68k_diff.py`, `m68k_blocks.py`, `m68k_assembly.py`, `m68k_sabotage.py`, `test_guards.py` | copied; the empty-scope changes below |
+| `tests/` lockstep and replay harnesses: `host_run.py`, `host_resume.py`, `host_cov.c`, `irq_monitor.py`, `rep_replay.py`, `amiga_replay.{py,c,s}` | renamed only. They still model X-Wing's EMS, overlays, effect capture and protection screen; P5 adapts them when it first runs them (see Deferred) |
+| `tests/audit.csv` | header line only |
+| `src/main.cpp`, `src/runtime/{dos,input,machine,ports,snapshot,video}.c`, `rt_entry.s`, `runtime.h`, `platform.h` | copied; `ems.c`, `sfx.c` and `protection.c` not imported (changes below) |
+| `src/platform/host/` | copied |
+| `src/platform/amiga/` | copied without `Audio.*`, `fm_paula.*`, `fx_play.*` and `fm_effect_run.s`; `XWing.{cpp,h}` renamed `Comanche.{cpp,h}`; `framework/` as is |
+| `amiga/Makefile`, `run.sh`, `debug.sh`, `milestone.gdb.in` | copied; `audio.gdb.in` not imported; `amiga/env.sh` was already here |
+| `tools/comanche_model.py` | from X-Wing `tools/xwing_model.py`: the trace readers only |
+| `tools/hunk_relocs.py`, `tools/build_dosbox_x_debug.sh` | copied |
+| `docs/phases.md`, `docs/translator-design.md` | rewritten from X-Wing's: each gate and decision marked kept or changed |
+| `Makefile` | X-Wing's gate targets merged into the existing one, behind `tools/ledger.py` |
+
+Not imported (port plan F10, take less): X-Wing's overlay check, sweep, surface, census,
+code-writes and seeds tools (P2 takes what it needs then), its reference loop and image
+tools (P1), its sound checks and the FM re-hoster (P7 takes SWOTL's, [design](design.md)),
+the release and WHDLoad tools (P9), the Macintosh tools.
+
+## Local changes
+
+| Path | Change | Why |
+|---|---|---|
+| all imported files | `XWING_` → `COM_`, `XWing` → `Comanche`, `xwing` → `comanche` in identifiers, paths and messages | the mechanical rename |
+| `tools/comanche_model.py` | the overlay manager, music drivers and their constants dropped; `SCOPE` and `OUT_OF_SCOPE` empty; `load_modules` returns no module and refuses a non-empty scope | Comanche has no overlays; the root is modelled in P2 |
+| `translator/image.py` | `SCOPE` from the model | the empty scope |
+| `translator/cfg.py` | `build` and `seeds` return nothing with no module in scope | as Wing Commander 2's P0 (`14e2623`) |
+| `translator/gen.py` | no footprint proof with no units; `comanche-gen 1` headers over `tools/comanche_model.py` | as Wing Commander 2's P0 |
+| `translator/check.py` | the root's name stands in for the guest-name check while the scope is empty; `comanche-gen` headers | as Wing Commander 2's P0 |
+| `translator/emit.py` | with no units, the INT 08h handler row is `0,0` and the overlay table 0 | no program to name a handler for; `machine.c` never matches 0:0 |
+| `tests/test_decode.py` | with no module, the opcode space is the whole check | as Wing Commander 2's P0 |
+| `tests/test_guards.py` | two `.s` files when there is no IR listing; planted names use `COMANCHE` | as Wing Commander 2's P0 |
+| `tests/x86_sabotage.py` | the forms-only plants (sub OF = CF, disp8 sign) also run on boundary | the forms corpus is empty before P3; as Wing Commander 2's P0 |
+| `tests/m68k_sabotage.py` | the RMW-word plant also on boundary; program and walk plants printed as deferred and never counted caught while no module is in scope | as Wing Commander 2's P0 |
+| `tests/audit.csv` | header only | X-Wing's counts describe X-Wing's program |
+| `tests/uc.py` | moved here from `tools/uc.py` (one copy); `tools/inspect_disks.py` imports it from `tests/` | one Unicorn binding |
+| `src/runtime/runtime.h` | the EMS store, frame hooks (`rt_frame`, `rt_ems_*`), `driver_segment`, `overlay_table`, `rt_int67` and the effect capture (`rt_sfx_*`) removed; the guest block is RT_STATE_BYTES + RT_GUEST_BYTES | modules not imported |
+| `src/runtime/machine.c` | no EMMXXXX0 device name, INT 67h or EMS segment hook; a dispatch row naming an overlay stops instead of reading residency | no EMS, no overlays |
+| `src/runtime/dos.c` | the EMMXXXX0 device and the AX=4B03h driver load removed; any EXEC is a named stop | no EMS, no driver |
+| `src/runtime/rt_entry.s` | the EMS guards, the effect-capture and effect-start HLE entries, the copy-protection HLE entry and the OPL capture path removed | modules not imported |
+| `src/runtime/snapshot.c`, `platform.h` | the EMS and effect fields and `plat_sfx_*` removed | modules not imported |
+| `src/platform/amiga/Comanche.cpp` | the Audio calls removed | audio arrives in P7 |
+| `src/platform/amiga/amiga_platform.c` | the effect capture removed; the guest block without the EMS store; the empty image: with no dispatch row the takeover stays live `EMPTY_FIELDS` (200) fields and hands back | as Wing Commander 2's P0 empty-image smoke |
+| `src/platform/host/host.{c,s}` | `plat_sfx_*` stubs removed; no EMS store | modules not imported |
+| `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
+| `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
+| `tools/build_dosbox_x_debug.sh` | `COM_DOSBOX_X_*` and `~/.local/src/comanche-dosbox-x*` | the rename |
+
+New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
+and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's
+`amiga/diag_smoke.gdb` at `14e2623`).
+
+## Deferred
+
+| What | Until | Why |
+|---|---|---|
+| The lockstep and replay harnesses' EMS, overlay, effect-capture and protection parts (`tests/host_run.py` and its helpers) | P5, when they first run against a Comanche host reference | nothing can run them before then, so a change now could not be checked |
+| The translator's EMS lowering (`lower.py` `ems_*`, `smc.py` `ems_check`) and its overlay and driver segments (`DRVSEG`) | P4, which rewrites the lowering for the 32-bit segment and the little-endian contract | inert with no EMS annotation; the 68020 corpora still exercise it |
+| Wing Commander 2's later harness fixes: C memory hooks and the stop at the first problem (`e3f0f07`), stream replay rows (`dfd3db4`) | P5, with the harnesses they change | both edit `tests/host_run.py` and `tests/amiga_replay.*`, which do not run before P5 |
+| Wing Commander 2's Sound Blaster DSP/DMA/IRQ 7 model (`d8c9860`) | P7 | the owner's sound decision; nothing plays before then |
+| The forms and blocks corpora, the program and walk sabotage plants | P3 (forms, blocks), P4 (program, walk) | they need decoded game modules |

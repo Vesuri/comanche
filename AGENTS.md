@@ -1,14 +1,17 @@
 # Comanche
 
 Amiga port of Comanche, from the owner's three-floppy DOS
-release. Current state: the evidence phase and the owner decision round of the plan
-(`docs/port-plan.md`, steps 1–5) are done. The disks are inventoried (`make inspect`). The patched reference DOSBox-X builds
-(`make dos-emulator`), and the original installs, configures and runs under it
-(`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit protected-mode
-code behind a home-grown DOS extender (MEASURED by census and trace). The measurements
-are in `docs/feasibility.md`. The owner chose offline translation with X-Wing as the donor,
-little-endian guest RAM, and a 68030/AGA/8 MB target (`docs/design.md`). Next is the P0
-import. Read `docs/open-work.md` first.
+release, translated offline to 68020 assembly with X-Wing's translator, runtime and
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–6 of the plan
+(`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
+reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
+runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
+protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
+measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
+68030/AGA/8 MB target. P0 imported X-Wing's code with an empty scope: `make test` and
+`make test-sabotage` pass on the synthetic corpora, and the empty image boots and hands
+back on the 68030 model (`make smoke`). Next is P1, the reference loop. Read
+`docs/open-work.md` first.
 
 ## Rules
 
@@ -57,8 +60,31 @@ import. Read `docs/open-work.md` first.
 - Owner decisions live in `docs/design.md` and change only with owner authorization. Ask
   at genuine decision points; proceed on documented defaults otherwise.
 
-The donor's translator rules and phase gates are copied into this file and
-`docs/phases.md` in P0 (open work 6).
+## Translator rules
+
+Copied from X-Wing's `AGENTS.md` at `7d52e3c` (itself from Secret Weapons of the
+Luftwaffe's standing rules) and adapted: the hand-optimised routines the owner planned.
+
+- Guest code reaches the Amiga only as translator output or as a hand-optimised routine
+  entered through `annotations/hle.csv`. Never edit generated files and never fix output by
+  hand: fix the translator or `annotations/` and regenerate.
+- Hand-written code is the runtime and platform layer, named by the surface item it
+  implements (DOS service, extender service, port, interrupt, device), never by guest
+  address, and the hand-optimised routines. A routine is replaced natively only when the
+  target profile prices it (port plan F9), with an `annotations/hle.csv` row giving its
+  reason and its oracle: the original's state at the routine's boundary
+  (`docs/translator-design.md` D17). A protection bypass, if one is ever needed, is such
+  a row too.
+- Phase gates in `docs/phases.md` are hard. A milestone counts only if its pixels come
+  from generated code or an `hle.csv` routine that passed its oracle.
+- Unknown control flow, code writes, ports and interrupts fail loudly.
+- Tests settle correctness: x86 semantics against Unicorn, generated 68k on the host 68k
+  core, the whole game in lockstep with DOSBox-X. Never compare the port with itself.
+- Reusable scripts live in `tools/` and are named in the doc that uses them. The method
+  behind every committed number is in a committed tool or its commit message. A script
+  stays in `tmp/` only if nothing committed names or relies on it.
+- Every expensive check runs through `tools/ledger.py` (the Makefile's `RUN`): a result
+  stands until its inputs change, and each run is bounded by its last measured cost.
 
 ## Validation scope
 
@@ -66,6 +92,12 @@ The donor's translator rules and phase gates are copied into this file and
   and shared contracts. State the selected checks and why before running them.
 - Keep every selected check, oracle and tolerance. Scope by dependencies, never by
   whether a test passes. Green results for unchanged inputs stand.
+- Translator or shared runtime changes: the affected differential, guard and sabotage
+  tests and, once they exist, the relevant original-game host and replay fixtures.
+  Broaden when shared memory, flags, control flow, interrupts or other cross-cutting
+  contracts change.
+- Platform changes: build the Amiga image and run `make smoke`.
+- `make affected` lists the recorded checks whose inputs changed.
 - Docs-only changes: consistency and diff checks.
 
 ## Project docs
@@ -78,6 +110,9 @@ The donor's translator rules and phase gates are copied into this file and
 | `docs/port-plan.md` | before planning a phase: what the earlier DOS ports have, the choices they made late that this port makes first, and what to settle about this game first |
 | `docs/source-inventory.md` | anything about the supplied archive, disks and their contents |
 | `docs/feasibility.md` | the reference machine, frame cost, profile, memory, devices and the memory-contract probe |
+| `docs/phases.md` | before committing work of a new phase: the hard gates |
+| `docs/translator-design.md` | translator, runtime or test contract; each X-Wing decision kept or changed |
+| `docs/upstream.md` | the import from X-Wing: what came from where, every local change, what is deferred |
 
 ## Shared guidance
 

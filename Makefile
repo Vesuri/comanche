@@ -3,7 +3,8 @@ SHELL := /bin/bash
 ENV := . amiga/env.sh &&
 
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
-	dos-install dos-control dos-configure dos-play dos-shell dos-run contract-probe
+	dos-install dos-control dos-configure dos-play dos-shell dos-run contract-probe \
+	dos-oracle gen gen-check gen-fresh test test-sabotage host amiga smoke smoke-sabotage affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -20,6 +21,16 @@ help:
 	@echo 'make dos-shell      the same machine at a DOS prompt in C:\COMANCHE'
 	@echo 'make dos-run RUN=name ARGS="..."   one headless traced run (tools/pc_run.py)'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
+	@echo 'make dos-oracle     build the unpatched debug DOSBox-X the boundary corpus checks against'
+	@echo 'make gen            translate the modules in scope -> build/gen (none before P2)'
+	@echo 'make gen-check      G1: headers, digests and byte-identical regeneration of build/gen'
+	@echo 'make test           decoder, x86 and 68020 differentials, blocks, guards, unit tests'
+	@echo 'make test-sabotage  every planted defect of make test must be caught'
+	@echo 'make host           the generated program and runtime for the host 68020 harness'
+	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
+	@echo 'make smoke          the image boots on the 68030 model, runs 200 fields, hands back'
+	@echo 'make smoke-sabotage a planted early hand-back must fail the smoke'
+	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
 
 verify-input:
 	@shasum -a 256 -c manifest/originals.sha256
@@ -65,3 +76,137 @@ dos-run:
 
 contract-probe:
 	@amiga/contract_probe.sh
+
+dos-oracle:
+	@tools/build_dosbox_x_debug.sh
+
+# Checks (copied from X-Wing's Makefile at 7d52e3c and adapted). Each runs through the
+# result ledger and bounded runner (tools/ledger.py, port plan F4 and F5): a check whose
+# inputs are unchanged since its last pass prints that pass; its log is tmp/test/NAME.log.
+JOBS ?= $(shell sysctl -n hw.ncpu 2>/dev/null || nproc)
+UNICORN_LIB ?= $(or $(AMIGA_UNICORN),$(HOME)/.local/share/amiga/unicorn)/lib/libunicorn.2.dylib
+COM_DOSBOX_X_DEBUG_SRC ?= $(HOME)/.local/src/comanche-dosbox-x-debug
+LEDGER_IN = --input translator --input tests --input annotations --input tools/comanche_model.py \
+	--input tools/ledger.py \
+	--tool 'python3 -c "import sys, capstone; print(sys.version, capstone.__version__)"' \
+	--tool 'shasum -a 256 "$(UNICORN_LIB)" "$${VASM:-$$HOME/.local/vasmm68k_mot}"'
+ORACLE_IN = --tool 'git -C "$(COM_DOSBOX_X_DEBUG_SRC)" rev-parse HEAD' \
+	--tool 'shasum -a 256 "$(COM_DOSBOX_X_DEBUG_SRC)/src/dosbox-x"'
+INSPECT_IN = --input tools/inspect_disks.py --input tools/unlzexe.py --input tools/pins.py \
+	--input tools/test_inspect.py --input manifest --input tmp/dos/disks
+# RUN name, command[, extra ledger arguments]
+RUN = @$(ENV) python3 tools/ledger.py run $(1) $(LEDGER_IN) $(3) -- $(2)
+
+# make test (P0: the synthetic corpora; the game's forms and blocks join in P3). The
+# boundary corpus and the RETF oracle need make dos-oracle.
+# The boundary corpus does not shard (its cases are one list): one run, about 10 min.
+X86_TESTS = t-decode t-x86-space t-x86-boundary t-oracle-boundary t-oracle-exception-writes \
+	t-dosbox-retf
+M68K_TESTS = t-m68k-space t-m68k-boundary t-blocks t-guards
+UNIT_TESTS = t-ledger t-inspect
+SAB_TESTS = t-sab-x86 t-sab-m68k t-sab-oracle-boundary t-sab-oracle-exception-writes \
+	t-sab-dosbox-retf t-sab-ledger t-sab-inspect
+
+gen:
+	@$(ENV) python3 -m translator.gen > /dev/null
+gen-check:
+	@$(ENV) python3 -m translator.check gen --regen
+gen-fresh:
+	@$(ENV) python3 -m translator.check gen
+test: gen
+	@$(MAKE) -s gen-check
+	@$(MAKE) -s -k -j$(JOBS) $(X86_TESTS) $(M68K_TESTS) $(UNIT_TESTS)
+test-sabotage: gen
+	@$(MAKE) -s -k -j$(JOBS) $(SAB_TESTS)
+
+t-decode:
+	$(call RUN,decode,python3 tests/test_decode.py)
+t-x86-space:
+	$(call RUN,x86-space,python3 tests/x86_diff.py --only space --shard 0/1)
+t-x86-boundary:
+	$(call RUN,x86-boundary,python3 tests/x86_diff.py --only boundary --shard 0/1,$(ORACLE_IN))
+t-oracle-boundary:
+	$(call RUN,oracle-boundary,python3 tests/test_oracle_boundary.py)
+t-sab-oracle-boundary:
+	$(call RUN,sabotage-oracle-boundary,python3 tests/test_oracle_boundary.py --sabotage)
+t-oracle-exception-writes:
+	$(call RUN,oracle-exception-writes,python3 tests/test_oracle_exception_writes.py)
+t-sab-oracle-exception-writes:
+	$(call RUN,sabotage-oracle-exception-writes,python3 tests/test_oracle_exception_writes.py --sabotage)
+t-dosbox-retf:
+	$(call RUN,dosbox-retf,python3 tests/test_dosbox_retf.py,$(ORACLE_IN))
+t-sab-dosbox-retf:
+	$(call RUN,sabotage-dosbox-retf,python3 tests/test_dosbox_retf.py --sabotage,$(ORACLE_IN))
+t-sab-x86:
+	$(call RUN,sabotage-x86,python3 tests/x86_sabotage.py,$(ORACLE_IN))
+t-m68k-space:
+	$(call RUN,m68k-space,python3 tests/m68k_diff.py --only space --shard 0/1)
+# The boundary shard records its x86 side for the 68020 plants.
+t-m68k-boundary:
+	$(call RUN,m68k-boundary,python3 tests/m68k_diff.py --only boundary --shard 0/1 \
+		--record tmp/test/x86-side-boundary.pkl,$(ORACLE_IN))
+t-blocks:
+	$(call RUN,blocks,python3 tests/m68k_blocks.py)
+t-guards:
+	$(call RUN,guards,python3 tests/test_guards.py)
+t-sab-m68k: t-m68k-boundary
+	$(call RUN,sabotage-m68k,python3 tests/m68k_sabotage.py,$(ORACLE_IN) --input tmp/test/x86-side-boundary.pkl)
+t-ledger:
+	$(call RUN,ledger,python3 tools/test_ledger.py)
+t-sab-ledger:
+	$(call RUN,sabotage-ledger,python3 tools/test_ledger.py --sabotage)
+t-inspect: dos-disks
+	$(call RUN,inspect,python3 tools/inspect_disks.py,$(INSPECT_IN))
+t-sab-inspect: dos-disks
+	$(call RUN,sabotage-inspect,python3 tools/test_inspect.py,$(INSPECT_IN))
+
+affected:
+	@$(ENV) python3 tools/ledger.py affected
+
+# The host image for tests/host_run.py (copied from X-Wing's; its harness runs in P5).
+CROSS     = $${AMIGA_TOOLCHAIN}/bin/m68k-amiga-elf-
+VASMELF   = $${VASM} -quiet -m68020 -Felf -x -nowarn=62
+RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
+	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DCOM_SYNC \
+	-DCOM_RESUME -ffunction-sections -fdata-sections
+RUNTIME_C = $(wildcard src/runtime/*.c)
+HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o \
+	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
+build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)
+	@mkdir -p $(dir $@)
+	@$(ENV) cd build/gen && $(VASMELF) -DCOM_SYNC=1 -o ../host/program.o program.s
+build/host/rt_entry.o: src/runtime/rt_entry.s
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) -Isrc/runtime -o $@ $<
+build/host/host_s.o: src/platform/host/host.s
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) -o $@ $<
+build/host/host.o: src/platform/host/host.c src/runtime/runtime.h src/runtime/platform.h
+	@mkdir -p $(dir $@)
+	@$(ENV) $(CROSS)gcc $(RT_CFLAGS) -c -o $@ $<
+build/host/%.o: src/runtime/%.c src/runtime/runtime.h src/runtime/platform.h
+	@mkdir -p $(dir $@)
+	@$(ENV) $(CROSS)gcc $(RT_CFLAGS) -c -o $@ $<
+build/host/comanche.elf: $(HOST_OBJ)
+	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start -Map=$(@:.elf=.map) -o $@ $(HOST_OBJ)
+host: gen-fresh build/host/comanche.elf
+
+# The A1200 image (amiga/Makefile) and its smoke on the 68030 model (amiga/smoke.gdb):
+# COM_SMOKE_OK only at a hand-back after 100 live fields. The plant hands back after 50.
+amiga: gen-fresh
+	@$(ENV) $(MAKE) -s -C amiga > /dev/null
+smoke: amiga
+	@mkdir -p tmp/test
+	@$(ENV) AMIGA_CPU=68030 amiga/debug.sh "" "$$PWD/amiga/smoke.gdb" > tmp/test/smoke.log 2>&1; \
+	if grep -q '^COM_SMOKE_OK' tmp/test/smoke.log; then \
+		echo "ok    smoke: $$(grep '^COM_SMOKE_OK' tmp/test/smoke.log)"; \
+	else echo "FAIL  smoke (tmp/test/smoke.log)"; tail -n 5 tmp/test/smoke.log; exit 1; fi
+smoke-sabotage: gen-fresh
+	@mkdir -p build/amiga-plant tmp/test
+	@ln -sf ../../amiga/Makefile build/amiga-plant/Makefile
+	@$(ENV) $(MAKE) -s -C build/amiga-plant REPO=../.. EXTRA_CCFLAGS=-DEMPTY_FIELDS=50 > /dev/null
+	@$(ENV) AMIGA_CPU=68030 COM_ELF="$$PWD/build/amiga-plant/out/Comanche.elf" amiga/debug.sh "" \
+		"$$PWD/amiga/smoke.gdb" "$$PWD/build/amiga-plant/out/Comanche.exe" > tmp/test/smoke-plant.log 2>&1; \
+	if grep -q '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log; then \
+		echo "ok    smoke plant caught: $$(grep '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log)"; \
+	else echo "FAIL  smoke plant not caught (tmp/test/smoke-plant.log)"; tail -n 5 tmp/test/smoke-plant.log; exit 1; fi
