@@ -1,0 +1,12 @@
+# Negative control for make dos-install: the install script's steps, but disk 1 is
+# inserted where disk 2 is asked for. The install must not reach its DONE.
+text Where do you want Comanche?
+delay 500
+key enter
+text Please insert COMANCHE DISK #2
+swap 1
+delay 1000
+key space
+notext Please insert COMANCHE DISK #2
+text Please insert COMANCHE DISK #3
+done

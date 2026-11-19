@@ -1,10 +1,12 @@
 # Comanche
 
 Amiga port of Comanche, from the owner's three-floppy DOS
-release. Current state: project setup and a proposed plan (`docs/port-plan.md`). The owner's
-archive and its three floppy images are pinned and extracted (`make dos-disks`); nothing
-has been installed or run. A first look found 32-bit protected-mode code behind a
-home-grown DOS extender (INFERRED). The approach, the donor port, the target and the other
+release. Current state: the evidence phase of the plan (`docs/port-plan.md`, steps 1–4) is
+done. The disks are inventoried (`make inspect`). The patched reference DOSBox-X builds
+(`make dos-emulator`), and the original installs, configures and runs under it
+(`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit protected-mode
+code behind a home-grown DOS extender (MEASURED by census and trace). The measurements
+are in `docs/feasibility.md`. The approach, the donor port, the target and the other
 owner decisions are open (`docs/design.md`). Read `docs/open-work.md` first.
 
 ## Rules
@@ -74,6 +76,7 @@ The donor's translator rules and phase gates are copied into this file and
 | `docs/design.md` | choosing an approach, donor or target; the owner decisions |
 | `docs/port-plan.md` | before planning a phase: what the earlier DOS ports have, the choices they made late that this port makes first, and what to settle about this game first |
 | `docs/source-inventory.md` | anything about the supplied archive, disks and their contents |
+| `docs/feasibility.md` | the reference machine, frame cost, profile, memory, devices and the memory-contract probe |
 
 ## Shared guidance
 

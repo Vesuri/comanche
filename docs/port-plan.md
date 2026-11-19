@@ -17,21 +17,22 @@ commits in `manifest/references.tsv`.
 
 ## What Comanche is, at first look
 
-These come from a scratch scan of an unpack that has not been verified yet, plus the
-release's `READ.ME`. Everything is INFERRED until open work 1 reproduces it and the
-image proof of step 6 confirms it. Addresses are `(root, offset)` in the unpacked load
-image, normalised to load segment 0.
+Steps 1–4 measured most of this: the [source inventory](source-inventory.md) has the
+disks, unpack and census, and [feasibility](feasibility.md) has the runs. What only the
+code or the third-party `READ.ME` suggests stays INFERRED until the image proof of step 7
+confirms it. Addresses are `(root, offset)` in the unpacked load image, normalised to load
+segment 0.
 
 | Topic | First look | Consequence |
 |---|---|---|
 | Installer | `INSTALL.BAT` runs `COPYR.EXE` (an LZEXE-packed hard-disk install program). It then joins `OVERKILL.000`–`.002` (disks 3, 2, 1) into an LHA 2.x self-extracting archive, runs it, deletes it and runs `SOUNDSET`. No file name repeats across the disks. | One scripted install. A union A: may need no disk swaps (`dos-reference.md`). |
 | Program | 92 files. One executable, `COMANCHE.EXE`, LZEXE 0.91-packed, unpacking to a 387,591-byte image (from about 30000h it is zero-filled). No overlays and no driver files. `SOUNDSET.EXE` writes the 10-byte `COMANCHE.CFG`. | No overlay manager or driver loader to model; the map has one module. |
 | CPU mode | A 16-bit real-mode stub at (root, 0000h–17FFh) builds a GDT and a 256-gate IDT, and calls into protected mode through thunks: `lgdt`, `cr0.PE`, far jump, back. Its descriptor builder at (root, 1507h) is called from (root, 0B21h–0B93h). It sets up a 32-bit code selector 20h and flat 4 GB data selectors 08h, 30h and 38h at paragraph 180h, plus a 64 KB window at A0000h. The protected-mode entry at (root, 2D38h) is 32-bit code: it loads the flat selectors and computes linear VGA and text addresses. The interrupt gates at (root, 0070h) are 32-bit (type 8Eh) and lead to a reflector. | **A home-grown DOS extender.** The game proper is 32-bit protected-mode code; real mode does DOS and BIOS through thunks. None of the inherited translators decodes this. |
-| Memory | `READ.ME`: a 386/486 with 4 MB; 500 KB conventional plus 3 MB XMS; no EMS emulators (EMM386, QEMM, 386MAX). | An XMS service (no donor has one) and a flat linear guest memory above 1 MB. No EMS. |
+| Memory | MEASURED: the game allocates all free XMS (3,008 KB on a 4 MB machine) and all free conventional memory; a 3 MB machine exits to DOS. No EMS. | An XMS service (no donor has one) and a flat linear guest memory above 1 MB. |
 | Video | `READ.ME`: "100% VGA hardware compatible"; menus show stripes when a fast machine misses I/O commands. | Heavy port I/O in the menus. AGA for 256 colours. The voxel renderer draws by columns. |
 | Sound | `SOUNDSET` offers MT-32/LAPC-1, Sound Blaster, AdLib and PC speaker music, Sound Blaster digital audio, and port, IRQ and DMA choices. Speech and effects are `.RLE` files; music is `.MS3`. | AdLib music goes to SWOTL's OPL→Paula re-hoster. Sound Blaster digital goes to WC2's DSP/DMA/IRQ model plus new Paula playback. |
 | Detail | `LOW`, `MEDIUM` and `HIGH.DTL`. | A detail setting is a fair lever for slower CPUs, chosen by the owner. |
-| Workload | `DEMO0`–`DEMO3.SCR` look like recorded attract flights. | Input-free, deterministic flight milestones and the speed workload. |
+| Workload | MEASURED: with no input the game loops through the logo, the title and attract flights. A flight frame is 0.79–0.92 M cycles of CPU-bound work, limited only by a retrace wait. | Input-free, deterministic flight milestones and the speed workload. The frame cost decides the CPU (step 5). |
 
 ## Consequences for the approach
 

@@ -1,0 +1,29 @@
+# Original INSTALL.BAT from A: (disk 1) into C:\COMANCHE. COPYR asks for the drive, then
+# for disks 2 and 3, and the batch for disk 1 again; the self-extracting archive then
+# unpacks and SOUNDSET starts, which is left with Esc (open work 3: configuring is a
+# separate step). Steps are documented in src/misc/com_script.cpp of the patched DOSBox-X.
+text Where do you want Comanche?
+delay 500
+# C: is the first drive in the list
+key enter
+text Please insert COMANCHE DISK #2
+swap 2
+delay 1000
+key space
+notext Please insert COMANCHE DISK #2
+text Please insert COMANCHE DISK #3
+swap 3
+delay 1000
+key space
+notext Please insert COMANCHE DISK #3
+text Please insert COMANCHE DISK #1
+swap 1
+delay 1000
+key space
+notext Please insert COMANCHE DISK #1
+text Select Digital Audio Device
+delay 500
+key esc
+text Installation Done
+text Type "C" to play comanche
+done

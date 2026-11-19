@@ -1,0 +1,22 @@
+# Original SOUNDSET from C:\COMANCHE: Sound Blaster Compatible, port 220, IRQ 7, DMA 1
+# (each the highlighted default), then Adlib/Adlib Compatible music (second item). It
+# writes COMANCHE.CFG, equal to the one the archive ships.
+text Select Digital Audio Device
+delay 500
+key enter
+text Select Sound Card Port Number
+delay 500
+key enter
+text Select Sound Card IRQ Number
+delay 500
+key enter
+text Select Sound Card DMA Channel
+delay 500
+key enter
+text Select Music Device
+delay 500
+key down
+delay 300
+key enter
+text C:\COMANCHE>
+done

@@ -1,8 +1,8 @@
 # Comanche
 
-An Amiga port of Comanche (NovaLogic, 1992), from the DOS release. Only the project setup
-exists: the owner's floppy images are pinned and extracted. Nothing has been installed, run
-or analysed, and there is no port code yet.
+An Amiga port of Comanche (NovaLogic, 1992), from the DOS release. The evidence phase is
+done: the disks are inventoried, and the original installs and runs under a patched,
+scripted DOSBox-X. There is no port code yet.
 
 ## Inputs
 
@@ -20,8 +20,15 @@ Git ignores it; `manifest/originals.sha256` pins its SHA-256.
 make verify-input   # the archive against manifest/originals.sha256
 make dos-disks      # disk1-3.img into tmp/dos/disks, checked; prints DISKS PASS
 make check          # the inputs, the m68k toolchain, amigaxdev, dosbox-x and 7zz
+make inspect        # inventory the disks without running them; INSPECT PASS
+make dos-emulator   # build the patched DOSBox-X in ~/.local/src/comanche-dosbox-x
+make dos-install    # the original installer; INSTALL PASS (about 40 s)
+make dos-configure  # the original SOUNDSET; CONFIGURE PASS
+make dos-play       # play the original in a window (CYCLES=, SOUND=adlib|none)
+make dos-shell      # the same machine at a DOS prompt in C:\COMANCHE
+make dos-run RUN=name ARGS="--time-limit 60 ..."   # a headless traced run
 ```
 
 See the [source inventory](docs/source-inventory.md), [design](docs/design.md),
-[port plan](docs/port-plan.md), [open work](docs/open-work.md) and the
+[feasibility](docs/feasibility.md), [port plan](docs/port-plan.md), [open work](docs/open-work.md) and the
 [agent rules](AGENTS.md).

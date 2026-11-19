@@ -1,0 +1,329 @@
+X-Wing's changes on top of the Secret Weapons of the Luftwaffe patches: XWING.EXE entry and size, no PLINK probe,
+the 1993-02-01 clock, music drivers loaded by INT 21h AX=4B03 mapped as modules, events.csv.gz, overlay manager events, code writes with their target at the time of the write.
+diff --git a/include/com_trace.h b/include/com_trace.h
+index 1498e72..04a2de0 100644
+--- a/include/com_trace.h
++++ b/include/com_trace.h
+@@ -30,7 +30,7 @@ void COM_DosClose(uint16_t handle);
+ void COM_DosRead(uint16_t handle, uint32_t buffer, uint32_t file_pos,
+                    uint16_t requested, uint16_t actual);
+ void COM_DosSeek(uint16_t handle, uint8_t mode, uint32_t result);
+-void COM_DosExecOverlay(const char *name, uint16_t load_seg, uint16_t reloc);
++void COM_DosExecOverlay(const char *name, uint16_t load_seg, uint16_t reloc, uint32_t image_bytes);
+ 
+ static inline bool COM_WatchedAddress(const uint32_t address) {
+ 	return address < 0xc0000u;
+diff --git a/src/dos/dos_execute.cpp b/src/dos/dos_execute.cpp
+index bc2a968..c73f64b 100644
+--- a/src/dos/dos_execute.cpp
++++ b/src/dos/dos_execute.cpp
+@@ -829,7 +829,7 @@ bool DOS_Execute(const char* name, PhysPt block_pt, uint16_t flags) {
+ 	}
+ 	CALLBACK_SCF(false);		/* Carry flag cleared for caller if successful */
+ 	if(flags == OVERLAY) {
+-		COM_DosExecOverlay(name, loadseg, block.overlay.relocation);
++		COM_DosExecOverlay(name, loadseg, block.overlay.relocation, memimagesize);
+ 		reg_ax = 0;             // Testing with MS-DOS (6.22) shows that if INT 21 AX=4B is called with the overlay flag (AL==3), then AX and DX are 0 on return.
+ 		reg_dx = 0;
+ 		return true;			/* Everything done for overlays */
+diff --git a/src/dos/drive_local.cpp b/src/dos/drive_local.cpp
+index 84bda8c..ff30cf2 100644
+--- a/src/dos/drive_local.cpp
++++ b/src/dos/drive_local.cpp
+@@ -1356,8 +1356,8 @@ static bool com_fixed_file_clock() {
+ static void com_stamp_host(FILE *file) {
+     if (!com_fixed_file_clock()) return;
+     struct tm fixed = {};
+-    fixed.tm_year = 91;
+-    fixed.tm_mon = 0;
++    fixed.tm_year = 93;
++    fixed.tm_mon = 1;
+     fixed.tm_mday = 1;
+     fixed.tm_hour = 12;
+     fixed.tm_isdst = -1;
+diff --git a/src/misc/com_trace.cpp b/src/misc/com_trace.cpp
+index 3ad2a3b..2516712 100644
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -1,9 +1,11 @@
+ /* XWING reference instrumentation (X-Wing port; adapted from Secret Weapons of the Luftwaffe).
+  *
+  * Enabled by COM_TRACE=1; armed at the first instruction of XWING.EXE
+- * (CS:IP = PSP+10h+1617h:0382h). Every guest address is recorded as
+- * (module, offset): the root image, or the .OVL/.EXE file whose bytes the
+- * last DOS read put at that paragraph. Outputs go to COM_TRACE_DIR (".").
++ * (CS:IP = PSP+10h+0406h:05AAh). Every guest address is recorded as
++ * (module, offset): the root image, the .OVL/.EXE file whose bytes the
++ * last DOS read put at that paragraph, or the load image of a driver loaded by
++ * INT 21h AX=4B03. Outputs go to COM_TRACE_DIR (".");
++ * the event log is events.csv.gz.
+  *
+  * COM_SNAPSHOTS=name@MODULE+HEX[#N],...  dump state on the Nth execution
+  * COM_EXIT_AFTER=name                    exit(0) after that snapshot
+@@ -51,10 +53,18 @@ extern void COM_MouseInput(int dx, int dy, int buttons);
+ 
+ namespace {
+ 
+-constexpr uint16_t ROOT_ENTRY_CS = 0x1617;
+-constexpr uint16_t ROOT_ENTRY_IP = 0x0382;
+-constexpr uint32_t ROOT_IMAGE_BYTES = 96000;
++/* XWING.EXE MZ header: initial CS:IP and load-module size. */
++constexpr uint16_t ROOT_ENTRY_CS = 0x0406;
++constexpr uint16_t ROOT_ENTRY_IP = 0x05aa;
++constexpr uint32_t ROOT_IMAGE_BYTES = 264117;
+ constexpr uint32_t PARAGRAPHS = 0x10000 + 0x1000;
++uint16_t root_module = 0;
++/* Overlay manager (root segment 0406h, MEASURED): the thunk handler (IP 048Ah) and the
++ * manager body after its AX = -1 test (IP 0182h, AX = descriptor index). */
++constexpr uint32_t OVL_THUNK_HANDLER = 0x044ea;
++constexpr uint32_t OVL_MANAGER = 0x041e2;
++constexpr uint32_t OVL_DESCRIPTORS = 0x04a5f; /* 0406h:09FFh, 12h bytes each */
++constexpr uint32_t OVL_EMS_FLAG = 0x048cc;    /* 0406h:086Ch */
+ 
+ struct Module {
+ 	std::string name;
+@@ -110,7 +120,8 @@ Location last_int_source{0, 0};
+ std::map<std::tuple<uint8_t, uint8_t, uint16_t, Location, Location>, uint64_t> interrupts;
+ std::map<std::tuple<bool, uint8_t, uint16_t, uint32_t, Location>, uint64_t> ports;
+ std::map<std::tuple<bool, uint8_t, Location, uint32_t>, uint64_t> vga_accesses;
+-std::map<std::tuple<Location, uint32_t, uint8_t>, uint64_t> code_writes;
++/* (writer, target linear, width, target at the time of the write) -> count */
++std::map<std::tuple<Location, uint32_t, uint8_t, Location>, uint64_t> code_writes;
+ std::map<uint16_t, OpenFile> files;
+ FILE *events = nullptr;
+ FILE *read_data = nullptr;
+@@ -174,21 +185,6 @@ uint64_t poll_digest = 0xcbf29ce484222325ull;  /* FNV-1a of the poll file */
+ struct PendingService { uint32_t ret_linear; uint16_t ss, sp; uint8_t vector; };
+ std::vector<PendingService> services;
+ 
+-/* PLINK probe: calls of the "make overlay CX resident" routine (root +16462). */
+-constexpr uint32_t PLINK_LOAD = 0x16462, PLINK_MANAGER_RET = 0x164E7, PLINK_TABLE = 0x169E8;
+-struct PlinkCall {
+-	bool active = false;
+-	uint16_t id = 0;
+-	uint32_t ret_linear = 0, caller_linear = 0;
+-	Location caller{0, 0};
+-	bool via_thunk = false, resident = false;
+-	uint64_t reads = 0;
+-};
+-PlinkCall plink;
+-uint64_t overlay_reads = 0;
+-std::map<std::tuple<std::string, uint16_t, bool, bool, bool, bool>, uint64_t> plink_calls;
+-std::string OverlayName(uint16_t id);
+-
+ std::string Path(const std::string &file) { return out_dir + "/" + file; }
+ 
+ std::string BaseName(const char *path) {
+@@ -371,23 +367,16 @@ void WriteOutputs() {
+ 		fclose(f);
+ 	}
+ 	if (auto *f = fopen(Path("code-writes.csv").c_str(), "w")) {
+-		fputs("writer_module,writer_offset,target_linear,width,count\n", f);
++		fputs("writer_module,writer_offset,target_linear,width,count,target_module,target_offset\n", f);
+ 		for (const auto &item : code_writes) {
+ 			WriteLocation(f, std::get<0>(item.first));
+-			fprintf(f, ",0x%05x,%u,%llu\n", std::get<1>(item.first), std::get<2>(item.first),
++			fprintf(f, ",0x%05x,%u,%llu,", std::get<1>(item.first), std::get<2>(item.first),
+ 			        (unsigned long long)item.second);
++			WriteLocation(f, std::get<3>(item.first));
++			fputc('\n', f);
+ 		}
+ 		fclose(f);
+ 	}
+-	if (auto *f = fopen(Path("plink.csv").c_str(), "w")) {
+-		fputs("caller_module,id,overlay,via_thunk,resident,loaded,caller_intact,count\n", f);
+-		for (const auto &item : plink_calls)
+-			fprintf(f, "%s,%u,%s,%d,%d,%d,%d,%llu\n", std::get<0>(item.first).c_str(),
+-			        std::get<1>(item.first), OverlayName(std::get<1>(item.first)).c_str(),
+-			        std::get<2>(item.first), std::get<3>(item.first), std::get<4>(item.first),
+-			        std::get<5>(item.first), (unsigned long long)item.second);
+-		fclose(f);
+-	}
+ 	if (auto *f = fopen(Path("summary.txt").c_str(), "w")) {
+ 		fprintf(f, "load_seg=0x%04x\ninstructions=%llu\nedges=%zu\n", load_seg,
+ 		        (unsigned long long)icount, edges.size());
+@@ -401,7 +390,7 @@ void WriteOutputs() {
+     joystick_ports = nullptr;
+ 	if (rep_chunks) fclose(rep_chunks);
+ 	rep_chunks = nullptr;
+-	if (events) fclose(events);
++	if (events && pclose(events)) LOG_MSG("COM: events.csv.gz pipe failed");
+ 	events = nullptr;
+ 	if (opl) fclose(opl);
+ 	opl = nullptr;
+@@ -544,7 +533,9 @@ void Configure() {
+ 	}
+ 	read_data = fopen(Path("reads.bin").c_str(), "wb");
+ 	if (!read_data) E_Exit("COM: cannot open reads.bin");
+-	events = fopen(Path("events.csv").c_str(), "w");
++	/* One line per service call can reach gigabytes a minute (the mouse is polled in a
++	 * busy loop): the event log is written through gzip. */
++	events = popen(("gzip -1 > '" + Path("events.csv.gz") + "'").c_str(), "w");
+ 	if (events) fputs("icount,kind,module,offset,detail\n", events);
+ 	if (const char *v = getenv("COM_OPL"); v && *v && strcmp(v, "0") != 0) {
+ 		opl = fopen(Path("opl.csv").c_str(), "w");
+@@ -621,13 +612,14 @@ bool Hit(Trigger &t, const Location &here) {
+ void Arm() {
+ 	load_seg = (uint16_t)(SegValue(cs) - ROOT_ENTRY_CS);
+ 	const uint16_t root = ModuleId("XWING.EXE");
++	root_module = root;
+ 	modules[root].loads++;
+ 	const char *ticks = getenv("COM_BIOS_TICKS");
+ 	mem_writed(0x46c, ticks ? (uint32_t)strtoul(ticks, nullptr, 0) : 0);
+ 	mem_writeb(0x470, 0);
+ 	/* Recorded file-close metadata must not depend on the host calendar. */
+-	dos.date.year = 1991;
+-	dos.date.month = 1;
++	dos.date.year = 1993;
++	dos.date.month = 2;
+ 	dos.date.day = 1;
+ 	MapRange((uint32_t)load_seg << 4, ROOT_IMAGE_BYTES, root, 0);
+     if (joystick_ports) {
+@@ -638,59 +630,11 @@ void Arm() {
+         JOYSTICK_Button(0, 1, false);
+     }
+ 	com_active = true;
+-	Event("arm", "load_seg=0x%04x psp=0x%04x bios_ticks=0x%08x dos_date=1991-01-01",
++	Event("arm", "load_seg=0x%04x psp=0x%04x bios_ticks=0x%08x dos_date=1993-02-01",
+ 	      load_seg, dos.psp(), mem_readd(0x46c));
+ 	LOG_MSG("COM: armed, root load segment %04x", load_seg);
+ }
+ 
+-std::string OverlayName(const uint16_t id) {
+-	const uint32_t table = ((uint32_t)load_seg << 4) + PLINK_TABLE;
+-	uint32_t name = table - 8 + mem_readw(table + 16 * (id - 1) + 6);
+-	std::string s;
+-	for (uint8_t c; (c = mem_readb(name)) != 0 && s.size() < 16; ++name) s += (char)c;
+-	return s;
+-}
+-
+-bool OverlayResident(const uint16_t id) {
+-	const uint32_t rec = ((uint32_t)load_seg << 4) + PLINK_TABLE + 16 * (id - 1);
+-	/* The startup relocation makes the table's segment words absolute. */
+-	const uint32_t first = mem_readw(rec + 2), paras = mem_readw(rec + 12);
+-	const int32_t hdr = (int32_t)((mem_readw(rec) * 4 + 15) & ~15u);
+-	const uint16_t m = ModuleId(OverlayName(id));
+-	for (uint32_t p = first; p < first + paras && p < PARAGRAPHS; ++p)
+-		if (para_module[p] != m || para_offset[p] != hdr + (int32_t)(p - first) * 16) return false;
+-	return true;
+-}
+-
+-void PlinkProbe(const uint32_t linear, const Location &here) {
+-	if (plink.active && linear == plink.ret_linear) {
+-		const bool loaded = overlay_reads != plink.reads;
+-		const auto now = Locate(plink.caller_linear);
+-		const bool caller_ok = now.module == plink.caller.module && now.offset == plink.caller.offset;
+-		++plink_calls[std::make_tuple(modules[plink.caller.module].name, plink.id, plink.via_thunk,
+-		                              plink.resident, loaded, caller_ok)];
+-		if (loaded || !caller_ok || plink.resident == loaded)
+-			Event("plink", "%s id=%u caller=%s+0x%05x thunk=%d resident=%d loaded=%d caller_ok=%d",
+-			      OverlayName(plink.id).c_str(), plink.id, modules[plink.caller.module].name.c_str(),
+-			      plink.caller.offset, plink.via_thunk, plink.resident, loaded, caller_ok);
+-		plink.active = false;
+-	}
+-	static const uint16_t root = ModuleId("XWING.EXE");
+-	if (here.module != root || here.offset != PLINK_LOAD) return;
+-	const uint32_t sp = SegPhys(ss) + reg_sp;
+-	plink.active = true;
+-	plink.id = reg_cx;
+-	plink.ret_linear = ((uint32_t)mem_readw(sp + 2) << 4) + mem_readw(sp);
+-	plink.via_thunk = Locate(plink.ret_linear).module == root &&
+-	                  Locate(plink.ret_linear).offset == PLINK_MANAGER_RET;
+-	/* Thunk path: manager frame (10 words) above the far return; the thunk's caller beyond. */
+-	const uint32_t frame = plink.via_thunk ? sp + 4 + 0x18 : sp;
+-	plink.caller_linear = ((uint32_t)mem_readw(frame + 2) << 4) + mem_readw(frame);
+-	plink.caller = Locate(plink.caller_linear);
+-	plink.resident = OverlayResident(plink.id);
+-	plink.reads = overlay_reads;
+-}
+-
+ bool IsPoll(const Location &here) {
+ 	if (!here.module) return false;
+ 	if (poll_cache.size() <= here.module) poll_cache.resize(modules.size(), nullptr);
+@@ -711,6 +655,27 @@ void ServiceReturn(const uint32_t linear) {
+ 	services.pop_back();
+ }
+ 
++/* Overlay manager events (docs/overlay-manager.md): `ovl_thunk` at the thunk handler with
++ * the thunk and its far caller; `ovl_call` at each manager call with the descriptor index,
++ * its resident bit and the EMS cache flag. */
++void OverlayEvent(const uint32_t offset) {
++	const uint32_t root = (uint32_t)load_seg << 4;
++	const uint32_t sp = SegPhys(ss) + (uint16_t)reg_esp;
++	if (offset == OVL_THUNK_HANDLER) {
++		const uint16_t thunk = (uint16_t)(mem_readw(sp) - 3);
++		const uint32_t ret = ((uint32_t)mem_readw(sp + 4) << 4) + mem_readw(sp + 2);
++		const Location caller = Locate(ret);
++		Event("ovl_thunk", "thunk=0x%05x index=%u caller=%s+0x%05x", 0x4060 + thunk,
++		      (unsigned)mem_readw(root + 0x4060 + thunk + 8),
++		      modules[caller.module].name.c_str(), caller.offset);
++		return;
++	}
++	const uint16_t index = (uint16_t)reg_eax;
++	const uint8_t flags = mem_readb(root + OVL_DESCRIPTORS + 0x12u * index + 7);
++	Event("ovl_call", "index=%u resident=%u flags=0x%02x ems=0x%02x", (unsigned)index,
++	      (unsigned)((flags >> 1) & 1), (unsigned)flags, (unsigned)mem_readb(root + OVL_EMS_FLAG));
++}
++
+ } // namespace
+ 
+ void COM_Instruction(const uint32_t linear) {
+@@ -733,7 +698,6 @@ void COM_Instruction(const uint32_t linear) {
+ 	if (prev_valid) edges.insert((prev_packed << 32) | packed);
+ 	prev_packed = packed;
+ 	prev_valid = true;
+-	PlinkProbe(linear, here);
+ 	if (probe_log && here.module && probe_offsets.count(here.offset))
+ 		for (const auto &pr : probes) {
+ 			if (pr.offset != here.offset || modules[here.module].name != pr.module) continue;
+@@ -743,6 +707,8 @@ void COM_Instruction(const uint32_t linear) {
+ 				fprintf(probe_log, "%s%04x", i ? " " : "", (unsigned)mem_readw(sp + 4 + 2 * i));
+ 			fputc('\n', probe_log);
+ 		}
++	if (here.module == root_module && (here.offset == OVL_MANAGER || here.offset == OVL_THUNK_HANDLER))
++		OverlayEvent(here.offset);
+ 	ServiceReturn(linear);
+ 	if (poll_gate && IsPoll(here)) ++poll_hits[here];
+ 
+@@ -817,7 +783,7 @@ void COM_MemoryAccess(const bool write, const uint32_t address, const uint8_t
+ 	if (!is_vga && !code) return;
+ 	const auto source = CurrentLocation();
+ 	if (is_vga) ++vga_accesses[std::make_tuple(write, width, source, (address - 0xa0000u) & ~0xffu)];
+-	if (code) ++code_writes[std::make_tuple(source, address, width)];
++	if (code) ++code_writes[std::make_tuple(source, address, width, Locate(address))];
+ }
+ 
+ bool COM_IrqPoint(const uint32_t linear) {
+@@ -913,7 +879,6 @@ void COM_DosRead(const uint16_t handle, const uint32_t buffer, const uint32_t
+ 	if (IsCodeFile(name)) {
+ 		const uint16_t id = ModuleId(name);
+ 		if (file_pos == 0) modules[id].loads++;
+-		++overlay_reads;
+ 		MapRange(buffer, actual, id, (int32_t)file_pos);
+ 	} else {
+ 		MapRange(buffer, actual, 0, 0);
+@@ -936,13 +901,21 @@ void COM_DosSeek(const uint16_t handle, const uint8_t mode, const uint32_t res
+ 	      handle, mode, result);
+ }
+ 
+-void COM_DosExecOverlay(const char *name, const uint16_t seg, const uint16_t reloc) {
++/* INT 21h AX=4B03 (the music drivers): DOSBox-X reads the file itself, so the load
++ * image is mapped here, at module offset 0 like the root. */
++void COM_DosExecOverlay(const char *name, const uint16_t seg, const uint16_t reloc,
++                          const uint32_t image_bytes) {
+ 	if (!com_active) return;
+-	Event("exec_overlay", "%s seg=0x%04x reloc=0x%04x", BaseName(name).c_str(), seg, reloc);
++	const auto base = BaseName(name);
++	const uint16_t id = ModuleId(base);
++	modules[id].loads++;
++	MapRange((uint32_t)seg << 4, image_bytes, id, 0);
++	Event("exec_overlay", "%s seg=0x%04x reloc=0x%04x bytes=%u", base.c_str(), seg, reloc,
++	      image_bytes);
+ }
+ 
+ /* -time-limit (pic.cpp): the outputs while guest memory is still mapped; at
+- * exit it is gone (OverlayName reads the PLINK table). */
++ * exit it is gone. */
+ void COM_TimeLimit() {
+ 	WriteOutputs();
+ }

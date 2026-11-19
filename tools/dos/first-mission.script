@@ -1,0 +1,22 @@
+# From the title to the first training mission's start, on emulated time (not a reference
+# route: keys on visits replace it in P1). The pilot list's highlight starts on the first
+# empty slot; Samuel Stinger is two up. Then Begin Mission, Comanche Training, Oil Tank
+# Holiday, I accept this mission. Ends 60 s into the mission, on the ground, no input.
+delay 12000
+key enter
+delay 3000
+key up
+delay 500
+key up
+delay 500
+key enter
+delay 4000
+key enter
+delay 4000
+key enter
+delay 4000
+key enter
+delay 4000
+key enter
+delay 60000
+done

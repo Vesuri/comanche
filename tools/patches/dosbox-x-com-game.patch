@@ -1,0 +1,97 @@
+Comanche's constants on top of the X-Wing series: the COMANCHE.EXE LZEXE entry and the
+unpacked image size, no overlay manager events, 32-bit EIP in event locations, COM names.
+diff --git a/include/com_trace.h b/include/com_trace.h
+index 79a1df8..9941ceb 100644
+--- a/include/com_trace.h
++++ b/include/com_trace.h
+@@ -1,5 +1,5 @@
+-/* XWING reference instrumentation (X-Wing port; adapted from Secret Weapons of the Luftwaffe).
+- * Off unless COM_TRACE is set; armed at the XWING.EXE MZ entry. */
++/* Comanche reference instrumentation (from the X-Wing port; adapted from Secret Weapons of the Luftwaffe).
++ * Off unless COM_TRACE is set; armed at the COMANCHE.EXE MZ entry (the LZEXE stub). */
+ #ifndef DOSBOX_COM_TRACE_H
+ #define DOSBOX_COM_TRACE_H
+ 
+diff --git a/src/ints/mouse.cpp b/src/ints/mouse.cpp
+index 1d283b6..d0f768f 100644
+--- a/src/ints/mouse.cpp
++++ b/src/ints/mouse.cpp
+@@ -2911,7 +2911,7 @@ private:
+ // Test input uses the platform contract: one count = one logical coordinate
+ // unit (two vertical mickeys after the standard INT33 reset). Feed the real
+ // DOS driver event path, normalizing its frontend sensitivity/rate first.
+-// Called only by the explicitly armed XWING reference script.
++// Called only by the explicitly armed COM reference script.
+ void COM_MouseInput(int dx, int dy, int buttons) {
+     com_mouse_captured = true;
+     const bool was_locked = user_cursor_locked;
+diff --git a/src/misc/com_script.cpp b/src/misc/com_script.cpp
+index 7d30bb4..ad8f50f 100644
+--- a/src/misc/com_script.cpp
++++ b/src/misc/com_script.cpp
+@@ -86,7 +86,7 @@ void Log(const char *fmt, ...) {
+ 
+ [[noreturn]] void Fail(const std::string &why) {
+ 	Log("FAIL\t%s", why.c_str());
+-	E_Exit("XWING SCRIPT / %s", why.c_str());
++	E_Exit("COM SCRIPT / %s", why.c_str());
+ }
+ 
+ void Load() {
+diff --git a/src/misc/com_trace.cpp b/src/misc/com_trace.cpp
+index 85aaf90..89aec60 100644
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -1,6 +1,6 @@
+-/* XWING reference instrumentation (X-Wing port; adapted from Secret Weapons of the Luftwaffe).
++/* Comanche reference instrumentation (from the X-Wing port; adapted from Secret Weapons of the Luftwaffe).
+  *
+- * Enabled by COM_TRACE=1; armed at the first instruction of XWING.EXE
++ * Enabled by COM_TRACE=1; armed at the first instruction of COMANCHE.EXE
+  * (CS:IP = PSP+10h+0406h:05AAh). Every guest address is recorded as
+  * (module, offset): the root image, the .OVL/.EXE file whose bytes the
+  * last DOS read put at that paragraph, or the load image of a driver loaded by
+@@ -53,16 +53,18 @@ extern void COM_MouseInput(int dx, int dy, int buttons);
+ 
+ namespace {
+ 
+-/* XWING.EXE MZ header: initial CS:IP and load-module size. */
+-constexpr uint16_t ROOT_ENTRY_CS = 0x0406;
+-constexpr uint16_t ROOT_ENTRY_IP = 0x05aa;
+-constexpr uint32_t ROOT_IMAGE_BYTES = 264117;
++/* COMANCHE.EXE (LZEXE 0.91): the packed MZ header's initial CS:IP, and the unpacked
++ * load image's size (docs/source-inventory.md), which the stub writes from the load segment. */
++constexpr uint16_t ROOT_ENTRY_CS = 0x0ee0;
++constexpr uint16_t ROOT_ENTRY_IP = 0x000e;
++constexpr uint32_t ROOT_IMAGE_BYTES = 387591;
+ constexpr uint32_t PARAGRAPHS = 0x10000 + 0x1000;
+ uint16_t root_module = 0;
+ /* Overlay manager (root segment 0406h, MEASURED): the thunk handler (IP 048Ah) and the
+  * manager body after its AX = -1 test (IP 0182h, AX = descriptor index). */
+-constexpr uint32_t OVL_THUNK_HANDLER = 0x044ea;
+-constexpr uint32_t OVL_MANAGER = 0x041e2;
++/* Comanche has no overlay manager: these never match a 24-bit offset. */
++constexpr uint32_t OVL_THUNK_HANDLER = 0xffffffffu;
++constexpr uint32_t OVL_MANAGER = 0xffffffffu;
+ constexpr uint32_t OVL_DESCRIPTORS = 0x04a5f; /* 0406h:09FFh, 12h bytes each */
+ constexpr uint32_t OVL_EMS_FLAG = 0x048cc;    /* 0406h:086Ch */
+ 
+@@ -240,7 +242,8 @@ Location Locate(const uint32_t linear) {
+ 
+ uint64_t Pack(const Location &l) { return ((uint64_t)l.module << 24) | (l.offset & 0xffffff); }
+ 
+-Location CurrentLocation() { return Locate(SegPhys(cs) + (uint16_t)reg_eip); }
++/* A 32-bit code segment (the game's protected-mode code) uses all of EIP. */
++Location CurrentLocation() { return Locate(SegPhys(cs) + (cpu.code.big ? reg_eip : (uint16_t)reg_eip)); }
+ 
+ /* DOS services run in DOSBox callbacks: attribute them to the guest INT. */
+ Location EventLocation() {
+@@ -643,7 +646,7 @@ bool Hit(Trigger &t, const Location &here) {
+ 
+ void Arm() {
+ 	load_seg = (uint16_t)(SegValue(cs) - ROOT_ENTRY_CS);
+-	const uint16_t root = ModuleId("XWING.EXE");
++	const uint16_t root = ModuleId("COMANCHE.EXE");
+ 	root_module = root;
+ 	modules[root].loads++;
+ 	const char *ticks = getenv("COM_BIOS_TICKS");

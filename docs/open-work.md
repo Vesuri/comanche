@@ -1,77 +1,26 @@
 # Open work
 
-In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's. Only
-the project setup is done: the archive and the three floppy images are pinned (`make
-dos-disks`). Items 1–4 need no owner decision. Item 5 brings the owner the evidence for
-theirs. The efficiency rules F1–F11 ([port plan](port-plan.md#how-this-port-stays-fast))
-apply to every item.
+In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
+Steps 1–4 are done:
+- the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
+- the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
+  `make dos-tree`);
+- the original installs and configures (`make dos-install`, `make dos-control`,
+  `make dos-configure`; `make dos-play` and `make dos-shell` open it);
+- step 4's figures are in [feasibility](feasibility.md).
 
-1. **Inventory the disks without running them** (step 1).
-   - **Disks and archive:** read the three images directly; FAT12 is expected and still to
-     confirm (X-Wing's and WC2's installer helpers have FAT12 readers). Record the boot
-     sectors, volume labels, file lists, sizes and dates. Join `OVERKILL.000`–`.002` and
-     extract the LHA 2.x self-extracting archive with `lhasa`, cross-checked with `7zz`.
-   - **Executables:** read them with `python3 -m amigaxdev.dos.mz_info`, and find the
-     packers and the release strings.
-   - **The untracked `tools/unlzexe.py`:** check it against an independent unpack (the
-     LZEXE stub run under Unicorn to its far `jmp`) before committing it, or replace it.
-   - **Opcode census:** recursive descent over the 16-bit stub and the 32-bit
-     protected-mode segment, seeded from the entry, the thunk far jumps and the IDT gates.
-     Census each mode separately ([port plan](port-plan.md#what-comanche-is-at-first-look)).
-     Nothing is written outside `tmp/`, and nothing is mounted.
-   - **Acceptance:** `make inspect` reproduces from the local images:
-     - the labels;
-     - the per-disk and per-archive file lists with SHA-256 (`manifest/dos-disk-files.sha256`,
-       `manifest/dos-archive-files.sha256`);
-     - the headers;
-     - the two unpacks' agreement;
-     - the census per CPU mode.
+Item 5 brings the owner the evidence for their decisions. The efficiency rules F1–F11
+([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
-     `docs/source-inventory.md` records the findings with evidence classes, including
-     which 386 and protected-mode forms the game uses.
-2. **Build the scripted reference DOSBox-X** (step 2), in the background while item 1 runs.
-   - Copy X-Wing's `tools/build_dosbox_x.sh`, `tools/dosbox_x.py` and the 16 generic
-     patches in `tools/patches/` (not `game` or `bypass`) at its pinned commit, renamed
-     to `COM_`.
-   - Build outside the repo path. Pin DOSBox-X by commit in `manifest/references.tsv`.
-   - Check that the trace and snapshot patches attribute protected-mode execution
-     (linear EIP through the GDT base) to `(module, offset)`. Extend them only if they
-     do not.
-   - **Acceptance:**
-     - `make dos-emulator` builds it;
-     - the tree check passes before every run, and fails on a planted edit to a patched
-       source file and on a stale binary;
-     - a trace of the protected-mode entry maps to `(root, 2D38h)`, or the corrected
-       address from item 1.
-3. **Install, configure and play** (step 3).
-   - Run `INSTALL.BAT` (`COPYR`, the joined self-extracting archive) and then `SOUNDSET`
-     as a separate configure step. Script both on emulated time and screen state, from
-     fresh copies of the images (shared `reference/dos-reference.md`, "Install and
-     configure with the original installer").
-   - The machine: 386 normal core at one fixed cycle setting (chosen here, for the whole
-     project), XMS on, EMS off, Sound Blaster at 220h/IRQ 7/DMA 1 plus AdLib.
-   - **Acceptance:**
-     - `make dos-install` prints INSTALL PASS only from a positive DONE marker;
-     - the installed tree equals `manifest/dos-installed.sha256`, and two independent
-       installs are identical;
-     - `COMANCHE.CFG` is pinned in `manifest/dos-configured.sha256`;
-     - a negative control fails;
-     - `make dos-play` and `make dos-shell` open a window on a fresh copy.
-4. **Measure** (step 4).
-   - The frame-limiter probe on an attract flight and on the first mission, at N and 2N
-     cycles (shared playbook §2, "Price the target").
-   - XMS calls and sizes, conventional memory, the devices the game drives, any
-     copy-protection question, and the argument parser's switches.
-   - The memory-contract experiment: one hot loop from the census, lowered with
-     byte-reversed and with little-endian guest RAM, timed on the 68030 and 68060 models.
-     It is a scratch measurement in `tmp/`, never committed as port code.
-   - **Acceptance:** `docs/feasibility.md` records each figure with its evidence class,
-     its workload and its instrument.
 5. **The owner decision round** (step 5). Put every open row of `docs/design.md` to the
    owner in one round, each with a recommended default and the evidence from items 1–4:
    - the approach (translation with a 386/32-bit front end), and the donor and its commit;
-   - the memory contract;
-   - CPU, chipset, memory and sound;
+   - the memory contract ([feasibility](feasibility.md#the-memory-contract-open-work-4e)):
+     LE wins by instruction count (DERIVED). The timed probe has no valid time base on
+     either FS-UAE machine, so a cycle-unit probe (SWOTL's `amiga/cost_probe.sh`) is the
+     timed check if the owner wants one;
+   - CPU, chipset, memory and sound: a flight frame is 0.79–0.92 M cycles of work on the
+     reference machine ([feasibility](feasibility.md#frame-time-open-work-4a));
    - copy protection;
    - the validation policy F1–F11;
    - the alpha scope.
@@ -101,6 +50,12 @@ apply to every item.
    - **Acceptance (before the copy):**
      - the extender (thunks, GDT, IDT, reflector), entry points, indirect targets,
        interrupts, ports, VGA use, XMS and A20, and code writes are mapped;
+     - interrupts taken in protected mode are attributed: the trace's interrupt hook
+       skips protected mode today (`dosbox-x-com-game.patch` is where to extend it);
+     - guest memory use above 1 MB is measured: the trace watches writes only below
+       C0000h;
+     - the readers of the frame counter at [19E74h] are mapped, which says whether the
+       game scales motion by its frame rate;
      - the static map and the traces agree, and no executed byte is unclassified;
      - the sync set is derived from the static map and its fingerprint is recorded
        (port plan F1).

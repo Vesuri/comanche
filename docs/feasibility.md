@@ -1,0 +1,198 @@
+# Feasibility
+
+What the original does on the reference machine, measured before the owner decision
+round (open work 5). Each figure names its workload and instrument. Addresses are
+`(root, offset)` in COMANCHE.EXE's unpacked load image (`docs/source-inventory.md`). All
+runs are under the patched DOSBox-X (`make dos-tree`) on a fresh copy of the configured
+install. They live in `ref/dosbox/runs/` and are not committed.
+
+## The reference machine
+
+`tools/dos_reference.py` `MACHINE`:
+- a 386 normal core at a fixed 30,000 cycles/ms ("N");
+- 4 MB, XMS on, EMS off;
+- a Sound Blaster Pro 2 at 220h/IRQ 7/DMA 1 with its OPL at 388h.
+
+The cycle setting is fixed here for the project, because visit counts do not transfer
+across cycle settings. 2N below is 60,000.
+
+| What | Result | Evidence |
+|---|---|---|
+| Install | The original `INSTALL.BAT` asks for drive C:, then disks 2, 3 and 1, extracts the archive, and starts `SOUNDSET` (left with Esc). It finishes at 203.7 s emulated, about 40 s host. | MEASURED, `make dos-install`: 97 files equal to `manifest/dos-installed.sha256` (the archive's 92 plus disk 1's five). Two independent installs gave identical hashes. `make dos-control` (disk 1 given for disk 2) fails. |
+| Configure | `SOUNDSET`: Sound Blaster Compatible, port 220, IRQ 7, DMA 1, Adlib music. It writes a `COMANCHE.CFG` (`0132710000`) equal to the shipped one. Accepting every menu's highlight instead chooses MT-32 music (`0142710000`). | MEASURED, `make dos-configure`, `manifest/dos-configured.sha256` |
+| Workloads | With no input, the game loops: the NovaLogic logo, the title, then attract flights in cockpit and external views. The first training mission ("Oil Tank Holiday") starts from the title after 7 key presses (`tools/dos/first-mission.script`). | MEASURED, VGA dumps of input-free and scripted runs |
+
+## Frame time (open work 4a)
+
+**The frame.** The page flip is at (root, 17411h–174A3h). It:
+1. waits for the end of vertical retrace ((root, 17411h), polling 3DAh);
+2. counts frames in [19E70h], and every 10 frames copies the counter [19E6Ch] to [19E74h];
+3. writes the CRTC start address at (root, 17465h) and (root, 17471h);
+4. waits for retrace to start ((root, 17482h));
+5. toggles the page (7D00h apart).
+
+The 10-frame copy looks like the game measuring its own frame rate, probably to scale
+motion (INFERRED; open work 8 maps its readers).
+
+**The display.** Mode 12h timing (60 Hz), unchained 256 colours (sequencer memory mode
+06h), an 82-byte line stride (328 pixels, of which 320 are visible).
+
+**Instrument.** Probes at (root, 17411h), (root, 17479h) and (root, 17487h) log their
+emulated ms (`pc_run.py --probes`). Work is the time from one flip's end to the next
+frame's first wait. Wait is the time in the retrace poll.
+
+| Workload | At N (30,000) | At 2N (60,000) |
+|---|---|---|
+| Attract flights, 10 s windows | work 26.8–30.6 ms median, a 33.4 ms frame (30 fps) | work 13.1–14.4 ms, a 16.7 ms frame (60 fps) |
+| Mission start, on the ground, no input, 55 s | work 26.2 ms median, p90 29.2, max 34.4; 30 fps | work 13.4 ms median, p90 14.5, max 17.8; 60 fps |
+
+**What the table shows.**
+- The work halves when the cycles double, so a flight frame is CPU-bound. The only
+  limiter is the retrace wait.
+- A flight frame is 0.79–0.92 M cycles of work (MEASURED: work ms × cycles/ms, at both
+  settings).
+- In DOSBox-X's normal core a non-I/O instruction is about one cycle, so that is about
+  0.8–0.9 M x86 instructions per frame (INFERRED).
+- The attract timeline shifts with the cycle setting, so its scenes are not
+  frame-locked across machines.
+
+**Price on the Amiga (DERIVED, unmeasured for this game).**
+- The siblings measured about 50 68030 cycles per translated x86 instruction
+  (`docs/port-plan.md`).
+- At that rate a flight frame is about 40–45 M cycles: roughly 1 frame/s on a 50 MHz
+  68030, before any HLE of the renderer.
+- Comanche's code is flat 32-bit, which may lower more cheaply than the siblings'
+  segmented code. That is a separate question for step 12's profile.
+- This is the figure that decides the CPU row (open work 5).
+
+## Where the time goes (open work 4a, 4e)
+
+**Instrument.** A sampling profile: every 97th instruction's `(module, offset)`
+(`dosbox-x-com-sample.patch`, `pc_run.py --sample`). Two workloads:
+- the mission start, 40–100 s: 12.1 M samples;
+- the attract loop, 20–150 s: 26.1 M samples.
+
+Samples count instructions, not time.
+
+**The profile is flat.** The top 64-byte regions:
+
+| Region | Share | What |
+|---|---|---|
+| (root, 08840h–0887Eh) | 6.2–6.3% | an unrolled column fill: `mov [ecx], al; inc ch` (a byte store, then +256 within the 64 KB wrap of bits 8–15) |
+| (root, 2642Bh–26441h) | 6.1–6.2% | a selection sort over 130 dword entries (`[ecx*4+1FCBCh]`, `[ebp*4+20AF4h]`) |
+| (root, 17480h–174BFh) | 2.5–4.4% | the retrace wait |
+| (root, 18B80h–18DBFh) | about 1% per 64 bytes, about 9% over the run | an unrolled column copy: `lodsb; mov [edx], al; dec dh` |
+| (root, 0939Fh), (root, 09435h) | 44% of all VGA accesses | the copy of a finished frame from system memory to VGA, two planes at a time (`rep movsw`); c2p replaces it on the Amiga |
+
+The renderer draws into a system-memory buffer of 256-byte columns, stepping with
+byte-register arithmetic (`inc ch`, `dec dh`) whose wrap is part of its addressing.
+
+**The memory-access mix**, from the sampled instructions (MEASURED; mission start / attract):
+
+| Form | Share of instructions |
+|---|---|
+| no memory operand | 57.9% / 57.7% |
+| byte load | 17.1% / 16.2% |
+| byte store | 9.5% / 8.5% |
+| dword load | 9.2% / 9.2% |
+| string op | 4.9% / 5.4% |
+| port I/O | 1.0% / 1.6% |
+| word load or store, read-modify-write | 0.4% / 0.4% |
+
+Addressing: 30.6% base+displacement, 4.3% indexed, 1.3% absolute.
+
+## Memory (open work 4b)
+
+| What | Result | Evidence |
+|---|---|---|
+| XMS | The stub enables A20 (AH=05h), asks for the largest free block (AH=08h), allocates all of it (AH=09h) and locks it for its linear base (AH=0Ch). The size is kept at [180h:14E0h]. 3,008 KB on the 4 MB machine, 7,104 KB at 8 MB. | MEASURED: a snapshot at (root, 0CA6h); stub code at (root, 0C69h–0CBFh) |
+| Minimum | A 3 MB machine (1,984 KB XMS) exits to DOS at (root, 0C67h) before protected mode. The 4 MB machine runs. | MEASURED, `memsize=3/4/8` |
+| Conventional | The game shrinks its block to 5EB0h paragraphs (388,864 bytes: PSP, image and stack), then allocates the largest free block: 393Ah paragraphs (234,400 bytes) on this machine. | MEASURED, `--services` |
+| Use above 1 MB | Not measured: the trace watches writes only below C0000h. | open work 8 |
+
+## Devices and interrupts (open work 4c)
+
+**Instrument.** `ports.csv`, over 60 s of attract and the mission run (MEASURED). Every
+access below comes from COMANCHE.EXE's own code:
+
+| Device | Ports |
+|---|---|
+| VGA | sequencer, CRTC, DAC, attribute, graphics, input status |
+| AdLib OPL | 388h/389h |
+| Sound Blaster DSP | 226h, 22Ah, 22Ch, 22Eh |
+| 8237 DMA, channel 1 | 02h, 03h, 0Ah–0Ch, page 83h |
+| PIT | channels 0 and 2 (40h, 42h, 43h) |
+| port 61h | (speaker gate) |
+| PIC | 20h/21h |
+| keyboard | 60h (in the mission run) |
+| gameport | 201h, polled every frame |
+
+The MPU-401 is never touched with this configuration.
+
+**DOS services from protected mode.** These reach real mode through one site,
+(root, 01432h): DOS file I/O there in 64,000-byte reads (AH=3Fh, CX=FA00h).
+
+**Interrupts.** The trace's interrupt hook skips protected mode, so the interrupt
+aggregates hold only real-mode entries (INT 08h, 10h, 1Ch, 21h, 2Fh). Open work 8 maps the
+protected-mode gates and the reflector.
+
+## Copy protection and switches (open work 4d)
+
+- **Copy protection.** None on the route from the title to the first training mission:
+  the pilot list, Main Operations Menu, "Comanche Training", "Oil Tank Holiday" and the
+  briefing (MEASURED). The "Operation Maximum Overkill" campaign is not yet visited.
+- **Switches.** None. Any command tail makes the game print "Please type SOUNDSET to
+  configure program" and exit (MEASURED with `comanche x`; the parser at (root, 6D9Fh)
+  tests only the tail's length).
+- **Other messages.** The executable holds "Please run Comanche from its directory"
+  (MEASURED, a string; the path that prints it is not visited). The string `SNAP_001.PCX`
+  suggests a screenshot key (INFERRED).
+
+## The memory contract (open work 4e)
+
+**Instrument.** `make contract-probe` (`tools/contract_probe.py`, `amiga/contract_probe.sh`).
+It is a standalone Amiga program, with no game code or data. It times each hot access form
+lowered two ways:
+- **little-endian guest RAM (LE):** a byte at x is host base+x; words and longs are
+  swapped with `ror.w`/`swap`;
+- **byte-reversed guest RAM (REV):** a byte at x is host K−x; multi-byte values read as
+  big-endian, but every address is a subtraction.
+
+Each kernel steps its address the same way in both forms, and a baseline with only the
+stepping is subtracted. It runs on the shared `a1200-030` (50 MHz, configured cycle-exact) and
+`a1200-060` (50 MHz, approximate timing) machines and is timed by the CIA-A
+time-of-day counter.
+
+**The instrument is invalid on both machines (MEASURED).** Each case runs 26,214,400
+accesses (`PROBE_OUTER=400`), so 1 tick (20 ms) is 0.76 ns per access.
+- **a1200-030.** The stepping-only baseline takes 3 ticks: 2.3 ns per `add`, under one
+  20 ns cycle of a 50 MHz 68030. The emulated CPU is not running at the modelled speed
+  against the TOD clock. Every LE and REV pair agrees to within one tick (12–58 ns), which
+  rules out any comparison.
+- **a1200-060.** The baseline takes 98–99 ticks (75 ns per `add`), several times a
+  one-cycle `add`. The machine's timing is approximate by design.
+- **The 060 figures, for the record only:**
+  - byte store or load: LE 70–71 ns, REV 211–213 ns;
+  - dword load, linear or indexed: LE 282 ns, REV 212 ns.
+
+  Their ordering follows the instruction counts below, but the instrument has no valid
+  time base, so they are not evidence.
+
+Every case checks its loaded value (A5h or A5A5A5A5h), so the kernels ran as written. A
+planted wrong fill (`PROBE_FILL=5a5a5a5a`) fails with
+`PROBE FAIL: byte_load_le loaded 0000005a`.
+
+**What stands is DERIVED, from the generated code.** The instructions per guest access,
+excluding the shared stepping:
+
+| Form | LE | REV |
+|---|---:|---:|
+| byte load or store | 1 (`(a5,dn.l)`) | 3 (`move.l a4,a1`, `suba.l`, access) |
+| dword load | 4 (load, `ror.w`, `swap`, `ror.w`) | 3 |
+| dword indexed load | 4 | 3 (`move.l`, `neg.l`, scaled access) |
+
+Weighted by the measured mix (byte 24.7–26.6%, dword 9.2%), the access lowering costs about
+61–63 instructions per 100 x86 instructions for LE and about 102–107 for REV. LE is the
+cheaper contract by instruction count (DERIVED, no cycle cost). A timed comparison needs a cycle-unit
+instrument such as SWOTL's profiler-based `amiga/cost_probe.sh`; item 5 states this
+alongside the recommendation.
