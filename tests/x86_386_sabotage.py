@@ -184,6 +184,18 @@ def no_accessed_bit(self, sel, code, stack=False):
     return out
 
 
+def conforming_any_dpl(self, sel, code, stack=False):
+    """A CS load takes conforming code at any DPL (the 386 at CPL 0 needs DPL 0)."""
+    at = self.regs["gdtb"] + sel
+    acc = self.load_lin(at + 5, 8)
+    if code and acc & 0x9C == 0x9C and acc & 0x60 and not sel & 7 and (sel | 7) <= self.regs["gdtl"]:
+        if not acc & 1:
+            self.store_lin(at + 5, acc | 1, 8)
+        lo, hi = self.load_lin(at, 32), self.load_lin(at + 4, 32)
+        return (lo >> 16) | (hi & 0xFF) << 16 | (hi & 0xFF000000), hi >> 22 & 1
+    return real_descriptor(self, sel, code, stack)
+
+
 def lift_rewrite(match, change):
     def lift(i, stack=None):
         ops = real_lift(i, stack)
@@ -203,6 +215,7 @@ TARGETED = {
     "real-mode segment base sel*16+16 (State32.sload)": ("sload", real_base_off_by_one),
     "descriptor base without its high bytes (State32.descriptor)": ("descriptor", descriptor_low_base),
     "the descriptor's accessed bit not set (State32.descriptor)": ("descriptor", no_accessed_bit),
+    "conforming code at any DPL (State32.descriptor)": ("descriptor", conforming_any_dpl),
     "stack size from the code size (lift)": ("lift", stack_size_from_code),
     "shld CF from bit 0 (status)": ("status", shld_carry_from_low),
     "CR0 ET not forced (lift)": ("lift", lift_rewrite(
@@ -259,7 +272,7 @@ def run_targeted(name: str) -> tuple[str, int, int]:
 
 def main() -> int:
     ks = keys()
-    workers = max(1, (os.cpu_count() or 2) - 1)
+    workers = int(os.environ.get("COM_WORKERS") or max(1, (os.cpu_count() or 2) // 2))   # half the machine (AGENTS.md)
     with ProcessPoolExecutor(workers) as ex:
         clean = list(ex.map(run_opcode, ks, [False] * len(ks)))
         dirty = [c for c in clean if c[1]]

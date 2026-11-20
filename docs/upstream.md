@@ -48,6 +48,8 @@ Macintosh tools.
 | `tests/test_guards.py` | two `.s` files when there is no IR listing; planted names use `COMANCHE` | as Wing Commander 2's P0 |
 | `tests/x86_sabotage.py` | the forms-only plants (sub OF = CF, disp8 sign) also run on boundary | the forms corpus is empty before P3; as Wing Commander 2's P0 |
 | `tests/m68k_sabotage.py` | the RMW-word plant also on boundary; program and walk plants printed as deferred and never counted caught while no module is in scope | as Wing Commander 2's P0 |
+| `tests/m68k_sabotage.py`, `tests/x86_sabotage.py` | worker pools of half the machine (`COM_WORKERS`) | the owner's rule (AGENTS.md) |
+| `Makefile` | `JOBS` half the machine and exported as `COM_WORKERS`; every check at `nice -n 10` | the owner's rule (AGENTS.md) |
 | `tests/audit.csv` | header only | X-Wing's counts describe X-Wing's program |
 | `tests/uc.py` | moved here from `tools/uc.py` (one copy); `tools/inspect_disks.py` imports it from `tests/` | one Unicorn binding |
 | `src/runtime/runtime.h` | the EMS store, frame hooks (`rt_frame`, `rt_ems_*`), `driver_segment`, `overlay_table`, `rt_int67` and the effect capture (`rt_sfx_*`) removed; the guest block is RT_STATE_BYTES + RT_GUEST_BYTES | modules not imported |
@@ -69,21 +71,25 @@ Macintosh tools.
 | `tools/surface.py` | one module in three code modes from `tools/sweep.py`; interrupts with their mode, protected mode included; a software interrupt matched by its return IP | Comanche's extender |
 | `translator/decode.py` | the 386 decoder beside X-Wing's (`decode(..., bits)`); `Insn` gains `cpu`, `bits`, `osize`, `asize`, `Mem` gains `asize` and `scale`, all defaulted, so X-Wing's decode is unchanged | gate 3: the forms of Comanche's map |
 | `translator/sem.py`, `translator/ir.py` | `lift(i, stack)`: the 386 lifting (`_lift386`), with the ops `base`, `sload`, `loadl`, `storel` and the flags kind `shld`; X-Wing's lifting is `_lift186`, unchanged | gate 3 |
-| `translator/interp.py` | `State32` (the 386 machine), `Sparse` memory, `Trap`, and an optional goto budget (`BUDGET`) for the harness; `execute` takes either state | gate 3 |
+| `translator/interp.py` | `State32` (the 386 machine), `Sparse` memory, `Trap`, and an optional goto budget (`BUDGET`) for the harness; `execute` takes either state; a CS load at CPL 0 needs DPL 0, conforming code too (P4) | gates 3 and 4: Unicorn raises #GP |
 | `tools/patches/dosbox-x-com-map.patch` (new in the series) | executed bytes with their mode, executed bytes outside modules, writes above 1 MB, a read watch, protected-mode interrupt attribution through the IDT and GDT, more key names and held keys | gate 2 |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's
 `amiga/diag_smoke.gdb` at `14e2623`), and gate 3's `tests/test_decode386.py`,
 `tests/x86_386.py` and `tests/x86_386_sabotage.py`, written after X-Wing's
-`test_decode.py`, `x86_diff.py` and `x86_sabotage.py`.
+`test_decode.py`, `x86_diff.py` and `x86_sabotage.py`; gate 4's
+`translator/lower386.py`, `support386.py` and `prog386.py`, `tests/m68k_386.py`,
+`tests/m68k_386_sabotage.py`, `tests/m68k_prog386.py`, `tests/m68k_prog386_sabotage.py` and
+`tests/audit386.csv`, written after X-Wing's `lower.py`, `support.py`, `cfg.py`, `emit.py`,
+`m68k_diff.py`, `m68k_blocks.py` and `m68k_sabotage.py`.
 
 ## Deferred
 
 | What | Until | Why |
 |---|---|---|
 | The lockstep and replay harnesses' EMS, overlay, effect-capture and protection parts (`tests/host_run.py` and its helpers) | P5, when they first run against a Comanche host reference | nothing can run them before then, so a change now could not be checked |
-| The translator's EMS lowering (`lower.py` `ems_*`, `smc.py` `ems_check`) and its overlay and driver segments (`DRVSEG`) | P4, which rewrites the lowering for the 32-bit segment and the little-endian contract | inert with no EMS annotation; the 68020 corpora still exercise it |
+| X-Wing's back end (`lower.py`, `emit.py`, `gen.py`, `cfg.py`, `smc.py`: the EMS lowering, `DRVSEG`, the byte-reversed contract) | P5, when the runtime moves to the 386 contract: retired or kept for the real-mode parts | P4's back end is new beside it (`lower386.py`, `prog386.py`); X-Wing's still runs its synthetic corpora in `make test` |
 | Wing Commander 2's later harness fixes: C memory hooks and the stop at the first problem (`e3f0f07`), stream replay rows (`dfd3db4`) | P5, with the harnesses they change | both edit `tests/host_run.py` and `tests/amiga_replay.*`, which do not run before P5 |
 | Wing Commander 2's Sound Blaster DSP/DMA/IRQ 7 model (`d8c9860`) | P7 | the owner's sound decision; nothing plays before then |
-| X-Wing's forms and blocks corpora (`tests/x86_diff.py`, `m68k_diff.py`), the program and walk sabotage plants | P4, with the root in the translator's scope (`image.py`, `cfg.py`) and the 386 lowering | they lower through the back end; gate 3's forms and blocks are `tests/x86_386.py` |
+| X-Wing's forms and blocks corpora (`tests/x86_diff.py`, `m68k_diff.py`, `m68k_blocks.py`), the program and walk sabotage plants | P5, with X-Wing's back end above | they lower through X-Wing's back end; gates 3 and 4 are `tests/x86_386.py`, `m68k_386.py` and `m68k_prog386.py` |

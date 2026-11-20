@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh test test-sabotage host amiga smoke smoke-sabotage affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host amiga smoke smoke-sabotage affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -126,7 +126,9 @@ dos-oracle:
 # Checks (copied from X-Wing's Makefile at 7d52e3c and adapted). Each runs through the
 # result ledger and bounded runner (tools/ledger.py, port plan F4 and F5): a check whose
 # inputs are unchanged since its last pass prints that pass; its log is tmp/test/NAME.log.
-JOBS ?= $(shell sysctl -n hw.ncpu 2>/dev/null || nproc)
+# Half the machine, at nice 10 (AGENTS.md): make's jobs and each check's worker pool.
+JOBS ?= $(shell echo $$(( ($$(sysctl -n hw.ncpu 2>/dev/null || nproc) + 1) / 2 )))
+export COM_WORKERS ?= $(JOBS)
 UNICORN_LIB ?= $(or $(AMIGA_UNICORN),$(HOME)/.local/share/amiga/unicorn)/lib/libunicorn.2.dylib
 COM_DOSBOX_X_DEBUG_SRC ?= $(HOME)/.local/src/comanche-dosbox-x-debug
 LEDGER_IN = --input translator --input tests --input annotations --input tools/comanche_model.py \
@@ -138,17 +140,18 @@ ORACLE_IN = --tool 'git -C "$(COM_DOSBOX_X_DEBUG_SRC)" rev-parse HEAD' \
 INSPECT_IN = --input tools/inspect_disks.py --input tools/unlzexe.py --input tools/pins.py \
 	--input tools/test_inspect.py --input manifest --input tmp/dos/disks
 # RUN name, command[, extra ledger arguments]
-RUN = @$(ENV) python3 tools/ledger.py run $(1) $(LEDGER_IN) $(3) -- $(2)
+RUN = @$(ENV) nice -n 10 python3 tools/ledger.py run $(1) $(LEDGER_IN) $(3) -- $(2)
 
 # make test: X-Wing's real-mode corpora (synthetic, P0) and the 386 forms of Comanche's
-# map (P3; tests/x86_386.py, test_decode386.py: they need make map). The boundary corpus
+# map (P3; tests/x86_386.py, test_decode386.py) and their 68020 lowering (P4;
+# tests/m68k_386.py): they need make map. The boundary corpus
 # and the RETF oracle need make dos-oracle.
 # The boundary corpus does not shard (its cases are one list): one run, about 10 min.
 X86_TESTS = t-decode t-x86-space t-x86-boundary t-oracle-boundary t-oracle-exception-writes \
 	t-dosbox-retf t-decode386 t-x86-386
-M68K_TESTS = t-m68k-space t-m68k-boundary t-blocks t-guards
+M68K_TESTS = t-m68k-space t-m68k-boundary t-blocks t-guards t-m68k-386 t-gen386 t-m68k-prog386
 UNIT_TESTS = t-ledger t-inspect
-SAB_TESTS = t-sab-x86 t-sab-x86-386 t-sab-m68k t-sab-oracle-boundary t-sab-oracle-exception-writes \
+SAB_TESTS = t-sab-x86 t-sab-x86-386 t-sab-m68k t-sab-m68k-386 t-sab-m68k-prog386 t-sab-oracle-boundary t-sab-oracle-exception-writes \
 	t-sab-dosbox-retf t-sab-ledger t-sab-inspect
 
 gen:
@@ -192,6 +195,24 @@ t-x86-386:
 	$(call RUN,x86-386,python3 tests/x86_386.py,$(MAP386_IN))
 t-sab-x86-386:
 	$(call RUN,sabotage-x86-386,python3 tests/x86_386_sabotage.py,$(MAP386_IN))
+# The 68020 lowering of the same corpora on the host 68k core (P4).
+t-m68k-386:
+	$(call RUN,m68k-386,python3 tests/m68k_386.py,$(MAP386_IN))
+t-sab-m68k-386:
+	$(call RUN,sabotage-m68k-386,python3 tests/m68k_386_sabotage.py,$(MAP386_IN))
+# The root as one 68020 program (P4, translator/prog386.py): make gen386 writes
+# build/gen/root386.s, assembles it and runs its audit (tests/audit386.csv); its blocks
+# against the oracle and their plants.
+PROG386_IN = $(MAP386_IN) --input tmp/map/indirect.csv --input tmp/map/far-refs.csv \
+	--input tmp/map/code-writes.csv --input tmp/map/poll-points.csv
+gen386:
+	@$(ENV) nice -n 10 python3 -m translator.prog386
+t-gen386:
+	$(call RUN,gen386,python3 -m translator.prog386,$(PROG386_IN))
+t-m68k-prog386:
+	$(call RUN,m68k-prog386,python3 tests/m68k_prog386.py,$(PROG386_IN))
+t-sab-m68k-prog386:
+	$(call RUN,sabotage-m68k-prog386,python3 tests/m68k_prog386_sabotage.py,$(PROG386_IN))
 t-m68k-space:
 	$(call RUN,m68k-space,python3 tests/m68k_diff.py --only space --shard 0/1)
 # The boundary shard records its x86 side for the 68020 plants.

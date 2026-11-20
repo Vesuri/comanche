@@ -1,0 +1,561 @@
+"""Program mode for the 386 lowering (P4): the root as one 68020 program.
+
+Written for this project after X-Wing's translator/cfg.py and emit.py (blocks, labels,
+D1 calls and returns, the dispatcher fallback, the audit), on Comanche's map (P2).
+
+Input: the P2 map (tmp/map: the root's decoded starts and their modes, indirect sites with
+their traced targets, far references, code writes, the frozen poll points) and the root
+image relocated at load segment `load` (the reference's 0824h by default; relocated words
+become constants, as X-Wing's LOADSEG).
+
+Blocks: a leader is an entry (the unpacked entry, each IDT gate of the map's snapshot,
+an executed start that nothing in the program reaches: build), a poll point, a
+direct, far or traced indirect target, or the instruction after a transfer, a mode switch
+(mov cr0), an SS load, an interrupt or a self-modified instruction. A block runs from its
+leader to its first transfer or the next leader. Labels: R_<offset> (the image offset, 5
+hex digits); 16-bit code has two versions, R_<offset>_w on a 16-bit stack and _b on a
+32-bit one, entered through R_<offset>, which tests SS's size bit.
+
+Control (D1): a near or far call pushes the guest return address and is `jsr`; ret, retf
+and iret pop it into d7 and `rts`; the return site compares d7 (and CS for a far call)
+with its own address and leaves through rt_ret_mismatch when they differ. An indirect
+transfer compares its target with the site's traced targets, then leaves through the
+dispatcher (rt_dispatch_near, _call, _far, _farcall). int is `jsr rt_int` with d7 the next
+EIP and d6 the vector; faults, halts and a fall-through or target outside the map leave
+through rt_fault, rt_halt and rt_unmapped. A self-modified instruction (code-writes.csv)
+is a loud stop (rt_smc, D16 is P5's). A poll point tests G_IRQ first (rt_poll). 32-bit
+code entered from outside (an entry, a far target, after an SS load) stops when SS is a
+16-bit segment.
+
+Flags: liveness over the program's blocks (lower386.transfer per instruction); every flag
+is live where a successor is unknown (an indirect or far transfer, a return, the runtime)
+and at a poll point.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import lower386 as L
+from .decode import Far, Imm, Insn, Mem, Reg, Rel, decode
+
+REPO = Path(__file__).resolve().parent.parent
+MAP = REPO / "tmp/map"
+ROOT = "COMANCHE.EXE"
+LOAD = 0x0824                       # MEASURED: the reference's load segment (feasibility)
+PM_BASE = 0x1800                    # 32-bit code: selector 20h at image offset 1800h
+MODES = {1: "real", 2: "pm16", 4: "pm32"}
+START = (1, 3)                      # sweep classes of a decoded start (tools/sweep.py)
+XSTART = 3                          # ... that the traces executed
+ALL = L.ALL
+TRANSFERS = ("jmp", "jmpf", "jcc", "call", "callf", "ret", "retf", "iret", "int", "loop",
+             "loope", "loopne", "hlt")
+CODE_SEL = {"real": None, "pm16": 0x10, "pm32": 0x20}
+# block ends that never fall through (call and int continue through their return check)
+NO_FALL = ("jmp", "jmpf", "call", "callf", "ret", "retf", "iret", "int", "hlt")
+
+
+def label(off: int, ver: str = "") -> str:
+    return f"R_{off:05X}{'_' + ver if ver else ''}"
+
+
+def ends_block(i: Insn) -> bool:
+    o = i.operands[0] if i.operands else None
+    return (i.op in TRANSFERS or
+            (i.op == "mov" and isinstance(o, Reg) and o.name == "cr0") or
+            (i.op in ("mov", "pop") and isinstance(o, Reg) and o.name == "ss"))
+
+
+def loads_ss(i: Insn) -> bool:
+    o = i.operands[0] if i.operands else None
+    return i.op in ("mov", "pop") and isinstance(o, Reg) and o.name == "ss"
+
+
+@dataclass
+class Block:
+    off: int
+    mode: str
+    offs: list[int]
+    insns: list[Insn]
+    succ: list[int] = field(default_factory=list)   # leader offsets
+    unknown: bool = False                           # a successor outside the program's view
+    live_in: set = field(default_factory=set)
+    live_out: set = field(default_factory=set)
+
+
+class Program:
+    def __init__(self, load: int = LOAD, map_dir: Path = MAP):
+        import sys
+        sys.path.insert(0, str(REPO / "tools"))
+        import comanche_model as CM
+        import root_model as RM
+        self.load = load
+        root = RM.root()
+        self.image = bytes(CM.relocated(root, load))
+        cls = (map_dir / f"{ROOT}.cls").read_bytes()
+        modes = (map_dir / "modes.bin").read_bytes()
+        self.mode: dict[int, str] = {}
+        self.insn: dict[int, Insn] = {}
+        self.executed = {off for off, c in enumerate(cls) if c == XSTART}
+        for off, c in enumerate(cls):
+            if c in START:
+                mode = MODES[modes[off]]
+                bits = 32 if mode == "pm32" else 16
+                ip = off - PM_BASE if mode == "pm32" else off
+                if mode != "pm32" and off > 0xFFFF:
+                    raise ValueError(f"16-bit code at image offset {off:x} is past 64 KiB")
+                raw = self.image[off:off + 16]
+                self.insn[off] = decode(raw + bytes(16), ip, 0, bits)
+                self.mode[off] = mode
+        rows = lambda name: list(csv.DictReader((map_dir / name).open()))  # noqa: E731
+        self.indirect: dict[int, list[int]] = {}
+        for r in rows("indirect.csv"):
+            if r["module"] == ROOT:
+                self.indirect[int(r["offset"], 16)] = [
+                    int(t, 16) for t in r["traced_targets"].split() if not t.startswith("-")]
+        self.far: dict[int, tuple[str, int]] = {}
+        for r in rows("far-refs.csv"):
+            if r["unit"] == ROOT and r["resolved"]:
+                mode, t = r["resolved"].split()
+                self.far[int(r["offset"], 16)] = (mode, int(t, 16))
+        self.smc = {int(r["offset"], 16) for r in rows("code-writes.csv") if r["module"] == ROOT}
+        self.polls = {int(r["offset"], 16) for r in rows("poll-points.csv") if r["module"] == ROOT}
+        self.gates = {int(r["offset"], 16) for r in rows("poll-points.csv")
+                      if r["module"] == ROOT and r["kind"] == "gate"}
+        self.entries = {RM.ENTRY[1], RM.PM_ENTRY} | self.gates
+        self.build()
+
+    # -- addresses ---------------------------------------------------------------------
+    @staticmethod
+    def off_of(i: Insn, ip: int) -> int:
+        return ip + PM_BASE if i.bits == 32 else ip
+
+    def site(self, i: Insn) -> int:
+        return self.off_of(i, i.ip)
+
+    def mapped(self, off: int) -> bool:
+        return off in self.insn
+
+    def far_target(self, off: int) -> int | None:
+        r = self.far.get(off)
+        return r[1] if r else None
+
+    # -- blocks ------------------------------------------------------------------------
+    def build(self) -> None:
+        """Leaders and blocks; then every executed start no block reaches (an interrupt
+        handler the game installs at run time, the target of a self-modified branch)
+        becomes an entry from outside, the head of each such run first."""
+        self.trace_entries: set[int] = set()
+        for _ in range(8):
+            self.build_blocks()
+            covered = {o for b in self.blocks.values() for o in b.offs}
+            run = self.executed - covered
+            heads = {o for o in run if not any(o - k in run and o - k in self.insn and
+                                               self.insn[o - k].size == k for k in range(1, 16))}
+            if not heads:
+                break
+            self.trace_entries |= heads
+            self.entries |= heads
+        self.liveness()
+
+    def build_blocks(self) -> None:
+        lead = set(self.entries) | self.polls
+        lead |= {t for ts in self.indirect.values() for t in ts}
+        lead |= {t for _, t in self.far.values()}
+        for off, i in self.insn.items():
+            o = i.operands[0] if i.operands else None
+            if isinstance(o, Rel):
+                lead.add(self.off_of(i, o.target))
+            if ends_block(i) or off in self.smc:
+                lead.add(off + i.size)
+        self.leaders = {x for x in lead if self.mapped(x)}
+        # 32-bit code entered from outside: the stack size guard
+        outside = set(self.entries) | {t for _, t in self.far.values()}
+        outside |= {t for s, ts in self.indirect.items() if self.mode.get(s) != "pm32" for t in ts}
+        self.guarded = {x for x in self.leaders if self.mode[x] == "pm32" and x in outside}
+        for off, i in self.insn.items():
+            if loads_ss(i) and self.mode.get(off + i.size) == "pm32":
+                self.guarded.add(off + i.size)
+        self.blocks: dict[int, Block] = {}
+        for x in sorted(self.leaders):
+            offs, k = [], x
+            while True:
+                i = self.insn[k]
+                offs.append(k)
+                if ends_block(i) or k in self.smc:
+                    break
+                n = k + i.size
+                if n in self.leaders or not self.mapped(n) or self.mode[n] != self.mode[x]:
+                    break
+                k = n
+            b = Block(x, self.mode[x], offs, [self.insn[k] for k in offs])
+            self.successors(b)
+            self.blocks[x] = b
+
+    def successors(self, b: Block) -> None:
+        last, off = b.insns[-1], b.offs[-1]
+        o = last.operands[0] if last.operands else None
+        nxt = off + last.size
+        succ: list[int] = []
+        unknown = False
+        if off in self.smc:
+            unknown = True
+        elif last.op == "jcc" or last.op.startswith("loop"):
+            succ = [self.off_of(last, o.target), nxt]
+        elif last.op in ("jmp", "call"):
+            if isinstance(o, Rel):
+                succ = [self.off_of(last, o.target)]
+            else:
+                succ, unknown = list(self.indirect.get(off, [])), True
+        elif last.op in ("jmpf", "callf"):
+            t = self.far_target(off) if isinstance(o, Far) else None
+            if t is None:
+                unknown = True
+            else:
+                succ = [t]
+        elif last.op in ("ret", "retf", "iret", "int", "hlt"):
+            unknown = True
+        else:
+            succ = [nxt]
+        b.unknown = unknown or any(not self.mapped(s) for s in succ)
+        b.succ = [s for s in succ if self.mapped(s)]
+
+    def stacks(self, b: Block) -> tuple[int, ...]:
+        return (32,) if b.mode == "pm32" else (16, 32)
+
+    def block_live_in(self, b: Block, live_out: set) -> set:
+        out = set()
+        for st in self.stacks(b):
+            live = set(live_out)
+            for i in reversed(b.insns):
+                live = L.transfer(i, st, live)
+            out |= live
+        return out
+
+    def liveness(self) -> None:
+        for b in self.blocks.values():
+            b.live_in = set()
+        preds: dict[int, list[int]] = {x: [] for x in self.blocks}
+        for b in self.blocks.values():
+            for s in b.succ:
+                preds[s].append(b.off)
+        work = list(self.blocks)
+        while work:
+            x = work.pop()
+            b = self.blocks[x]
+            out = set(ALL) if b.unknown else set()
+            for s in b.succ:
+                out |= self.blocks[s].live_in
+            b.live_out = out
+            new = set(ALL) if x in self.polls else self.block_live_in(b, out)
+            if new != b.live_in:
+                b.live_in = new
+                work += preds[x]
+
+    # -- lowering ----------------------------------------------------------------------
+    def lower_block(self, b: Block, ver: str, stats: Counter) -> tuple[list[str], list[str]]:
+        stack = 32 if b.mode == "pm32" or ver == "b" else 16
+        tag = label(b.off, ver)
+        ex = ProgramExits(self, b)
+        if b.offs[-1] in self.smc:
+            insns = b.insns[:-1]
+        else:
+            insns = b.insns
+        lines, cold = L.lower_run(insns, tag, stack, b.live_out, ex, stats) if insns else ([], [])
+        if b.offs[-1] in self.smc:
+            i = b.insns[-1]
+            lines += [f"{tag}_{len(insns)}:", f"\tmove.l #{L.hx(i.ip)},G_EIP(a6)", "\tjmp rt_smc"]
+            stats["smc stop site"] += 1
+        elif b.insns[-1].op not in NO_FALL:
+            lines += ex.goto(b.offs[-1] + b.insns[-1].size)
+        return lines, cold
+
+    def entry(self, b: Block, stats: Counter) -> list[str]:
+        """The leader's entry: the poll check, then the stack size test or guard."""
+        x = b.off
+        lab = label(x)
+        ip = self.insn[x].ip
+        out = [f"{lab}:"]
+        if x in self.polls:
+            out += ["\ttst.b G_IRQ(a6)", f"\tbeq.s {lab}_np", f"\tmove.l #{L.hx(ip)},d7",
+                    "\tjsr rt_poll", f"{lab}_np:"]
+            stats["poll check"] += 1
+        if b.mode != "pm32":
+            out += ["\ttst.b G_SSZ(a6)", f"\tbne {label(x, 'b')}"]
+            stats["stack size test"] += 1
+        elif x in self.guarded:
+            out += ["\ttst.b G_SSZ(a6)", f"\tbeq {lab}_s16"]
+            stats["stack size guard"] += 1
+        return out
+
+    def block_text(self, x: int, stats: Counter) -> list[str]:
+        """The leader's entry and its block (both versions for 16-bit code), each version's
+        cold exits after it; branches sized (size_branches)."""
+        b = self.blocks[x]
+        out = self.entry(b, stats)
+        if b.mode == "pm32":
+            lines, cold = self.lower_block(b, "", stats)
+            out += lines + cold
+            if x in self.guarded:
+                out += [f"{label(x)}_s16:", f"\tmove.l #{L.hx(b.insns[0].ip)},G_EIP(a6)",
+                        "\tjmp rt_trap"]
+        else:
+            for ver in ("w", "b"):
+                lines, cold = self.lower_block(b, ver, stats)
+                out += [f"{label(x, ver)}:"] + lines + cold
+        size_branches(out)
+        return out
+
+    def generate(self) -> tuple[list[str], Counter]:
+        """The program text (blocks in image order) and its audit counters."""
+        stats: Counter = Counter()
+        text: list[str] = []
+        self.dispatch_sites: list[int] = []
+        for x in sorted(self.blocks):
+            b = self.blocks[x]
+            t = self.block_text(x, stats)
+            audit_lines(t, b, stats)
+            if any("rt_dispatch" in y for y in t):
+                self.dispatch_sites.append(b.offs[-1])
+            text += t
+            stats["guest instructions"] += len(b.insns)
+            stats["blocks"] += 1
+        stats["trace entry"] = len(self.trace_entries)
+        return text, stats
+
+    def leader_table(self) -> list[str]:
+        """(offset, label) of every leader, for the runtime's dispatcher."""
+        out = ["__leaders:"]
+        for x in sorted(self.blocks):
+            out.append(f"\tdc.l\t${x:x},{label(x)}")
+        return out + ["\tdc.l\t-1,0"]
+
+
+BRANCH = re.compile(r"^\t(b(?:ra|sr|eq|ne|cs|cc|vs|vc|mi|pl|lt|ge|le|gt|hi|ls))\s+(\S+)$")
+
+
+def size_branches(lines: list[str]) -> None:
+    """An unsized branch to a label of the same block's text is .w, to another block .l:
+    vasm does not converge relaxing a program this size (X-Wing's emit.size_branches)."""
+    local = {x[:-1] for x in lines if x.endswith(":") and not x.startswith("\t")}
+    for k, x in enumerate(lines):
+        m = BRANCH.match(x)
+        if m:
+            lines[k] = f"\t{m.group(1)}.{'w' if m.group(2) in local else 'l'} {m.group(2)}"
+
+
+SPILL = re.compile(r"^\t(move|movem)\S*\s+\S*(-\(a7\)|\(a7\)\+)")
+
+
+INSN_LABEL = re.compile(r"^R_[0-9A-F]{5}(?:_[wb])?_(\d+)(?:_\d+)?:$")
+
+
+def audit_lines(text: list[str], b: Block, stats: Counter) -> None:
+    """Counters over a block's generated text; a native-stack temporary counts as a spill
+    of the guest instruction whose lowering holds it (its labels, lower386.lower_run)."""
+    k = None
+    for x in text:
+        if not x.startswith("\t"):
+            m = INSN_LABEL.match(x)
+            k = int(m.group(1)) if m else None
+            continue
+        if "jsr __flags_word" in x:
+            stats["full-flag materialization"] += 1
+        if SPILL.match(x):
+            op = b.insns[k].op if k is not None and k < len(b.insns) else "entry"
+            stats[f"spill: {op}"] += 1
+        stats["68k lines"] += 1
+
+
+class ProgramExits(L.TestExits):
+    """Program mode: transfers go to the leaders' labels (module docstring)."""
+
+    def __init__(self, prog: Program, b: Block):
+        self.p, self.b = prog, b
+
+    def goto(self, off: int) -> list[str]:
+        """A fall-through into the leader at off (its entry: poll, stack size)."""
+        if off not in self.p.blocks:
+            ip = off - PM_BASE if self.b.mode == "pm32" else off
+            return [f"\tmove.l #{L.hx(ip)},d7", "\tjmp rt_unmapped"]
+        return [f"\tbra {label(off)}"]
+
+    def target(self, lw, ip: int) -> int:
+        return self.p.off_of(lw.i, ip)
+
+    def branch(self, lw, target: int) -> str | None:
+        off = self.target(lw, target)
+        return label(off) if off in self.p.blocks else None
+
+    def jump(self, lw, target: int) -> list[str]:
+        off = self.target(lw, target)
+        if off in self.p.blocks:
+            return [f"bra {label(off)}"]
+        lw.stats["unmapped exit"] += 1
+        return [f"move.l #{L.hx(target)},d7", "jmp rt_unmapped"]
+
+    def ret_check(self, lw, ret: int, cs: int | None = None) -> list[str]:
+        lw.stats["return check"] += 1
+        out = [f"cmp.l #{L.hx(ret)},d7", "bne rt_ret_mismatch"]
+        if cs is not None:
+            out += [f"cmp.w #{L.hx(cs)},G_CS(a6)", "bne rt_ret_mismatch"]
+        return out
+
+    def call(self, lw, target: int) -> list[str]:
+        off = self.target(lw, target)
+        ret = lw.i.next_ip & L.MASK[lw.i.osize]
+        if off not in self.p.blocks:
+            lw.stats["unmapped exit"] += 1
+            return [f"move.l #{L.hx(target)},d7", "jmp rt_unmapped"]
+        return [f"jsr {label(off)}"] + self.ret_check(lw, ret) + self.after(lw)
+
+    def after(self, lw) -> list[str]:
+        """Continue at the instruction after (a return site)."""
+        return [x.strip() for x in self.goto(self.p.site(lw.i) + lw.i.size)]
+
+    def chain(self, lw, op: str) -> list[str]:
+        out = []
+        for t in self.p.indirect.get(self.p.site(lw.i), []):
+            if t not in self.p.blocks or self.p.mode[t] != self.b.mode:
+                continue
+            ip = self.p.insn[t].ip
+            if op == "jsr":
+                skip = lw.local()
+                out += [f"cmp.l #{L.hx(ip)},d7", f"bne {skip}", f"jsr {label(t)}",
+                        f"bra {lw.c.label}_back", f"{skip}:"]
+            else:
+                out += [f"cmp.l #{L.hx(ip)},d7", f"beq {label(t)}"]
+        return out
+
+    def jump_reg(self, lw, kind: str) -> list[str]:
+        i = lw.i
+        if kind == "ret" or i.op in ("retf", "iret"):
+            return ["rts"]
+        ret = i.next_ip & L.MASK[i.osize]
+        if kind == "jump":
+            lw.stats["dispatcher exit"] += 1
+            return self.chain(lw, "bra") + ["jmp rt_dispatch_near"]
+        if kind == "call":
+            lw.stats["dispatcher exit"] += 1
+            return self.chain(lw, "jsr") + ["jsr rt_dispatch_call", f"{lw.c.label}_back:"] + \
+                self.ret_check(lw, ret) + self.after(lw)
+        # far: CS is loaded, d7 = EIP; the caller's CS is its mode's code segment
+        o = i.operands[0] if i.operands else None
+        t = self.p.far_target(self.p.site(i)) if isinstance(o, Far) else None
+        cs = CODE_SEL[self.b.mode] or self.p.load
+        if t is not None and t in self.p.blocks:
+            if i.op == "jmpf":
+                return [f"bra {label(t)}"]
+            return [f"jsr {label(t)}"] + self.ret_check(lw, ret, cs) + self.after(lw)
+        lw.stats["dispatcher exit"] += 1
+        if i.op == "jmpf":
+            return ["jmp rt_dispatch_far"]
+        return ["jsr rt_dispatch_farcall"] + self.ret_check(lw, ret, cs) + self.after(lw)
+
+    def int(self, lw, vector: int, next_ip: int) -> list[str]:
+        return [f"move.l #{L.hx(next_ip)},d7", f"move.l #{L.hx(vector)},d6", "jsr rt_int"] + \
+            self.ret_check(lw, next_ip) + self.after(lw)
+
+    def fault(self, lw, vector: int) -> list[str]:
+        return [f"move.l #{L.hx(lw.i.ip)},d7", f"move.l #{L.hx(vector)},d6", "jmp rt_fault"]
+
+    def halt(self, lw) -> list[str]:
+        return [f"move.l #{L.hx(lw.i.next_ip)},d7", "jmp rt_halt"]
+
+
+# -- make gen386: the program, its audit and coverage ----------------------------------
+
+OUT = REPO / "build/gen"
+AUDIT = REPO / "tests/audit386.csv"
+VERSION = "comanche-gen386 1"
+RUNTIME_NAMES = ("rt_trap", "rt_smc", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unmapped",
+                 "rt_ret_mismatch", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
+                 "rt_dispatch_farcall", "rt_in8", "rt_in16", "rt_in32", "rt_out8", "rt_out16",
+                 "rt_out32")
+
+
+def audit(prog: Program, stats: Counter, text: list[str]) -> int:
+    """tests/audit386.csv: a counter above its expectation fails (X-Wing's gen.audit), and
+    the exact checks: a poll check at each frozen poll point (tmp/map/poll-points.csv, read
+    again here) and nowhere else, the dispatcher sites, the coverage."""
+    with AUDIT.open() as f:
+        expected = {r["counter"]: (int(r["expected"]), r["reason"]) for r in csv.DictReader(f)}
+    bad = 0
+    names = {c for c in stats if c.startswith("spill: ")} | {"full-flag materialization",
+                                                              "dispatcher exit", "unmapped exit",
+                                                              "trace entry", "smc stop site"}
+    for c in sorted(names | set(expected)):
+        want, why = expected.get(c, (0, "not in tests/audit386.csv"))
+        got = stats[c]
+        mark = "FAIL" if got > want else "ok" if got == want else "below (update tests/audit386.csv)"
+        bad += got > want
+        print(f"audit {c:28} {got:7} expected {want:7} {mark}: {why}")
+    checks = []
+    frozen = {int(r["offset"], 16) for r in csv.DictReader((MAP / "poll-points.csv").open())
+              if r["module"] == ROOT}
+    polled = {int(x[2:7], 16) for x in text if re.match(r"^R_[0-9A-F]{5}_np:$", x)}
+    checks.append((polled == frozen, f"poll checks {len(polled)}, frozen poll points {len(frozen)},"
+                                     f" differing {len(polled ^ frozen)}"))
+    far_dyn = {o for o, i in prog.insn.items() if i.op in ("jmpf", "callf") and not
+               (i.operands and isinstance(i.operands[0], Far) and prog.far_target(o) in prog.blocks)}
+    stray = [o for o in prog.dispatch_sites if o not in prog.indirect and o not in far_dyn]
+    checks.append((not stray, f"dispatcher exits outside the map's indirect and far sites: "
+                              f"{' '.join(f'{o:05X}' for o in stray) or 'none'}"))
+    covered = {o for b in prog.blocks.values() for o in b.offs}
+    missing = sorted(prog.executed - covered)
+    checks.append((not missing, f"executed starts outside the program: {len(missing)}"
+                                f" {' '.join(f'{o:05X}' for o in missing[:12])}"))
+    smc_run = len(prog.executed & prog.smc)
+    print(f"coverage: {len(prog.executed)} executed starts, {len(prog.executed & covered)} in blocks"
+          f" ({smc_run} of them self-modified: stops, D16 is P5's)")
+    for ok, what in checks:
+        print(f"check {'ok  ' if ok else 'FAIL'} {what}")
+        bad += not ok
+    return bad
+
+
+def main() -> int:
+    import hashlib
+    import os
+    import subprocess
+    from . import support386
+    prog = Program()
+    text, stats = prog.generate()
+    h = hashlib.sha256()
+    for f in sorted((REPO / "translator").glob("*386.py")) + [REPO / "translator/decode.py",
+                                                               REPO / "translator/sem.py"]:
+        h.update(f.read_bytes())
+    for f in ("COMANCHE.EXE.cls", "modes.bin", "indirect.csv", "far-refs.csv", "code-writes.csv",
+              "poll-points.csv"):
+        h.update((MAP / f).read_bytes())
+    h.update(prog.image)
+    body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
+                      "\txdef\t__leaders", f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
+                      *text, *prog.leader_table(), support386.HELPERS]) + "\n"
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = OUT / "root386.s"
+    out.write_text(f"; {VERSION}: generated from the P2 map and the root image; never edit\n"
+                   f"; inputs {h.hexdigest()}\n" + body)
+    vasm = os.environ.get("VASM") or str(Path.home() / ".local/vasmm68k_mot")
+    r = subprocess.run([vasm, "-quiet", "-m68020", "-Felf", "-o", str(OUT / "root386.o"), str(out)],
+                       capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr[-2000:])
+        print("GEN386 FAIL: the program does not assemble")
+        return 1
+    size = (OUT / "root386.o").stat().st_size
+    print(f"program: {stats['blocks']} blocks, {stats['guest instructions']} guest instructions, "
+          f"{stats['68k lines']} 68k lines, object {size} bytes ({out.relative_to(REPO)})")
+    print("lowering:", ", ".join(f"{k} {v}" for k, v in sorted(stats.items()) if not k.startswith("spill")))
+    bad = audit(prog, stats, text)
+    print(f"GEN386 {'FAIL' if bad else 'PASS'}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

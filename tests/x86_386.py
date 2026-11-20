@@ -66,15 +66,20 @@ HOOK_MEM_UNMAPPED = (1 << 4) | (1 << 5) | (1 << 6)
 R32 = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
 SREGS = ("es", "cs", "ss", "ds", "fs", "gs")
 STATIC = 0x130000            # mapped at open; the rest of 4 GiB on first touch
-GDT_AT, GDT_LIMIT = 0x0800, 0x3F
+GDT_AT, GDT_LIMIT = 0x0800, 0x5F
 IDT_AT, IDT_LIMIT = 0x1000, 0x7FF
 LOAD, XMS = 0x20000, 0x210000
 # Comanche's descriptors (tools/root_model.py), bases fixed here; 28h is left not-accessed
-# so the CPU's accessed-bit write is compared.
+# so the CPU's accessed-bit write is compared. 40h stays empty (the states' selector 43h
+# must not load); 48h and 50h are conforming code at DPL 3 and DPL 0, which no Comanche
+# selector is: a CS load at CPL 0 takes only the second. 58h's base has a top byte
+# (01000000h), which none of Comanche's has.
 DESCRIPTORS = {0x08: (LOAD + 0x1800, 0xFFFFF, 0x93, 1, 1), 0x10: (LOAD, 0xFFFF, 0x9B, 0, 0),
                0x18: (LOAD + 0x1800, 0xFFFF, 0x93, 0, 0), 0x20: (LOAD + 0x1800, 0xFFFFF, 0x9B, 1, 1),
                0x28: (0xA0000, 0xFFFF, 0x92, 0, 0), 0x30: (0, 0xFFFFF, 0x93, 1, 1),
-               0x38: (XMS, 0xFFFFF, 0x93, 1, 1)}
+               0x38: (XMS, 0xFFFFF, 0x93, 1, 1), 0x48: (LOAD, 0xFFFF, 0xFF, 0, 0),
+               0x50: (LOAD, 0xFFFF, 0x9F, 0, 0), 0x58: (0x01000000, 0xFFFFF, 0x93, 1, 1)}
+HIGH_BASE = 0x58
 DATA_SELS = (0x08, 0x18, 0x28, 0x30, 0x38)
 CODE = {"real": None, "pm16": 0x10, "pm32": 0x20}
 EXCEPTIONS = {0, 1, 5, 6, 8, 10, 11, 12, 13, 14}
@@ -122,6 +127,7 @@ def insns_of(code: bytes, ip: int, mode: str) -> list:
             break
         out.append(n)
         k += n.size
+        ip = n.next_ip
     return out
 
 
@@ -337,6 +343,10 @@ class Harness:
         self.skipped = Counter()
         self.bad: list[str] = []
 
+    def memory(self):
+        """The IR's memory for one case (tests/m68k_386.py records its reads)."""
+        return Sparse(self.bg)
+
     def state(self, mode: str, overrides=None) -> dict:
         r = self.rng
         regs = {x: mixed(r) for x in R32}
@@ -411,8 +421,9 @@ class Harness:
         if first.op == "mov" and isinstance(first.operands[0], Reg) and \
                 first.operands[0].name in SREGS and isinstance(first.operands[1], Reg) and mode != "real":
             src = first.operands[-1].name
-            if self.rng.randrange(4):
-                full = src if src in R32 else "e" + src
+            full = src if src in R32 else "e" + src
+            # a random selector, unless the case sets it
+            if self.rng.randrange(4) and full not in (overrides or {}).get("regs", {}):
                 regs[full] = regs[full] & 0xFFFF0000 | self.rng.choice(DATA_SELS + (0, 0x10, 0x20, 0x43))
         patches = [(GDT_AT, GDT), (sp_lin, bytes(stack))]
         for a, data in (overrides or {}).get("mem", []):
@@ -420,7 +431,7 @@ class Harness:
         code_lin = (cache["cs"][0] + ip) & 0xFFFFFFFF
         patches.append((code_lin, code))
         st["patches"] = patches
-        mem = Sparse(self.bg)
+        mem = self.memory()
         for a, data in patches:
             mem[a:a + len(data)] = data
         s = State32(dict(regs), dict(st["flags"]), mem, dict(cache), ip)
@@ -473,6 +484,15 @@ class Harness:
             self.skipped[f"oracle: {why}"] += 1
             self.oracle.restore(mode, touched)
             return
+        self.side(label, code, mode, n, st, s, mem, first, exit_vec, trap,
+                  (err, out, fl, umem, ints, outs, uwrites))
+        self.oracle.restore(mode, touched)
+
+    def side(self, label, code, mode, n, st, s, mem, first, exit_vec, trap, uc) -> None:
+        """Compare the IR's run (s, mem) with Unicorn's (uc); tests/m68k_386.py compares
+        the generated 68020 code instead."""
+        err, out, fl, umem, ints, outs, uwrites = uc
+        regs, ip = st["regs"], st["ip"]
         diffs = []
         if err:
             diffs.append(f"unicorn error {err}")
@@ -484,7 +504,6 @@ class Harness:
             self.count[label] += 1
             if diffs:
                 self.bad.append(f"{label} {code.hex()} ip={ip:x}: {'; '.join(diffs)}")
-            self.oracle.restore(mode, touched)
             return
         if "trap" in out:
             diffs.append(f"uc single-steps at {out['trap']:x}, ir does not")
@@ -516,7 +535,6 @@ class Harness:
             rs = " ".join(f"{k}={v:x}" for k, v in regs.items())
             fs = "".join(f for f in FLAGS if st["flags"][f])
             self.bad.append(f"{label} {code.hex()} {mode} ip={ip:x} [{rs} {fs}]: {'; '.join(diffs[:6])}")
-        self.oracle.restore(mode, touched)
 
 
 def form_key(n, mode: str) -> tuple:
@@ -588,6 +606,12 @@ def boundary(h: Harness) -> None:
     def c(code, what, mode, n=1, **ov):
         h.case(code, f"b:{what}", mode, n=n, overrides=ov or None)
 
+    # Far transfers to conforming code: DPL 3 faults at CPL 0, DPL 0 does not.
+    for mode in ("pm16", "pm32"):
+        for sel in (0x48, 0x50):
+            far = (0x1234).to_bytes(2 if mode == "pm16" else 4, "little") + sel.to_bytes(2, "little")
+            c(b"\xea" + far, "jmpf-conforming", mode)
+            c(b"\x9a" + far, "callf-conforming", mode, regs={"ss": 0x08})
     # Shifts and rotates by CL at 32 bits: every op, counts around 32.
     for mode, pre in (M32, M16, ("pm16", b"\x66")):
         for op in (0, 1, 2, 3, 4, 5, 7):
@@ -600,7 +624,8 @@ def boundary(h: Harness) -> None:
     # shld by an immediate and by CL.
     for mode, pre in (M32, ("real", b"\x66")):
         for cnt in (0, 1, 2, 16, 31, 32, 33, 63):
-            for x, y in ((0x80000000, 0xFFFFFFFF), (0x12345678, 0x9ABCDEF0), (0, 0x80000000)):
+            for x, y in ((0x80000000, 0xFFFFFFFF), (0x12345678, 0x9ABCDEF0), (0, 0x80000000),
+                         (0x00010000, 0), (0xFFFFFFFF, 0x12345678)):   # the last bit out set
                 c(pre + bytes((0x0F, 0xA4, 0xD8, cnt)), "shld-imm", mode, regs={"eax": x, "ebx": y})
                 c(pre + bytes((0x0F, 0xA5, 0xD8)), "shld-cl", mode, regs={"eax": x, "ebx": y, "ecx": cnt})
     # Divides: zero, overflow, the most negative quotient.
@@ -615,6 +640,14 @@ def boundary(h: Harness) -> None:
                 c(pre + bytes((0xF7, 0xC0 | op << 3 | 3)), "mul32", mode, regs={"edx": edx, "eax": eax, "ebx": ebx})
             for imm in (b"\x6b\xc3\x80", b"\x6b\xc3\x7f", b"\x69\xc3\x00\x00\x00\x80", b"\x69\xc3\xff\xff\xff\x7f"):
                 c(pre + imm, "imul3-32", mode, regs={"ebx": ebx})
+        # 8-bit divides: a quotient out of the byte's range but within 16 bits faults
+        for ax, bl in ((0x0100, 1), (0x0080, 1), (0xFF7F, 1), (0x0080, 0xFF), (0x7FFF, 0x80),
+                       (0xFF80, 0xFF), (0x00FF, 1), (0x0105, 2), (0xFF81, 0xFF)):
+            for op in (6, 7):
+                c(pre + bytes((0xF6, 0xC3 | op << 3)), "div8", mode, regs={"eax": ax, "ebx": bl})
+    # A data segment whose base has a top byte, read through.
+    c(b"\x8e\xd8\x8b\x03", "sreg-high-base", "pm32", n=2,
+      regs={"eax": HIGH_BASE, "ebx": LOAD + 0x1800}, mem=[(0x01000000 + LOAD + 0x1800, bytes.fromhex("78563412"))])
     # Extensions.
     for mode in ("pm32", "real"):
         for v in (0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF):

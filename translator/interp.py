@@ -201,7 +201,9 @@ class State32:
         dpl, kind = access >> 5 & 3, access & 0x1E
         ok = access & 0x80 and access & 0x10
         if code:
-            ok = ok and kind & 8 and (dpl == 0 or kind & 4)
+            # conforming or not, a code segment entered at CPL 0 has DPL 0 (conforming:
+            # DPL <= CPL; Unicorn raises #GP)
+            ok = ok and kind & 8 and dpl == 0
         elif stack:
             ok = ok and kind & 0xA == 2 and dpl == 0
         else:

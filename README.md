@@ -34,6 +34,7 @@ make map           # gate 2: static map, code writes, surface, sync set; MAP PAS
 make map-sabotage   # every planted defect of make map must be caught
 make dos-oracle     # the unpatched debug DOSBox-X the boundary corpus checks against
 make test           # decoder, x86 and 68020 differentials, blocks, guards, unit tests (the 386 corpora need make map)
+make gen386         # gate 4: the root as one 68020 program (build/gen/root386.s) and its audit
 make test-sabotage  # every planted defect of make test must be caught
 make amiga          # the A1200 image: amiga/out/Comanche.exe
 make smoke          # it boots on the 68030 model and hands back; COM_SMOKE_OK

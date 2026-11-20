@@ -979,7 +979,7 @@ def main() -> int:
     clean = program_digest()
     held = [k for k in range(len(SABOTAGE)) if deferred(k)]
     run = sorted(set(range(len(SABOTAGE))) - set(held), key=slow_first)
-    with ProcessPoolExecutor(min(len(run), os.cpu_count() or 1)) as pool:
+    with ProcessPoolExecutor(min(len(run), int(os.environ.get("COM_WORKERS") or max(1, (os.cpu_count() or 2) // 2)))) as pool:
         futures = {k: pool.submit(plant, k, clean) for k in run}
         for k, (name, _fn, corpus) in enumerate(SABOTAGE):
             if k in held:

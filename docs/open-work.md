@@ -1,7 +1,7 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–9 are done:
+Steps 1–10 are done:
 - the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
 - the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
   `make dos-tree`);
@@ -31,12 +31,28 @@ Steps 1–9 are done:
   decoder matches Capstone on all 33,606 decoded starts (`tests/test_decode386.py`), and
   the differential against Unicorn is clean (`tests/x86_386.py`; real mode on x86-16, 16-
   and 32-bit protected mode on x86-32 under the game's GDT). `tests/x86_386_sabotage.py`
-  catches one planted defect per opcode (274) and 16 targeted ones. All three run in
+  catches one planted defect per opcode (274) and 17 targeted ones. All three run in
   `make test` and `make test-sabotage`.
+- P4 (step 10), the 68020 back end ([translator design](translator-design.md#comanches-back-end-p4)):
+  every form of the map lowers to 68020 under the little-endian contract, and gate 3's
+  corpora match Unicorn's x86 on Unicorn's 68020 (`tests/m68k_386.py`, 84,771 cases).
+  `make gen386` generates the root as one program (4,613 blocks, every executed start
+  covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
+  block matches the oracle from random states (`tests/m68k_prog386.py`, 12,546 cases).
+  The sabotage catches one plant per opcode (274), 20 targeted plants, 9 program plants
+  and 4 audit plants.
 
-Next is P4 (step 10), the 68020 back end. [Upstream](upstream.md) lists
-what the imported code still models of X-Wing and the phase that adapts it. The efficiency
-rules F1–F11 ([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
+Next is P5 (step 11), the first vertical slice. P4 leaves it:
+- the runtime behind the generated program's names (`rt_int`, `rt_fault`, `rt_halt`,
+  `rt_poll`, `rt_dispatch_*` over `__leaders`, `rt_ret_mismatch`, `rt_unmapped`,
+  `rt_trap`, the ports), on the 386 contract (D5);
+- the 433 self-modified instructions, now loud stops (`rt_smc`, D16);
+- the LZEXE stub, outside the program;
+- X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).
+
+[Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
+that adapts it. The efficiency rules F1–F11
+([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
 Steps 10–16 of the [port plan](port-plan.md#steps) become items here as each phase starts
 ([phases](phases.md)).

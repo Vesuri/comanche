@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Planted defects for the program-block differential (tests/m68k_prog386.py): each must be
+caught (gate 4). Written for this project after X-Wing's tests/m68k_sabotage.py program
+plants.
+
+Block plants change the program generator (translator/prog386.py) or the lowering in the
+worker, then run every block from one random state; a plant passes unnoticed if
+there is no mismatch. Audit plants change the program and must make its audit
+(prog386.audit: tests/audit386.csv, the poll points, the dispatcher sites, the coverage)
+fail. The unplanted run and audit must be clean first. Exit 1 if any plant passes.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import m68k_prog386 as T  # noqa: E402
+from translator import decode as D, lower386 as L, prog386 as P  # noqa: E402
+
+
+def unknown_reads_nothing():
+    """An unknown successor reads no flag (liveness)."""
+    real = P.Program.successors
+
+    def successors(self, b):
+        real(self, b)
+        b.unknown = False
+    P.Program.successors = successors
+
+
+def first_successor_only():
+    """A block's live-out is its first successor's live-in only (liveness)."""
+    real = P.Program.successors
+
+    def successors(self, b):
+        real(self, b)
+        b.succ = b.succ[:1]
+    P.Program.successors = successors
+
+
+def poll_reads_nothing():
+    """A poll point's interrupt reads no flag (liveness)."""
+    real = P.Program.liveness
+
+    def liveness(self):
+        polls, self.polls = self.polls, set()
+        real(self)
+        self.polls = polls
+    P.Program.liveness = liveness
+
+
+def chain_inverted():
+    """An indirect jump's traced-target compare takes the wrong sense."""
+    real = P.ProgramExits.chain
+
+    def chain(self, lw, op):
+        return [x.replace("beq ", "bne ") for x in real(self, lw, op)]
+    P.ProgramExits.chain = chain
+
+
+def stack_test_inverted():
+    """16-bit code's entry picks the other stack size's version."""
+    real = P.Program.entry
+
+    def entry(self, b, stats):
+        return [x.replace("\tbne R_", "\tbeq R_") for x in real(self, b, stats)]
+    P.Program.entry = entry
+
+
+def no_guard():
+    """32-bit code entered from outside without the stack size guard."""
+    real = P.Program.entry
+
+    def entry(self, b, stats):
+        out = real(self, b, stats)
+        if b.off in self.guarded:
+            out = [x for x in out if "G_SSZ" not in x and "_s16" not in x]
+        return out
+    P.Program.entry = entry
+
+
+def branch_to_fall_through():
+    """A conditional branch taken to the block after it instead of its target."""
+    def branch(self, lw, target):
+        off = self.p.site(lw.i) + lw.i.size
+        return P.label(off) if off in self.p.blocks else None
+    P.ProgramExits.branch = branch
+
+
+def far_target_off_by_one():
+    """A static far transfer goes to the leader after its target."""
+    real = P.Program.far_target
+
+    def far_target(self, off):
+        t = real(self, off)
+        if t is None:
+            return None
+        later = [x for x in sorted(self.blocks) if x > t] if hasattr(self, "blocks") else []
+        return later[0] if later else t
+    P.Program.far_target = far_target
+
+
+def fused_flags_not_stored():
+    """A setter fused with its branch stores none of its live flags."""
+    real = L.Lowering.store_ccr
+
+    def store_ccr(self, flags, defined):
+        if self.c.label.startswith("R_") and self.i.op in ("cmp", "test", "sub", "and"):
+            return
+        real(self, flags, defined)
+    L.Lowering.store_ccr = store_ccr
+
+
+PLANTS = [unknown_reads_nothing, first_successor_only, poll_reads_nothing, chain_inverted,
+          stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
+          fused_flags_not_stored]
+
+
+# -- the audit's plants (translator/prog386.audit must fail) -------------------------------
+
+def audit_fails(change) -> bool:
+    import contextlib
+    import io
+    prog = P.Program()
+    change(prog)
+    text, stats = prog.generate()
+    with contextlib.redirect_stdout(io.StringIO()):
+        return P.audit(prog, stats, text) > 0
+
+
+def drop_poll(prog):
+    """A poll point without its check."""
+    prog.polls = set(prog.polls)
+    prog.polls.discard(min(prog.polls))
+
+
+def extra_spill(prog):
+    """One more stack temporary than recorded."""
+    real = P.Program.lower_block
+
+    def lower_block(self, b, ver, stats):
+        lines, cold = real(self, b, ver, stats)
+        if b.off == min(self.blocks) and ver in ("", "w"):
+            lines = [lines[0], "\tmove.l d0,-(a7)", "\tmove.l (a7)+,d0"] + lines[1:]
+        return lines, cold
+    prog.lower_block = lower_block.__get__(prog)
+
+
+def lose_trace_entry(prog):
+    """An executed start left outside the program."""
+    x = min(prog.trace_entries)
+    prog.entries.discard(x)
+    prog.trace_entries.discard(x)
+    prog.build_blocks()
+    prog.liveness()
+
+
+def stray_dispatch(prog):
+    """A dispatcher exit at a site the map does not hold as indirect."""
+    site = min(o for o, i in prog.insn.items() if i.op == "jmp" and o not in prog.indirect
+               and o in {b.offs[-1] for b in prog.blocks.values()})
+    i = prog.insn[site]
+    prog.insn[site] = type(i)(**{**i.__dict__, "operands": (D.Reg("eax" if i.bits == 32 else "ax"),)})
+    prog.build_blocks()
+    prog.liveness()
+
+
+AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch]
+
+
+def main() -> int:
+    total, bad, *_ = T.run(1, 1)
+    if bad or not total:
+        print(f"SABOTAGE-PROG386 FAIL: the unplanted run has {len(bad)} mismatches of {total} cases")
+        return 1
+    missed = []
+    for plant in PLANTS:
+        n, bad, *_ = T.run(1, 1, plant)
+        print(f"{'caught' if bad else 'MISSED'}: {plant.__doc__} ({len(bad)} of {n} cases)", flush=True)
+        if not bad:
+            missed.append(plant.__name__)
+    import contextlib
+    import io
+    clean = P.Program()
+    text, stats = clean.generate()
+    with contextlib.redirect_stdout(io.StringIO()):
+        if P.audit(clean, stats, text):
+            print("SABOTAGE-PROG386 FAIL: the unplanted audit fails")
+            return 1
+    for plant in AUDIT_PLANTS:
+        failed = audit_fails(plant)
+        print(f"{'caught' if failed else 'MISSED'}: audit: {plant.__doc__}", flush=True)
+        if not failed:
+            missed.append(plant.__name__)
+    if missed:
+        print("SABOTAGE-PROG386 FAIL: not caught:", ", ".join(missed))
+        return 1
+    print(f"SABOTAGE-PROG386 PASS: {len(PLANTS)} block plants ({total} cases per run) and "
+          f"{len(AUDIT_PLANTS)} audit plants caught")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

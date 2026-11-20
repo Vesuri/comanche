@@ -2,7 +2,7 @@
 
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
-harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–9 of the plan
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–10 of the plan
 (`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
@@ -15,8 +15,10 @@ boot to flight with reproducing pins and the image proof (`make dos-reference`).
 static map agrees with their traces, maps the extender and the surface, and freezes the
 sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode
 of the map, clean against Capstone and Unicorn with a planted defect per opcode
-(`make test`, `make test-sabotage`). Next is P4, the 68020 back end. Read
-`docs/open-work.md` first.
+(`make test`, `make test-sabotage`). P4's 68020 back end lowers them under the
+little-endian contract and generates the root as one program whose blocks match the
+oracle on the host 68k core, with its audit (`make gen386`, `make test`). Next is P5, the
+first vertical slice. Read `docs/open-work.md` first.
 
 ## Rules
 
@@ -40,6 +42,9 @@ of the map, clean against Capstone and Unicorn with a planted defect per opcode
   timeout or an unreached probe is not a pass; a negative observation needs a control.
   Plant defects in every new gate and see it fail.
 - No performance claims without matched-workload measurements.
+- Run tests and other long jobs at `nice -n 10`, and use at most half the machine's cores
+  (`JOBS`, `COM_WORKERS`): parallelize without hogging the system. The Makefile's checks
+  do both.
 - Never kill emulators or debuggers by process name (`pkill dosbox-x`, `pkill fs-uae`,
   `pkill gdb`); other projects run them. Kill only this project's recorded PIDs through
   the shared `FSUAE_COMMON` helper. DOSBox-X ignores SIGTERM. Never edit a running shell
