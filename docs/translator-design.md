@@ -27,7 +27,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 | D5 | Byte order | Byte-reversed guest RAM, no swaps | Changed: little-endian guest RAM (owner, 2026-11-19; [feasibility](feasibility.md#the-memory-contract-open-work-4e)). P4's back end is little-endian (words and dwords swapped in registers); the imported lowering and runtime (`rd8` is `rt_guest - a`) stay byte-reversed until P5 moves the runtime |
 | D6 | Flags | Demand-driven stores; CCR fused with the next reader | Kept |
 | D7 | Indirect transfers | Compare chains over known targets; dispatch table; unknown stops | Kept; the seeds come from Comanche's static map (P2), the gate setters' handlers and the inline-string callees included. P4: chains over each site's traced targets, then the dispatcher (`rt_dispatch_*`, audited) and the leader table |
-| D8 | Interrupts | Asynchronous IRQ0 at the CIA-B tick when IF is set, proved disjoint by `translator/irq.py`; sync points in sync builds only | Kept as a mechanism. The handlers are the protected-mode IDT gates and the real-mode reflector mapped in P2 |
+| D8 | Interrupts | Asynchronous IRQ0 at the CIA-B tick when IF is set, proved disjoint by `translator/irq.py`; sync points in sync builds only | Changed (owner, 2026-11-20): every build takes interrupts at the frozen poll points only, as the reference is recorded; the CIA tick posts IRQ0. The handlers are the protected-mode IDT gates and the real-mode reflector mapped in P2. Asynchronous delivery is step 16's, if priced ([below](#comanches-runtime-p5)) |
 | D9 | Display | The code that writes A000h and the per-frame call found in P2; Kalms c2p into two Chip bitmaps | Changed: the frame boundary is the page flip at (root, 17411h–174A3h) (MEASURED); the game copies a finished system-memory frame to unchained VGA at (root, 0939Fh) and (root, 09435h), which c2p replaces ([feasibility](feasibility.md#where-the-time-goes-open-work-4a-4e)). Settled in P2 |
 | D10 | Sound | `ADLIB.IMS` translated for music and FM effects; additive channels re-hosted; Sound Blaster PCM through a DSP/DMA/IRQ model | Changed: the game's own OPL code (388h) re-hosted to Paula with SWOTL's re-hoster, and Sound Blaster digital effects through Wing Commander 2's DSP/DMA/IRQ 7 model (owner, 2026-11-19). Neither is imported in P0: X-Wing's audio is left out until P7 |
 | D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; the IR's count and index registers follow the address size (CX or ECX, SI/DI or ESI/EDI; P3), the fast paths wait for the performance phase (step 16) |
@@ -157,6 +157,16 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll
   return mismatch or any other frame stops (`rt_ret_stop`).
+- IRQ0 (D8): the game's handler at (root, 3530h) is installed by service 30 of m01–m04;
+  before it, IRQ0 reflects to the BIOS tick through (root, 3098h). `tests/irq_footprint386.py`
+  measures its footprint over a milestone's lockstep (the handler interpreted from each
+  entry state; the main code's accesses to the bytes it touched), into `tmp/irq/`. Over
+  m04-attract-external (MEASURED, 1,479 runs): outside the interrupted stack it writes the
+  shared variables at 19E48h, 19E6Ch, 19E7Ch and 19E82h–19E85h and the sound driver's
+  tables (linear 361B0h–36E3Eh), and reads song data; 69 main-code instructions meet it
+  (the sound driver's API, the song loads, the page flip's tick read and reset, a few
+  read-modify-writes of the shared bytes). Delivery at the poll points keeps every one of
+  them on the reference's side of each tick.
 - `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot

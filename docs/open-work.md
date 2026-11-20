@@ -48,14 +48,8 @@ P5 (step 11), the first vertical slice, is in progress. Done: the host reference
 the 386 contract and the host lockstep from m01-boot to m04-attract-external, the
 attract-flight frame among its snapshots (`make t-host386`, `t-sab-host386`;
 [translator design](translator-design.md#comanches-runtime-p5)). Left:
-- the asynchronous IRQ0 and its footprint proof: the handler at (root, 3530h) with its
-  sound tick through [2C76Ch] ((root, 2D4C6h), (root, 2D6C2h)), the gameport and the
-  attribute controller's panning write. Main code shares its variables (19E48h–19E53h,
-  19E6Ch, 19E7Ch–19E85h; e.g. the page flip's read and reset of the tick count at
-  (root, 17425h), (root, 1742Fh), the `or` at (root, 1A577h)); an x86 instruction is
-  atomic to the interrupt but its little-endian lowering is not (a dword `inc` is load,
-  swap, add, swap, store), so each such access needs the tick held off for its
-  instruction;
+- IRQ0 from the CIA tick on the Amiga, posted for the next poll point (D8, owner
+  2026-11-20);
 - the replay on the 68030 model: RAM and the shown frame at the named point, with the
   Amiga platform on the 386 runtime;
 - X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).

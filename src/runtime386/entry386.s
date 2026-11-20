@@ -13,6 +13,7 @@
 	xdef	rt_enter
 	xdef	rt_int
 	xdef	rt_poll
+	xdef	rt_poll_back
 	xdef	rt_dispatch_near
 	xdef	rt_dispatch_call
 	xdef	rt_dispatch_far
@@ -116,6 +117,7 @@ rt_poll:
 	cmpa.w	#0,a0
 	beq.s	.none
 	jsr	(a0)
+rt_poll_back	equ	*		; a delivered handler's return (tests/irq_footprint386.py)
 	cmp.l	(a7),d7
 	bne	rt_ret_stop
 	bra.s	.again

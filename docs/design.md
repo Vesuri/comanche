@@ -23,6 +23,7 @@ Only the owner changes this table. The owner settled every row in the decision r
 | Memory contract | Little-endian guest RAM: guest byte x at host base+x, words and longs swapped on access (owner, 2026-11-19). Chosen on DERIVED instruction counts; the timed probe had no valid time base ([feasibility](feasibility.md#the-memory-contract-open-work-4e)) |
 | Validation policy | The efficiency rules F1–F11 as written in the [port plan](port-plan.md#how-this-port-stays-fast) (owner, 2026-11-19) |
 | Alpha scope | Boot, title and menus to in-game flight from generated code: the player can fly and shoot (owner, 2026-11-19). Completing missions is not required |
+| IRQ0 delivery | The CIA tick posts IRQ0 and the next poll point takes it, in every build: the reference's own discipline, which the host lockstep proves (owner, 2026-11-20). Asynchronous delivery at x86 instruction boundaries moves to step 16, only if the step-12 profile prices the poll checks. The measured footprint behind the choice: [translator design](translator-design.md#comanches-runtime-p5) |
 
 ## Faithfulness boundary
 
