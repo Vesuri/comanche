@@ -175,12 +175,11 @@ def shld_carry_from_low(kind, w, a, b, r, c=0):
     return d, u
 
 
-def no_accessed_bit(self, sel, code, stack=False):
-    at = self.regs["gdtb"] + sel
-    before = self.load_lin(at + 5, 8)
+def sets_accessed_bit(self, sel, code, stack=False):
+    """The 386's accessed-bit write, which the reference never makes."""
     out = real_descriptor(self, sel, code, stack)
-    self.store_lin(at + 5, before, 8)
-    self.writes -= {at + 5}
+    at = self.regs["gdtb"] + sel
+    self.store_lin(at + 5, self.load_lin(at + 5, 8) | 1, 8)
     return out
 
 
@@ -214,7 +213,7 @@ TARGETED = {
     "66h ignored on mov and add (decode)": ("decode", operand_prefix_ignored),
     "real-mode segment base sel*16+16 (State32.sload)": ("sload", real_base_off_by_one),
     "descriptor base without its high bytes (State32.descriptor)": ("descriptor", descriptor_low_base),
-    "the descriptor's accessed bit not set (State32.descriptor)": ("descriptor", no_accessed_bit),
+    "the descriptor's accessed bit set (State32.descriptor)": ("descriptor", sets_accessed_bit),
     "conforming code at any DPL (State32.descriptor)": ("descriptor", conforming_any_dpl),
     "stack size from the code size (lift)": ("lift", stack_size_from_code),
     "shld CF from bit 0 (status)": ("status", shld_carry_from_low),

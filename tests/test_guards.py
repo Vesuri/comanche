@@ -35,7 +35,8 @@ def main() -> int:
             fails.append(f"untouched copy rejected: {check.check_gen(True, base)[:2]}")
         # Comanche before P2 (as Wing Commander 2's P0): no module, so no IR listing;
         # two .s files instead
-        irs, asms = sorted(base.glob("*.ir")), sorted(base.glob("*.s"))
+        irs = sorted(base.glob("*.ir"))
+        asms = sorted(f for f in base.glob("*.s") if not check.gen386_output(f))
         for target in (irs[:1] + asms)[:2]:
             original = target.read_bytes()
             cases = {

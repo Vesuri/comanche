@@ -77,6 +77,11 @@ Macintosh tools.
 | `tools/reference.py` | `--host`: interrupts only at the frozen poll points, the retrace and port-read logs, `manifest/host-milestones.sha256`, runs kept as `host-<milestone>` | gate 5's host references |
 | `tools/build_dosbox_x.sh`, `tools/build_dosbox_x_debug.sh` | `make` at nice 10 on at most half the cores (`JOBS`) | the owner's rule (AGENTS.md) |
 | `tools/patches/dosbox-x-com-map.patch` (new in the series) | executed bytes with their mode, executed bytes outside modules, writes above 1 MB, a read watch, protected-mode interrupt attribution through the IDT and GDT, more key names and held keys | gate 2 |
+| `translator/ir.py`, `translator/sem.py` | the flags kind `imul1` (one-operand imul); `REF_KEPT` and `ref_written`: the flags the reference leaves as they were where the 386 leaves them undefined | gate 5: the reference's flag profile ([translator design](translator-design.md#comanches-runtime-p5)) |
+| `translator/interp.py` | `status` writes the reference's values of the 386's undefined flags; `noref` (flags neither defines) and `strict` reads; rcl/rcr by a multiple of the width + 1 write nothing; `State32` never sets a descriptor's accessed bit and records the descriptors it read (`accessed`) | gate 5: RAM and the pushed FLAGS images match the reference |
+| `translator/irq.py` | a flags op marks only `ref_written` flags unknown | the IR's new flag sets |
+| `translator/check.py`, `tests/test_guards.py` | files with the `comanche-gen386` header (`root386.s`) are left out of the generated-file check and its plants | gen386 writes into the same `build/gen`; its hash header and audit check it |
+| `tools/surface.py` | `tmp/map/vga-sites.csv`, a VGA site not a decoded instruction fails | gate 5: the VGA sites' lowering |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's
@@ -86,7 +91,10 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 `translator/lower386.py`, `support386.py` and `prog386.py`, `tests/m68k_386.py`,
 `tests/m68k_386_sabotage.py`, `tests/m68k_prog386.py`, `tests/m68k_prog386_sabotage.py` and
 `tests/audit386.csv`, written after X-Wing's `lower.py`, `support.py`, `cfg.py`, `emit.py`,
-`m68k_diff.py`, `m68k_blocks.py` and `m68k_sabotage.py`.
+`m68k_diff.py`, `m68k_blocks.py` and `m68k_sabotage.py`. Gate 5's runtime on the 386 contract
+(`src/runtime386/`, `src/platform/host/host386.c`), `tests/host386.py` and
+`tests/host386_sabotage.py`, written after X-Wing's `src/runtime/`, `rt_entry.s` and
+`tests/host_run.py`.
 
 ## Deferred
 

@@ -8,7 +8,8 @@ registers, operand and address sizes, SIB, segment registers with cached bases
 the descriptor-table registers. Where the 386, DOSBox-X's normal core (the reference,
 cputype 386) and Unicorn differ, the IR follows the reference: CR0's ET bit reads as 1,
 a far pointer's or table image's later words are read at the linear address past the
-first (no 64 KiB offset wrap), the AC and ID flags do not exist. Paging, a return to
+first (no 64 KiB offset wrap), the AC and ID flags do not exist, and the status flags the
+386 leaves undefined take the reference's values (translator/ir.py REF_KEPT). Paging, a return to
 virtual-8086 mode and TF are traps (loud stops).
 
 Copied from Secret Weapons of the Luftwaffe's translator/sem.py (commit pinned in
@@ -561,7 +562,7 @@ def _lift386(i: Insn, stack: int) -> list[Op]:
         else:
             b.e("put", _r("ax", w), b.v("trunc", w, p))
             b.e("put", _r("dx", w), b.v("trunc", w, b.v("shr", 2 * w, p, w)))
-        b.e("flags", op, w, x, y, p)
+        b.e("flags", "imul1" if op == "imul" else op, w, x, y, p)
     elif op in ("div", "idiv"):
         signed = op == "idiv"
         ext = "sext" if signed else "zext"

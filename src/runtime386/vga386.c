@@ -1,0 +1,327 @@
+/* The VGA as the game drives it (P5): BIOS mode 12h reprogrammed to 256 colours on four
+ * unchained planes (MEASURED: BDA 40:49 = 12h, the GC and CRTC reads of the host
+ * references). Four 64 KiB planes with latches, write modes 0-3, read modes 0-1, the
+ * map mask, chain 4 (as DOSBox-X lays it out: plane = offset & 3 at offset >> 2), the
+ * attribute controller, the DAC and the CRTC, with the index decoding of the reference's
+ * card, DOSBox-X's default S3 Trio64 (its extension registers stop when used). Written for this project; the register
+ * sets are the IBM VGA BIOS parameter tables for modes 03h, 12h and 13h. */
+#include "rt386.h"
+
+uint8_t vga_planes[4][0x10000];
+uint8_t vga_dac[768];
+static uint8_t seq[8], gc[9], crtc[0x19], attr[0x15], misc = 0x63;
+static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_ff, dac_w, dac_r, dac_sub, dac_state, pel = 0xff;
+static uint8_t latch[4];
+static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer 08h */
+
+static const uint8_t SEQ12[5] = {0x03, 0x01, 0x0f, 0x00, 0x06};
+static const uint8_t GC12[9] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0f, 0xff};
+static const uint8_t CRTC12[0x19] = {0x5f, 0x4f, 0x50, 0x82, 0x54, 0x80, 0x0b, 0x3e, 0x00, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xea, 0x8c, 0xdf, 0x28, 0x00, 0xe7, 0x04, 0xe3, 0xff};
+static const uint8_t ATTR12[0x15] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07, 0x38, 0x39,
+    0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x01, 0x00, 0x0f, 0x00, 0x00};
+static const uint8_t SEQ13[5] = {0x03, 0x01, 0x0f, 0x00, 0x0e};
+static const uint8_t GC13[9] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x05, 0x0f, 0xff};
+static const uint8_t CRTC13[0x19] = {0x5f, 0x4f, 0x50, 0x82, 0x54, 0x80, 0xbf, 0x1f, 0x00, 0x41,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9c, 0x8e, 0x8f, 0x28, 0x40, 0x96, 0xb9, 0xa3, 0xff};
+static const uint8_t ATTR13[0x15] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x41, 0x00, 0x0f, 0x00, 0x00};
+
+static void copy(uint8_t *d, const uint8_t *s, int n)
+{
+    while (n--) {
+        *d++ = *s++;
+    }
+}
+
+void vga_reset(int mode)
+{
+    if (mode == 0x12) {
+        copy(seq, SEQ12, 5); copy(gc, GC12, 9); copy(crtc, CRTC12, 0x19); copy(attr, ATTR12, 0x15);
+        misc = 0xe3;
+    } else if (mode == 0x13) {
+        copy(seq, SEQ13, 5); copy(gc, GC13, 9); copy(crtc, CRTC13, 0x19); copy(attr, ATTR13, 0x15);
+        misc = 0x63;
+    } else {
+        rt_stop("a video mode the VGA model does not set", (uint32_t)mode, 0);
+    }
+    for (int p = 0; p < 4; ++p) {
+        for (uint32_t k = 0; k < 0x10000; ++k) {
+            vga_planes[p][k] = 0;
+        }
+    }
+    attr_ff = 0;
+}
+
+/* The window offset of a linear address, or -1 outside the mapped window. */
+static int32_t window(uint32_t lin)
+{
+    switch ((gc[6] >> 2) & 3) {
+    case 0: return lin >= 0xa0000 && lin < 0xc0000 ? (int32_t)(lin - 0xa0000) : -1;
+    case 1: return lin >= 0xa0000 && lin < 0xb0000 ? (int32_t)(lin - 0xa0000) : -1;
+    case 2: return lin >= 0xb0000 && lin < 0xb8000 ? (int32_t)(lin - 0xb0000) : -1;
+    default: return lin >= 0xb8000 && lin < 0xc0000 ? (int32_t)(lin - 0xb8000) : -1;
+    }
+}
+
+uint8_t vga_rd(uint32_t lin)
+{
+    int32_t w = window(lin);
+    if (w < 0) {
+        rt_stop("a VGA read outside the mapped window", lin, gc[6]);
+    }
+    uint32_t off = (uint32_t)w;
+    if (seq[4] & 8) {
+        uint32_t o = (off >> 2) & 0xffff;
+        for (int p = 0; p < 4; ++p) {
+            latch[p] = vga_planes[p][o];
+        }
+        return vga_planes[off & 3][o];
+    }
+    off &= 0xffff;
+    for (int p = 0; p < 4; ++p) {
+        latch[p] = vga_planes[p][off];
+    }
+    if (!(gc[5] & 8)) {
+        return latch[gc[4] & 3];
+    }
+    uint8_t r = 0xff;
+    for (int p = 0; p < 4; ++p) {
+        if (gc[7] & (1 << p)) {
+            uint8_t want = (gc[2] & (1 << p)) ? 0xff : 0;
+            r &= (uint8_t)~(latch[p] ^ want);
+        }
+    }
+    return r;
+}
+
+static uint8_t alu(uint8_t d, uint8_t l)
+{
+    switch ((gc[3] >> 3) & 3) {
+    case 1: return d & l;
+    case 2: return d | l;
+    case 3: return d ^ l;
+    default: return d;
+    }
+}
+
+void vga_wr(uint32_t lin, uint8_t v)
+{
+    int32_t w = window(lin);
+    if (w < 0) {
+        rt_stop("a VGA write outside the mapped window", lin, gc[6]);
+    }
+    uint32_t off = (uint32_t)w;
+    uint8_t mask = seq[2] & 0x0f;
+#ifdef PLANT_MAP_MASK
+    mask = 0x0f;                        /* tests/host386_sabotage.py */
+#endif
+    if (seq[4] & 8) {
+        int p = (int)(off & 3);
+        if (mask & (1 << p)) {
+            vga_planes[p][(off >> 2) & 0xffff] = v;
+        }
+        return;
+    }
+    off &= 0xffff;
+    int rot = gc[3] & 7;
+    uint8_t r = (uint8_t)((v >> rot) | (v << (8 - rot)));
+    uint8_t bm = gc[8];
+    for (int p = 0; p < 4; ++p) {
+        if (!(mask & (1 << p))) {
+            continue;
+        }
+        uint8_t d, m = bm;
+        switch (gc[5] & 3) {
+        case 0:
+            d = (gc[1] & (1 << p)) ? ((gc[0] & (1 << p)) ? 0xff : 0) : r;
+            d = alu(d, latch[p]);
+            break;
+        case 1:
+            vga_planes[p][off] = latch[p];
+            continue;
+        case 2:
+            d = alu((v & (1 << p)) ? 0xff : 0, latch[p]);
+            break;
+        default:
+            m = bm & r;
+            d = alu((gc[0] & (1 << p)) ? 0xff : 0, latch[p]);
+            break;
+        }
+        vga_planes[p][off] = (uint8_t)((d & m) | (latch[p] & ~m));
+    }
+}
+
+uint8_t vga_port_in(uint16_t p)
+{
+    switch (p) {
+    case 0x3c1: return attr[attr_i & 0x1f];
+    case 0x3c4: return seq_i;
+    case 0x3c5:
+        if (seq_i < 5) {
+            return seq[seq_i];
+        }
+        if (seq_i == 8) {
+            return s3_lock;
+        }
+        if (seq_i > 8 && s3_lock != 6) {
+            return seq_i < 0x1b ? 0 : seq_i;        /* vga_s3.cpp SVGA_S3_ReadSEQ, locked */
+        }
+        if (seq_i < 8) {
+            return 0;
+        }
+        rt_stop("an S3 extended sequencer register read", seq_i, s3_lock);
+    case 0x3c6: return pel;
+    case 0x3c7: return dac_state;
+    case 0x3c8: return dac_w;
+    case 0x3c9: {
+        uint8_t v = vga_dac[dac_r * 3 + dac_sub];
+        if (++dac_sub == 3) {
+            dac_sub = 0;
+            ++dac_r;
+        }
+        return v;
+    }
+    case 0x3cc: return misc;
+    case 0x3ce: return gc_i;
+    case 0x3cf: return gc_i < 9 ? gc[gc_i] : 0;
+    case 0x3d4: return crtc_i;
+    case 0x3d5:
+        if (crtc_i >= 0x19) {
+            rt_stop("an S3 extended CRTC register read", crtc_i, 0);
+        }
+        return crtc[crtc_i];
+    case 0x3da: attr_ff = 0; return 0;
+    default:
+        rt_stop("a VGA port read the model does not have", p, 0);
+    }
+}
+
+void vga_port_out(uint16_t p, uint8_t v)
+{
+    switch (p) {
+    case 0x3c0:
+        if (!attr_ff) {
+            attr_i = v & 0x3f;
+        } else if ((attr_i & 0x1f) < 0x15) {
+            attr[attr_i & 0x1f] = v;
+        }
+        attr_ff ^= 1;
+        return;
+    case 0x3c2: misc = v; return;
+    case 0x3c4: seq_i = v & 0x3f; return;   /* the S3 Trio decodes 6 bits (vga_seq.cpp) */
+    case 0x3c5:
+        if (seq_i < 5) {
+            seq[seq_i] = v;
+        } else if (seq_i == 8) {
+            s3_lock = v;
+        } else if (seq_i > 8 && s3_lock == 6) {
+            rt_stop("an S3 extended sequencer register written", seq_i, v);
+        }                                   /* 5-7, and S3's while locked: ignored */
+        return;
+    case 0x3c6: pel = v; return;
+    case 0x3c7: dac_r = v; dac_sub = 0; dac_state = 3; return;
+    case 0x3c8: dac_w = v; dac_sub = 0; dac_state = 0; return;
+    case 0x3c9:
+#ifdef PLANT_DAC
+        vga_dac[dac_w * 3 + dac_sub] = v & 0x1f;    /* tests/host386_sabotage.py */
+#else
+        vga_dac[dac_w * 3 + dac_sub] = v & 0x3f;
+#endif
+        if (++dac_sub == 3) {
+            dac_sub = 0;
+            ++dac_w;
+        }
+        return;
+    case 0x3ce: gc_i = v & 0x0f; return;
+    case 0x3cf: if (gc_i < 9) gc[gc_i] = v; return;
+    case 0x3d4: crtc_i = v; return;         /* all 8 bits (vga_crtc.cpp) */
+    case 0x3d5:
+        if (crtc_i >= 0x19) {
+            rt_stop("an S3 extended CRTC register written", crtc_i, v);
+        }
+        if (crtc_i < 0x19 && !(crtc_i <= 7 && (crtc[0x11] & 0x80) && crtc_i != 7)) {
+            crtc[crtc_i] = v;
+        } else if (crtc_i == 7 && (crtc[0x11] & 0x80)) {
+            crtc[7] = (uint8_t)((crtc[7] & ~0x10) | (v & 0x10));
+        }
+        return;
+    default:
+        rt_stop("a VGA port write the model does not have", p, v);
+    }
+}
+
+/* The CRTC start address: the displayed page (the host compares the shown frame). */
+uint32_t vga_start(void)
+{
+    return (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+}
+
+/* -- the VGA memory sites (translator/lower386.py: load, store, vga_string) ---------- */
+static int in_window(uint32_t lin) { return lin >= 0xa0000 && lin < 0xc0000; }
+static uint8_t mem_rd(uint32_t lin) { return in_window(lin) ? vga_rd(lin) : rd8(lin); }
+static void mem_wr(uint32_t lin, uint8_t v)
+{
+    if (in_window(lin)) {
+        vga_wr(lin, v);
+    } else {
+        wr8(lin, v);
+    }
+}
+
+/* A w-bit access is w / 8 byte accesses in ascending order, as DOSBox-X's VGA handlers
+ * split them (readw/readd, writew/writed). */
+uint32_t rt_vga_ld_c(uint32_t w, uint32_t lin)
+{
+    uint32_t v = 0;
+    for (uint32_t k = 0; k < w / 8; ++k) {
+        v |= (uint32_t)mem_rd(lin + k) << (8 * k);
+    }
+    return v;
+}
+
+void rt_vga_st_c(uint32_t w, uint32_t lin, uint32_t v)
+{
+    for (uint32_t k = 0; k < w / 8; ++k) {
+        mem_wr(lin + k, (uint8_t)(v >> (8 * k)));
+    }
+}
+
+static uint32_t index_step(uint32_t r, int32_t step, int a32)
+{
+    return a32 ? r + (uint32_t)step : (r & 0xffff0000u) | ((r + (uint32_t)step) & 0xffff);
+}
+
+/* movs or stos at a VGA site, whole: d = op (0 movs, 1 stos) | bytes << 4 | rep << 8 |
+ * 32-bit addresses << 9 | the source segment << 12. A movs element is read whole, then
+ * written (DOSBox-X's readd before writed: the latches hold the last byte read). */
+void rt_vga_string_c(uint32_t d)
+{
+    int stos = d & 1, rep = (d >> 8) & 1, a32 = (d >> 9) & 1, src = (d >> 12) & 7;
+    uint32_t k = (d >> 4) & 0xf;
+    int32_t step = ST8(G_DF) ? -(int32_t)k : (int32_t)k;
+    uint32_t n = !rep ? 1 : a32 ? rt_r.ecx : (rt_r.ecx & 0xffff);
+    while (n--) {
+        uint32_t to = base_of(S_ES) + (a32 ? rt_r.edi : (rt_r.edi & 0xffff));
+        uint8_t b[4];
+        if (stos) {
+            for (uint32_t j = 0; j < k; ++j) {
+                b[j] = (uint8_t)(rt_r.eax >> (8 * j));
+            }
+        } else {
+            uint32_t from = base_of(src) + (a32 ? rt_r.esi : (rt_r.esi & 0xffff));
+            for (uint32_t j = 0; j < k; ++j) {
+                b[j] = mem_rd(from + j);
+            }
+            rt_r.esi = index_step(rt_r.esi, step, a32);
+        }
+        for (uint32_t j = 0; j < k; ++j) {
+            mem_wr(to + j, b[j]);
+        }
+        rt_r.edi = index_step(rt_r.edi, step, a32);
+        if (rep) {
+            rt_r.ecx = a32 ? rt_r.ecx - 1 : (rt_r.ecx & 0xffff0000u) | ((rt_r.ecx - 1) & 0xffff);
+        }
+    }
+}
+

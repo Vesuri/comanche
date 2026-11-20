@@ -67,7 +67,7 @@ from dataclasses import dataclass, field
 
 from . import image
 from .decode import Far, Imm, Mem, Reg
-from .ir import FLAG_KINDS, T, mask
+from .ir import FLAG_KINDS, T, mask, ref_written
 from .lower import CC_READS, DRVSEG, LOADSEG
 from .sem import lift
 
@@ -975,9 +975,8 @@ class Handler:
             for f in set(d) | set(undef):
                 q.flags[f] = X
             return
-        d, undef = FLAG_KINDS[kind]
         unknown = ("r", 0, 1)
-        for f in set(d) | set(undef):
+        for f in ref_written(kind):              # REF_KEPT flags keep what they hold
             q.flags[f] = unknown
         x, y, r = (rng(v, w) if v[0] not in TAINT + ("sp",) else None for v in vals[:3])
         if r is None:

@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Gate 5, the host lockstep: the generated root program and Comanche's runtime
+(build/host386/comanche386.elf, `make host386`) on Unicorn's 68020 against a host
+reference (`make host-ref`, ref/dosbox/runs/host-<milestone>).
+
+Written for this project after X-Wing's tests/host_run.py (pinned in
+manifest/references.tsv): the same lockstep, on the 386 contract.
+
+The run starts at the unpacked entry from the reference's own state there (m01-boot's
+entry snapshot: RAM, registers; the LZEXE stub is outside the program). The runtime posts
+each of the reference's interrupts at its poll point and visit count and answers each
+port read with the reference's value (src/runtime386/replay386.c), and stops at the
+first difference. Checked:
+- every service event (svc, svc_ret): its vector and the registers AX..DI, BP, SP, DS,
+  ES, SS and FLAGS against the reference's service log;
+- at each of the milestone's snapshots (its visit counts of the snapshot site): the
+  registers and EIP, RAM (all 4 MiB but the VGA window, which DOSBox-X's RAM image does
+  not hold as VGA memory), and in graphics modes the VGA planes and the DAC, against the
+  reference's snapshot;
+- no direct access to the VGA window by generated code (only the runtime's VGA routines
+  reach the planes), and the run ends at the last snapshot (a stop or the end of the
+  reference's events fails).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import struct
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uc as U  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+RUNS = REPO / "ref/dosbox/runs"
+ELF = REPO / "build/host386/comanche386.elf"
+STATE_H = REPO / "build/gen/state386.h"
+GAME = REPO / "tmp/dos/configured/COMANCHE"
+MILESTONES = REPO / "reference/milestones.csv"
+GUEST = 0x01000000          # src/platform/host/host386.c HOST_GUEST
+REPLAY = 0x02000000         # ... HOST_REPLAY
+STACK_TOP = 0x00f00000
+MAP_END = 0x04000000
+GUEST_BYTES = 0x400000
+SITES = {"entry": 0x9BC, "pm": 0x2D38, "frame": 0x17408, "keys": 0x1A252}
+CR0_386 = 0x7FFFFFF0        # MEASURED: DOSBox-X's 386 reads CR0 with bits 4-30 set
+
+
+def state_equates() -> dict[str, int]:
+    out = {}
+    for line in STATE_H.read_text().splitlines():
+        if line.startswith("#define "):
+            _, name, value = line.split(None, 2)
+            out[name] = int(value.strip("()"), 0)
+    return out
+
+
+class Elf:
+    """The loadable segments and symbols of a big-endian ELF32."""
+
+    def __init__(self, path: Path):
+        d = path.read_bytes()
+        self.data = d
+        (phoff, shoff) = struct.unpack_from(">II", d, 28)
+        phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from(">HHHHH", d, 42)
+        self.entry = struct.unpack_from(">I", d, 24)[0]
+        self.segments = []
+        for k in range(phnum):
+            t, off, vaddr, _, filesz, memsz = struct.unpack_from(">IIIIII", d, phoff + k * phentsize)
+            if t == 1:
+                self.segments.append((vaddr, d[off:off + filesz], memsz))
+        secs = [struct.unpack_from(">IIIIIIIIII", d, shoff + k * shentsize) for k in range(shnum)]
+        self.symbols = {}
+        for s in secs:
+            if s[1] == 2:                                   # SHT_SYMTAB
+                strtab = secs[s[6]]
+                for j in range(s[5] // 16):
+                    name, value, size, info, other, shndx = struct.unpack_from(">IIIBBH", d, s[4] + j * 16)
+                    end = d.index(b"\0", strtab[4] + name)
+                    n = d[strtab[4] + name:end].decode()
+                    if n:
+                        self.symbols[n] = value
+
+    def sym(self, name: str) -> int:
+        return self.symbols[name]
+
+
+class Reference:
+    """A host reference run's trace: services, interrupts, port reads, snapshots."""
+
+    def __init__(self, milestone: str):
+        self.name = milestone
+        self.run = RUNS / f"host-{milestone}"
+        self.trace = self.run / "trace"
+        if not self.trace.exists():
+            raise SystemExit(f"HOST386 FAIL: no host reference {self.run} (make host-ref)")
+        self.services, self.irqs, self.snaps = [], [], []
+        with gzip.open(self.trace / "events.csv.gz", "rt") as f:
+            for row in csv.DictReader(f):
+                kind = row["kind"]
+                if kind in ("svc", "svc_ret") and row["module"] != "-":
+                    vec, *kv = row["detail"].split()
+                    regs = dict(x.split("=") for x in kv)
+                    self.services.append((kind, int(vec, 16), {k: int(v, 16) for k, v in regs.items()},
+                                          int(row["icount"])))
+                elif kind == "irq":
+                    vec, svc, hits = row["detail"].split()
+                    self.irqs.append((int(svc[4:]), int(row["offset"], 16), int(hits[5:]), int(vec, 16)))
+                elif kind == "snapshot":
+                    self.snaps.append(row["detail"])
+        self.ports = [(int(r["service"]), int(r["port"], 16), int(r["width"]), int(r["value"], 16),
+                       int(r["repeat"])) for r in csv.DictReader((self.trace / "port-reads.csv").open())]
+        self.retrace = [(int(r["service"]), int(r["value"]), int(r["repeat"]))
+                        for r in csv.DictReader((self.trace / "retrace.csv").open())]
+
+    def snap(self, name: str) -> Path:
+        return self.trace / f"snap-{name}"
+
+
+def regs_of(snap: Path) -> dict[str, str]:
+    return dict(kv.split("=") for kv in (snap / "regs.txt").read_text().split())
+
+
+def triggers(milestone: str) -> list[tuple[str, int, int]]:
+    """The milestone's snapshots: (name, site offset, visits after the previous one)."""
+    with MILESTONES.open() as f:
+        row = {r["name"]: r for r in csv.DictReader(f)}[milestone]
+    if row["keys"] or row["after"]:
+        raise SystemExit("HOST386 FAIL: milestones with keys are P6's")
+    out = []
+    for k, tok in enumerate(row["snapshots"].split()):
+        site, _, n = tok.partition("#")
+        out.append((f"{milestone}-{k}", SITES.get(site, None) or int(site.split("+")[1], 16), int(n or 1)))
+    return out
+
+
+class Host:
+    def __init__(self, ref: Reference, verbose: bool, elf: Path = ELF):
+        self.ref = ref
+        self.verbose = verbose
+        self.elf = Elf(elf)
+        self.st = state_equates()
+        e = self.e = U.Engine(U.ARCH_M68K, U.MODE_BIG_ENDIAN, U.CPU_M68K_M68020)
+        e.map(0, MAP_END)
+        for vaddr, data, memsz in self.elf.segments:
+            e.write(vaddr, data + bytes(memsz - len(data)))
+        self.problem = None
+        self.done = False
+        self.svc_at = 0
+        self.files: dict[int, object] = {}
+        self.console = bytearray()
+        self.log = []
+        self.vga_window_hits = 0
+        self.leaders = self.read_leaders()
+        self.polls = self.read_polls()
+        self.watch: list[tuple[int, int]] = []
+
+    # -- memory helpers ------------------------------------------------------------------
+    def u32(self, a: int) -> int:
+        return struct.unpack(">I", self.e.read(a, 4))[0]
+
+    def cstr(self, a: int) -> str:
+        out = bytearray()
+        while True:
+            b = self.e.read(a + len(out), 64)
+            k = b.find(b"\0")
+            if k >= 0:
+                return (out + b[:k]).decode("latin-1")
+            out += b
+
+    def read_leaders(self) -> dict[int, int]:
+        a, end = self.elf.sym("__leaders"), self.elf.sym("__leaders_end")
+        data = self.e.read(a, end - a)
+        out = {}
+        for k in range(0, len(data) - 8, 8):
+            off, lab = struct.unpack_from(">II", data, k)
+            out[off & 0xFFFFFF] = lab
+        return out
+
+    def read_polls(self) -> list[int]:
+        a = self.elf.sym("__polls")
+        n = self.u32(a)
+        return list(struct.unpack(f">{n}I", self.e.read(a + 4, 4 * n)))
+
+    # -- the start -----------------------------------------------------------------------
+    def load_entry(self) -> None:
+        """Guest RAM, registers and the state block at the unpacked entry (m01-boot-0)."""
+        snap = Reference("m01-boot").snap("m01-boot-0")
+        ram = (snap / "ram.bin").read_bytes()
+        self.e.write(GUEST, ram)
+        r = regs_of(snap)
+        regs = [int(r[k], 16) for k in ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")]
+        self.e.write(self.elf.sym("rt_r"), struct.pack(">8I", *regs))
+        st = self.st
+
+        def put(name, value, size):
+            self.e.write(GUEST + st[name], value.to_bytes(size, "big"))
+        f = int(r["eflags"], 16)
+        ccr = (f & 1) | (f >> 10 & 2) | (f >> 4 & 4) | (f >> 4 & 8)
+        put("G_FL", ccr, 2)
+        put("G_PF", 0 if f & 4 else 1, 1)
+        put("G_AF", f & 0x10, 1)
+        put("G_DF", f >> 10 & 1, 1)
+        put("G_IF", f >> 9 & 1, 1)
+        put("G_TF", f >> 8 & 1, 1)
+        put("G_FX", f & 0x7000, 2)
+        put("G_EIP", int(r["eip"], 16), 4)
+        put("G_CR0", CR0_386 | (int(r["cr0"], 16) & 1), 4)
+        put("G_GDTB", int(r["gdt_base"], 16), 4)
+        put("G_GDTL", int(r["gdt_limit"], 16), 2)
+        put("G_IDTB", int(r["idt_base"], 16), 4)
+        put("G_IDTL", int(r["idt_limit"], 16), 2)
+        for k, s in enumerate(("es", "cs", "ss", "ds", "fs", "gs")):
+            sel = int(r.get(s, "0"), 16)
+            put(f"G_{s.upper()}", sel, 2)
+            put(f"G_{s.upper()}H", GUEST + (sel << 4), 4)
+            put(f"G_{s.upper()}Z", 0, 1)
+        self.e.write(REPLAY, self.replay_blob())
+
+    def replay_blob(self) -> bytes:
+        index = {off: k for k, off in enumerate(self.polls)}
+        ref = self.ref
+        irqs = []
+        for svc, off, hits, vec in ref.irqs:
+            if off not in index:
+                raise SystemExit(f"HOST386 FAIL: a reference interrupt at {off:05X}, no poll point")
+            irqs.append(struct.pack(">4I", svc, index[off], hits, vec))
+        ports = [struct.pack(">4I", svc, port << 16 | 8 * w, v, n) for svc, port, w, v, n in ref.ports]
+        rt = [struct.pack(">3I", svc, v, n) for svc, v, n in ref.retrace]
+        head = struct.pack(">4I", 0x43355250, len(irqs), len(ports), len(rt))
+        blob = head + b"".join(irqs) + b"".join(ports) + b"".join(rt)
+        if REPLAY + len(blob) > MAP_END:
+            raise SystemExit("HOST386 FAIL: the replay blob does not fit the host map")
+        return blob
+
+    # -- platform calls (src/runtime/platform.h) ------------------------------------------
+    def arg(self, k: int) -> int:
+        return self.u32(self.e.reg_read(U.M68K["a7"]) + 4 + 4 * k)
+
+    def ret(self, v: int) -> None:
+        self.e.reg_write(U.M68K["d0"], v & 0xFFFFFFFF)
+
+    def platform(self, name: str) -> None:
+        if name == "plat_open":
+            path, mode = self.cstr(self.arg(0)), self.arg(1)
+            p = GAME / path
+            if self.verbose:
+                print(f"open {path!r} mode {mode}: {'found' if p.is_file() else 'missing'}", flush=True)
+            if mode != 0 or not p.is_file():
+                self.ret(-1)
+                return
+            h = max(self.files, default=0) + 1
+            self.files[h] = p.open("rb")
+            self.ret(h)
+        elif name == "plat_read":
+            f = self.files.get(self.arg(0))
+            if f is None:
+                self.ret(-1)
+                return
+            data = f.read(self.arg(2))
+            self.e.write(self.arg(1), data)
+            self.ret(len(data))
+        elif name == "plat_close":
+            f = self.files.pop(self.arg(0), None)
+            if f:
+                f.close()
+        elif name == "plat_seek":
+            f = self.files.get(self.arg(0))
+            off = self.arg(1)
+            off = off - (1 << 32) if off & 0x80000000 else off
+            self.ret(f.seek(off, self.arg(2)) if f else -1)
+        elif name == "plat_console":
+            self.console += self.e.read(self.arg(0), self.arg(1))
+        elif name == "plat_log":
+            line = self.cstr(self.arg(0))
+            self.log.append(line)
+            print(f"runtime: {line}", flush=True)
+        elif name == "plat_exit":
+            if not self.done:
+                self.fail(f"the runtime stopped (exit {self.arg(0)}): {self.log[-1] if self.log else ''}")
+            self.e.stop()
+        else:
+            self.fail(f"a platform call the host does not serve: {name}")
+
+    # -- checks --------------------------------------------------------------------------
+    def fail(self, why: str) -> None:
+        if self.problem is None:
+            self.problem = why
+        self.e.stop()
+
+    def service(self) -> None:
+        ret, vec = self.arg(0), self.arg(1)
+        names = ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "ds", "es", "ss", "flags")
+        got = dict(zip(names, struct.unpack(">12H", self.e.read(self.elf.sym("rt_service_regs"), 24))))
+        k = self.svc_at
+        if k >= len(self.ref.services):
+            self.fail(f"service event {k} past the reference's {len(self.ref.services)}")
+            return
+        kind, rvec, want, icount = self.ref.services[k]
+        self.svc_at += 1
+        mine = "svc_ret" if ret else "svc"
+        diffs = [f"{n} {got[n]:04x} (reference {want[n]:04x})" for n in names if got[n] != want[n]]
+        if kind != mine or rvec != vec or diffs:
+            self.fail(f"service event {k} (icount {icount}): {mine} {vec:02x} against the reference's "
+                      f"{kind} {rvec:02x}: {'; '.join(diffs) or 'kind or vector'}")
+        elif self.verbose:
+            print(f"service {k} {mine} {vec:02x} ok", flush=True)
+
+    def compare_snapshot(self, name: str) -> list[str]:
+        snap = self.ref.snap(name)
+        problems = []
+        r = regs_of(snap)
+        st = self.st
+        regs = struct.unpack(">8I", self.e.read(self.elf.sym("rt_r"), 32))
+        live = {n: self.e.reg_read(U.M68K[m]) for n, m in
+                zip(("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"),
+                    ("d0", "d1", "d2", "d3", "d4", "d5", "a4", "a5"))}
+        del regs
+        for n, v in live.items():
+            if v != int(r[n], 16):
+                problems.append(f"{n} {v:08x} (reference {r[n]})")
+        for s in ("cs", "ds", "es", "ss"):
+            v = int.from_bytes(self.e.read(GUEST + st[f"G_{s.upper()}"], 2), "big")
+            if v != int(r[s], 16):
+                problems.append(f"{s} {v:04x} (reference {r[s]})")
+        ram = self.e.read(GUEST, GUEST_BYTES)
+        want = (snap / "ram.bin").read_bytes()
+        diff = [a for a in range(GUEST_BYTES) if ram[a] != want[a] and not 0xA0000 <= a < 0xC0000] \
+            if ram != want else []
+        if diff:
+            runs = []
+            for a in diff:
+                if runs and a == runs[-1][1] + 1:
+                    runs[-1][1] = a
+                else:
+                    runs.append([a, a])
+            problems.append(f"RAM: {len(diff)} bytes differ in {len(runs)} runs: " +
+                            ", ".join(f"{a:05X}-{b:05X}" for a, b in runs[:16]))
+        if int(r["vga_mode"], 16) != 3:
+            planes = self.e.read(self.elf.sym("vga_planes"), 0x40000)
+            vram = (snap / "vram.bin").read_bytes()
+            mine = bytearray(0x40000)
+            for p in range(4):
+                mine[p::4] = planes[p * 0x10000:(p + 1) * 0x10000]
+            if bytes(mine) != vram[:0x40000]:
+                n = sum(1 for a in range(0x40000) if mine[a] != vram[a])
+                problems.append(f"VRAM: {n} of 256 KiB differ")
+            dac = self.e.read(self.elf.sym("vga_dac"), 768)
+            if dac != (snap / "dac.bin").read_bytes():
+                problems.append("DAC differs")
+        return problems
+
+    # -- the run -------------------------------------------------------------------------
+    def run(self, milestone: str, limit_s: float) -> int:
+        self.load_entry()
+        e = self.e
+        stubs = {self.elf.sym(n): n for n in self.elf.symbols if n.startswith("plat_")}
+        svc_hook = self.elf.sym("rt_service_hook")
+        trig = triggers(milestone)
+        if trig[0][0].endswith("-0") and milestone == "m01-boot":
+            trig = trig[1:]                     # the run starts at the entry snapshot
+        self.pending = list(trig)
+        self.visits = 0
+        sites = {self.leaders[t[1]]: t[1] for t in trig}
+
+        @U.CODE_CB
+        def code(h, addr, size, user):
+            try:
+                if addr in stubs:
+                    self.platform(stubs[addr])
+                elif addr == svc_hook:
+                    self.service()
+                elif addr in sites and self.pending and sites[addr] == self.pending[0][1]:
+                    self.visits += 1
+                    name, _, n = self.pending[0]
+                    if self.visits == n:
+                        self.visits = 0
+                        self.pending.pop(0)
+                        problems = self.compare_snapshot(name)
+                        status = "ok" if not problems else "FAIL " + "; ".join(problems)
+                        print(f"snapshot {name}: {status}", flush=True)
+                        if problems:
+                            self.fail(f"snapshot {name} differs")
+                        elif not self.pending:
+                            self.done = True
+                            e.stop()
+            except Exception as x:       # a harness error is a failure, never a pass
+                self.fail(f"harness error: {x!r}")
+
+        for a in list(stubs) + [svc_hook] + list(sites):
+            e.hook_range(U.HOOK_CODE, code, a, a)
+
+        @U.MEM_CB
+        def vga(h, kind, addr, size, value, user):
+            self.vga_window_hits += 1
+            self.fail(f"generated code reached the VGA window directly at linear "
+                      f"{addr - GUEST:05X} (pc {e.reg_read(U.M68K['pc']):08x})")
+            return True
+        e.hook_range(U.HOOK_MEM_READ | U.HOOK_MEM_WRITE, vga, GUEST + 0xA0000, GUEST + 0xBFFFF)
+
+        @U.MEM_CB
+        def unmapped(h, kind, addr, size, value, user):
+            pc = e.reg_read(U.M68K["pc"])
+            self.fail(f"an access to unmapped host memory at {addr:08x} (size {size}, pc {pc:08x}, "
+                      f"a7 {e.reg_read(U.M68K['a7']):08x}, after service {self.svc_at})")
+            return False
+        e.hook_range((1 << 4) | (1 << 5) | (1 << 6), unmapped, 0, 0xFFFFFFFF)   # UC_HOOK_MEM_*_UNMAPPED
+
+        if self.watch:
+            labels = sorted((v, k) for k, v in self.leaders.items())
+            import bisect
+
+            @U.MEM_CB
+            def watch(h, kind, addr, size, value, user):
+                pc = e.reg_read(U.M68K["pc"])
+                k = bisect.bisect_right(labels, (pc, 1 << 30)) - 1
+                where = f"leader {labels[k][1]:05X} +{pc - labels[k][0]:x}" if k >= 0 else "runtime"
+                print(f"watch: write {addr - GUEST:05X} size {size} value {value & 0xffffffff:x} "
+                      f"pc {pc:08x} ({where}) services {self.svc_at}", flush=True)
+                return True
+            for a0, a1 in self.watch:
+                e.hook_range(U.HOOK_MEM_WRITE, watch, GUEST + a0, GUEST + a1)
+        e.reg_write(U.M68K["sr"], 0)            # user mode first: a7 is then the user stack
+        e.reg_write(U.M68K["a7"], STACK_TOP)
+        t0 = time.monotonic()
+        err = e.start(self.elf.entry, 0xFFFFFFFF, timeout_us=int(limit_s * 1e6))
+        dt = time.monotonic() - t0
+        if self.console:
+            print("console:", self.console.decode("latin-1").rstrip())
+        if err and self.problem is None:
+            self.problem = f"68k error {err} at pc {e.reg_read(U.M68K['pc']):08x}"
+        if e.timed_out() and self.problem is None:
+            self.problem = f"the run timed out after {limit_s:.0f} s"
+        print(f"services {self.svc_at} of {len(self.ref.services)}, {dt:.1f} s")
+        if self.problem or not self.done:
+            print(f"HOST386 FAIL {milestone}: {self.problem or 'the run ended before its last snapshot'}")
+            return 1
+        print(f"HOST386 PASS {milestone}")
+        return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("milestone", nargs="?", default="m01-boot")
+    ap.add_argument("--limit", type=float, default=3600, help="host seconds")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--elf", type=Path, default=ELF, help="the image (a planted build)")
+    ap.add_argument("--watch", action="append", default=[], help="LO-HI linear: report writes (hex)")
+    args = ap.parse_args()
+    h = Host(Reference(args.milestone), args.verbose, args.elf)
+    h.watch = [tuple(int(x, 16) for x in w.split("-")) for w in args.watch]
+    return h.run(args.milestone, args.limit)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

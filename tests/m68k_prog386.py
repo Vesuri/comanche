@@ -9,15 +9,16 @@ load segment, so its relocated constants match the image the oracle runs) runs f
 random states in its mode: its entry and its own text exactly as generated; each leader
 it reaches (its own too, a loop back) a stop that reports that leader (T_LEADER); the
 runtime's names stops (rt_int, rt_fault, rt_halt and the dispatchers as the test's T_INT,
-T_FAULT, T_HALT and T_JUMP; rt_trap as itself; rt_ret_mismatch, rt_poll, rt_smc and
+T_FAULT, T_HALT and T_JUMP; rt_trap as itself; rt_ret_mismatch, rt_ret_stop, rt_poll and
 rt_unmapped would be mismatches). The oracle (tests/x86_386.py) runs the block's
 instructions from the same state. Registers, EIP, memory, port writes and interrupts
 must match; flags must match where the leader reached reads them, by the test's own
 liveness (Liveness), and all of them at any other exit.
 32-bit code runs on a 32-bit stack, except at the leaders the stack size guard covers,
 which also run on a 16-bit stack and must stop there. 16-bit code runs on both, through
-its entry's stack size test. A block ending in a self-modified instruction stops at it
-(rt_smc, P5) and is counted, not run.
+its entry's stack size test. A self-modified instruction's written field (code-writes.csv)
+holds random bytes in each case: the program reads it live from guest memory, the oracle
+decodes it there.
 """
 
 from __future__ import annotations
@@ -37,7 +38,114 @@ from translator import decode as D, interp as I, lower386 as L, prog386 as P  # 
 RUNTIME = {"rt_int": "T_INT", "rt_fault": "T_FAULT", "rt_halt": "T_HALT",
            "rt_dispatch_near": "T_JUMP", "rt_dispatch_call": "T_JUMP",
            "rt_dispatch_far": "T_JUMP", "rt_dispatch_farcall": "T_JUMP"}
-LOUD = ("rt_ret_mismatch", "rt_poll", "rt_smc", "rt_unmapped")
+LOUD = ("rt_ret_mismatch", "rt_ret_stop", "rt_poll", "rt_unmapped")
+# The VGA sites' routines (src/runtime386/entry386.s) over plain memory: the oracle's
+# window is RAM, so these check the lowering's addresses, widths, byte order and string
+# registers; the VGA model behind them is tests/host386.py's. Same interface: a0 the
+# host address, d7 the loaded value, the stored one above the return address; the string
+# op whole from d6's descriptor (translator/lower386.py vga_string), as rt_vga_string_c.
+VGA_STUBS = r"""
+rt_vga_ld8:	move.b	(a0),d7
+	rts
+rt_vga_ld16:	move.b	1(a0),d7
+	lsl.w	#8,d7
+	move.b	(a0),d7
+	rts
+rt_vga_ld32:	move.b	3(a0),d7
+	lsl.l	#8,d7
+	move.b	2(a0),d7
+	lsl.l	#8,d7
+	move.b	1(a0),d7
+	lsl.l	#8,d7
+	move.b	(a0),d7
+	rts
+rt_vga_st8:	move.b	7(a7),(a0)
+	rts
+rt_vga_st16:	move.b	7(a7),(a0)
+	move.b	6(a7),1(a0)
+	rts
+rt_vga_st32:	move.b	7(a7),(a0)
+	move.b	6(a7),1(a0)
+	move.b	5(a7),2(a0)
+	move.b	4(a7),3(a0)
+	rts
+rt_vga_string:
+	movem.l	d2-d4/a1-a3,-(a7)
+	move.l	d6,d2
+	move.l	d2,d3
+	lsr.l	#4,d3
+	andi.l	#$f,d3
+	moveq	#1,d4
+	btst	#8,d2
+	beq.s	.n
+	move.l	d1,d4
+	btst	#9,d2
+	bne.s	.n
+	andi.l	#$ffff,d4
+.n:	tst.l	d4
+	beq	.done
+	move.l	d2,d7
+	lsr.l	#8,d7
+	lsr.l	#4,d7
+	andi.l	#7,d7
+	lsl.l	#2,d7
+	neg.l	d7
+	movea.l	G_ESH(a6,d7.l),a2
+	movea.l	G_ESH(a6),a1
+.loop:	move.l	a5,d7
+	btst	#9,d2
+	bne.s	.d32
+	andi.l	#$ffff,d7
+.d32:	lea	(a1,d7.l),a3
+	move.l	d3,d6
+	subq.l	#1,d6
+	btst	#0,d2
+	beq.s	.movs
+	move.l	d0,d7
+.sb:	move.b	d7,(a3)+
+	lsr.l	#8,d7
+	dbra	d6,.sb
+	bra.s	.step
+.movs:	move.l	a4,d7
+	btst	#9,d2
+	bne.s	.s32
+	andi.l	#$ffff,d7
+.s32:	lea	(a2,d7.l),a0
+.mb:	move.b	(a0)+,(a3)+
+	dbra	d6,.mb
+.step:	move.l	d3,d7
+	tst.b	G_DF(a6)
+	beq.s	.fw
+	neg.l	d7
+.fw:	move.l	a5,d6
+	btst	#9,d2
+	bne.s	.e32
+	add.w	d7,d6
+	bra.s	.e
+.e32:	add.l	d7,d6
+.e:	movea.l	d6,a5
+	btst	#0,d2
+	bne.s	.cnt
+	move.l	a4,d6
+	btst	#9,d2
+	bne.s	.f32
+	add.w	d7,d6
+	bra.s	.f
+.f32:	add.l	d7,d6
+.f:	movea.l	d6,a4
+.cnt:	btst	#8,d2
+	beq.s	.nr
+	btst	#9,d2
+	bne.s	.c32
+	subq.w	#1,d1
+	bra.s	.nr
+.c32:	subq.l	#1,d1
+.nr:	subq.l	#1,d4
+	bne	.loop
+.done:	movem.l	(a7)+,d2-d4/a1-a3
+	rts
+"""
+M.HELPERS = M.HELPERS + VGA_STUBS       # the harness assembles HELPERS after every batch
 REF = re.compile(r"\bR_[0-9A-F]{5}\b")
 CC = {"o": "OF", "no": "OF", "b": "CF", "ae": "CF", "e": "ZF", "ne": "ZF", "be": "CF ZF",
       "a": "CF ZF", "s": "SF", "ns": "SF", "p": "PF", "np": "PF", "l": "SF OF", "ge": "SF OF",
@@ -50,8 +158,8 @@ class Liveness:
     """The test's own flag liveness at each decoded start of the map, written apart from
     translator/prog386.py (only its decoded instructions and map tables are shared):
     every flag is live at a successor outside the instructions' own direct transfers (an
-    indirect, a return, an interrupt, a self-modified instruction, a start outside the
-    map) and at a poll point; a call's live-out is its callee's live-in, a static far
+    indirect, a return, an interrupt, a self-modified far jump, a start outside the map;
+    another self-modified instruction falls through, its written field an operand) and at a poll point; a call's live-out is its callee's live-in, a static far
     transfer's its far reference's."""
 
     def __init__(self, prog: P.Program):
@@ -93,15 +201,17 @@ class Liveness:
             elif op.op in ("fault", "trap", "int", "halt"):
                 reads |= set(ALL) - kills
             if op.op == "flags" and not branched:
-                kills |= set().union(*L.FLAG_KINDS[op.args[0]])
+                kills |= L.ref_written(op.args[0])
             elif op.op == "setflag" and op.args[0] in ALL and not branched:
                 kills.add(op.args[0])
         self.reads[off], self.kills[off] = reads, kills
         o = i.operands[0] if i.operands else None
         to = lambda ip: ip + P.PM_BASE if i.bits == 32 else ip  # noqa: E731
         fall = off + i.size
-        if off in self.p.smc:
-            self.succ[off] = None
+        if off in self.p.smc and i.op == "jmpf":
+            self.succ[off] = None           # its written offset: an unknown target
+        elif off in self.p.smc:
+            self.succ[off] = [fall]         # only a field is written (code-writes.csv)
         elif i.op == "jcc" or i.op.startswith("loop"):
             self.succ[off] = [to(o.target), fall]
         elif i.op in ("jmp", "call") and isinstance(o, D.Rel):
@@ -126,7 +236,13 @@ class Harness(M.Harness):
     def block_case(self, off: int, ss: int | None, guard: bool = False) -> None:
         b = self.p.blocks[off]
         end = b.offs[-1] + b.insns[-1].size
-        code = self.p.image[off:end]
+        code = bytearray(self.p.image[off:end])
+        for o in b.offs:
+            if o in self.p.fields:      # a self-modified field: random bytes, read live
+                _, at, n = self.p.fields[o]
+                for k in range(n):
+                    code[o - off + at + k] = self.rng.randrange(256)
+        code = bytes(code)
         over = {"ip": b.insns[0].ip}
         if ss is not None:
             over["regs"] = {"ss": ss}
@@ -159,6 +275,8 @@ class Harness(M.Harness):
         body = [re.sub(r"\bR_", f"{tag}R_", x) for x in body]
         expect = {"regs": {k: out[k] for k in X.R32 + X.SREGS + ("cr0", "gdtb", "gdtl", "idtb", "idtl")},
                   "eip": out["eip"], "fl": fl, "undef": set(s.undef), "umem": dict(umem),
+                  "ref": {x: s.flags[x] for x in s.undef - s.noref},
+                  "acc": {a: s.load_lin(a, 8) for a in s.accessed},
                   "uwrites": set(uwrites), "ints": list(ints[:1]), "outs": list(outs),
                   "err": err, "trap": trap,
                   "peek": {a: self.oracle.peek(a) for a in s.writes - set(uwrites)},
@@ -184,12 +302,14 @@ class Harness(M.Harness):
             return [f"68k reached {stop}"]
         if stop == "T_LEADER":
             # flags the reached leader does not read before writing (Liveness)
-            ex = dict(ex, undef=ex["undef"] | (ALL - self.live.live[info["a0"]]))
+            dead = ALL - self.live.live[info["a0"]]
+            ex = dict(ex, undef=ex["undef"] | dead,
+                      ref={x: v for x, v in ex["ref"].items() if x not in dead})
         return super().compare(st, ex, got, f, info)
 
 
 def run_shard(seed: int, states: int, shard: int, shards: int, setup=None) -> tuple:
-    """One shard of the blocks: (cases, mismatches, skipped, checked, blocks, smc ends).
+    """One shard of the blocks: (cases, mismatches, skipped, checked, blocks, self-modified ends).
     setup, if given, runs first in the worker (tests/m68k_prog386_sabotage.py's plants)."""
     if setup:
         setup()
@@ -200,7 +320,6 @@ def run_shard(seed: int, states: int, shard: int, shards: int, setup=None) -> tu
         b = prog.blocks[off]
         if b.offs[-1] in prog.smc:
             smc += 1
-            continue
         if k % shards != shard or any(i.op == "hlt" for i in b.insns[:-1]):
             continue
         ss = 0x08 if b.mode == "pm32" else None
@@ -234,7 +353,7 @@ def main() -> int:
     ap.add_argument("--states", type=int, default=3, help="random states per block")
     args = ap.parse_args()
     total, bad, skipped, counts, nblocks, smc = run(args.seed, args.states)
-    print(f"program: {nblocks} blocks, {smc} end in a self-modified instruction (not run)")
+    print(f"program: {nblocks} blocks, {smc} end in a self-modified instruction (run, its field random)")
     print("cases", total)
     if skipped:
         print("not compared:", dict(skipped))

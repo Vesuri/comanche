@@ -18,14 +18,20 @@ hex digits); 16-bit code has two versions, R_<offset>_w on a 16-bit stack and _b
 
 Control (D1): a near or far call pushes the guest return address and is `jsr`; ret, retf
 and iret pop it into d7 and `rts`; the return site compares d7 (and CS for a far call)
-with its own address and leaves through rt_ret_mismatch when they differ. An indirect
+with its own address and leaves through rt_ret_mismatch when they differ; a call whose
+return address is not code (inline data the callee skips) dispatches the popped EIP;
+`push imm32; jmp` (direct or indirect) with a code address pushed is a call returning
+there (push call). An indirect
 transfer compares its target with the site's traced targets, then leaves through the
 dispatcher (rt_dispatch_near, _call, _far, _farcall). int is `jsr rt_int` with d7 the next
 EIP and d6 the vector; faults, halts and a fall-through or target outside the map leave
 through rt_fault, rt_halt and rt_unmapped. A self-modified instruction (code-writes.csv)
-is a loud stop (rt_smc, D16 is P5's). A poll point tests G_IRQ first (rt_poll). 32-bit
+reads its written field from guest code memory when it runs (D16 live operands:
+lower386.live_operands; the map shows only immediates and displacements written). A poll point tests G_IRQ first (rt_poll). 32-bit
 code entered from outside (an entry, a far target, after an SS load) stops when SS is a
-16-bit segment.
+16-bit segment. At a VGA memory site (vga-sites.csv) memory goes through the runtime's
+VGA model: loads and stores through rt_vga_ld<w> and rt_vga_st<w>, a string op through
+rt_vga_string.
 
 Flags: liveness over the program's blocks (lower386.transfer per instruction); every flag
 is live where a successor is unknown (an indirect or far transfer, a return, the runtime)
@@ -42,6 +48,7 @@ from pathlib import Path
 
 from . import lower386 as L
 from .decode import Far, Imm, Insn, Mem, Reg, Rel, decode
+from .ir import EXITS
 
 REPO = Path(__file__).resolve().parent.parent
 MAP = REPO / "tmp/map"
@@ -73,6 +80,23 @@ def ends_block(i: Insn) -> bool:
 def loads_ss(i: Insn) -> bool:
     o = i.operands[0] if i.operands else None
     return i.op in ("mov", "pop") and isinstance(o, Reg) and o.name == "ss"
+
+
+STACK_REGS = {"esp", "sp", "ebp", "bp"}
+
+
+def touches_stack(i: Insn) -> bool:
+    """Whether the instruction's IR depends on the stack segment's size: ESP or EBP read or
+    written, an SS-based access, a transfer that pushes or pops (conservative)."""
+    for op in L.lift(i, 32):
+        if op.op in ("sload", "setflag", "label", "goto", "br"):
+            continue
+        if op.op in ("get", "put") and op.args[0] in STACK_REGS:
+            return True
+        if op.op not in ("get", "put"):
+            if any(a == "ss" for a in op.args if isinstance(a, str)) or op.op in EXITS:
+                return True
+    return False
 
 
 @dataclass
@@ -123,7 +147,19 @@ class Program:
                 mode, t = r["resolved"].split()
                 self.far[int(r["offset"], 16)] = (mode, int(t, 16))
         self.smc = {int(r["offset"], 16) for r in rows("code-writes.csv") if r["module"] == ROOT}
+        # each one's written field (D16): (imm or disp, its offset in the instruction, bytes)
+        self.fields: dict[int, tuple[str, int, int]] = {}
+        for r in rows("code-writes.csv"):
+            if r["module"] != ROOT:
+                continue
+            off = int(r["offset"], 16)
+            w = sorted(int(x, 16) - off for x in r["written"].split())
+            if r["fields"] not in ("imm", "disp") or w != list(range(w[0], w[-1] + 1)):
+                raise ValueError(f"{off:05X}: written bytes {r['written']} are not one {r['fields']} field")
+            self.fields[off] = (r["fields"], w[0], len(w))
         self.polls = {int(r["offset"], 16) for r in rows("poll-points.csv") if r["module"] == ROOT}
+        # the VGA memory sites (tools/surface.py): their accesses go through the VGA model
+        self.vga = {int(r["offset"], 16) for r in rows("vga-sites.csv") if r["module"] == ROOT}
         self.gates = {int(r["offset"], 16) for r in rows("poll-points.csv")
                       if r["module"] == ROOT and r["kind"] == "gate"}
         self.entries = {RM.ENTRY[1], RM.PM_ENTRY} | self.gates
@@ -162,8 +198,25 @@ class Program:
             self.entries |= heads
         self.liveness()
 
+    def find_push_calls(self) -> dict[int, int]:
+        """`push imm32` then `jmp` (direct, or indirect: the renderer's computed entries into
+        its unrolled runs), the pushed value a decoded start of the same mode: a call whose
+        return address is pushed by hand (the callee's ret comes back there). jmp offset ->
+        the return's offset."""
+        out = {}
+        for off, i in self.insn.items():
+            j = self.insn.get(off + i.size)
+            if (i.op == "push" and i.operands and isinstance(i.operands[0], Imm) and j is not None
+                    and j.op == "jmp" and i.bits == j.bits):
+                ret = self.off_of(i, i.operands[0].value & L.MASK[i.osize])
+                if ret in self.insn and self.mode.get(ret) == self.mode.get(off):
+                    out[off + i.size] = ret
+        return out
+
     def build_blocks(self) -> None:
-        lead = set(self.entries) | self.polls
+        if not hasattr(self, "push_calls"):
+            self.push_calls = self.find_push_calls()
+        lead = set(self.entries) | self.polls | set(self.push_calls.values())
         lead |= {t for ts in self.indirect.values() for t in ts}
         lead |= {t for _, t in self.far.values()}
         for off, i in self.insn.items():
@@ -180,6 +233,19 @@ class Program:
         for off, i in self.insn.items():
             if loads_ss(i) and self.mode.get(off + i.size) == "pm32":
                 self.guarded.add(off + i.size)
+        # an entry that loads SS before anything touches the stack needs no guard (the
+        # extender's switch to protected mode: cli, the data selectors, then SS); the
+        # leader after the load is guarded above
+        for x in sorted(self.guarded):
+            k = x
+            while k in self.insn and self.mode.get(k) == "pm32":
+                i = self.insn[k]
+                if loads_ss(i) and i.op == "mov":
+                    self.guarded.discard(x)
+                    break
+                if touches_stack(i) or ends_block(i) or (k != x and k in self.leaders):
+                    break
+                k += i.size
         self.blocks: dict[int, Block] = {}
         for x in sorted(self.leaders):
             offs, k = [], x
@@ -202,13 +268,15 @@ class Program:
         nxt = off + last.size
         succ: list[int] = []
         unknown = False
-        if off in self.smc:
-            unknown = True
+        if off in self.smc and last.op == "jmpf":
+            unknown = True                      # a live far target
+        elif off in self.smc:
+            succ = [nxt]                        # a live operand, then the next instruction
         elif last.op == "jcc" or last.op.startswith("loop"):
             succ = [self.off_of(last, o.target), nxt]
         elif last.op in ("jmp", "call"):
             if isinstance(o, Rel):
-                succ = [self.off_of(last, o.target)]
+                succ = [self.off_of(last, o.target)]   # (a push call returns through its ret)
             else:
                 succ, unknown = list(self.indirect.get(off, [])), True
         elif last.op in ("jmpf", "callf"):
@@ -261,16 +329,12 @@ class Program:
         stack = 32 if b.mode == "pm32" or ver == "b" else 16
         tag = label(b.off, ver)
         ex = ProgramExits(self, b)
-        if b.offs[-1] in self.smc:
-            insns = b.insns[:-1]
-        else:
-            insns = b.insns
-        lines, cold = L.lower_run(insns, tag, stack, b.live_out, ex, stats) if insns else ([], [])
-        if b.offs[-1] in self.smc:
-            i = b.insns[-1]
-            lines += [f"{tag}_{len(insns)}:", f"\tmove.l #{L.hx(i.ip)},G_EIP(a6)", "\tjmp rt_smc"]
-            stats["smc stop site"] += 1
-        elif b.insns[-1].op not in NO_FALL:
+        insns = b.insns
+        vga = frozenset(i.ip for o, i in zip(b.offs, insns) if o in self.vga)
+        live = {i.ip: (self.fields[o][0], i.ip + self.fields[o][1], self.fields[o][2])
+                for o, i in zip(b.offs, insns) if o in self.fields}
+        lines, cold = L.lower_run(insns, tag, stack, b.live_out, ex, stats, vga, live)
+        if b.insns[-1].op not in NO_FALL:
             lines += ex.goto(b.offs[-1] + b.insns[-1].size)
         return lines, cold
 
@@ -328,11 +392,20 @@ class Program:
         return text, stats
 
     def leader_table(self) -> list[str]:
-        """(offset, label) of every leader, for the runtime's dispatcher."""
+        """Every leader for the runtime's dispatcher, in offset order: its offset with its
+        code mode in the top byte (1 real, 2 16-bit, 4 32-bit protected), its label."""
+        bit = {"real": 1, "pm16": 2, "pm32": 4}
         out = ["__leaders:"]
         for x in sorted(self.blocks):
-            out.append(f"\tdc.l\t${x:x},{label(x)}")
-        return out + ["\tdc.l\t-1,0"]
+            out.append(f"\tdc.l\t${bit[self.blocks[x].mode] << 24 | x:x},{label(x)}")
+        return out + ["\tdc.l\t-1,0", "__leaders_end:"]
+
+
+    def poll_table(self) -> list[str]:
+        """The poll points' offsets in order, for the runtime's visit counts (sync builds)."""
+        out = ["__polls:", f"\tdc.l\t{len(self.polls)}"]
+        out += [f"\tdc.l\t${x:x}" for x in sorted(self.polls)]
+        return out
 
 
 BRANCH = re.compile(r"^\t(b(?:ra|sr|eq|ne|cs|cc|vs|vc|mi|pl|lt|ge|le|gt|hi|ls))\s+(\S+)$")
@@ -387,12 +460,26 @@ class ProgramExits(L.TestExits):
     def target(self, lw, ip: int) -> int:
         return self.p.off_of(lw.i, ip)
 
+    def push_call(self, lw, off: int) -> list[str] | None:
+        """The jmp of a push call (Program.find_push_calls): jsr, the return check against
+        the pushed address, then its leader."""
+        site = self.p.site(lw.i)
+        ret = self.p.push_calls.get(site)
+        if ret is None or off not in self.p.blocks:
+            return None
+        lw.stats["push call"] += 1
+        ip = self.p.insn[ret].ip
+        return [f"jsr {label(off)}"] + self.ret_check(lw, ip) + [x.strip() for x in self.goto(ret)]
+
     def branch(self, lw, target: int) -> str | None:
         off = self.target(lw, target)
         return label(off) if off in self.p.blocks else None
 
     def jump(self, lw, target: int) -> list[str]:
         off = self.target(lw, target)
+        pc = self.push_call(lw, off)
+        if pc is not None:
+            return pc
         if off in self.p.blocks:
             return [f"bra {label(off)}"]
         lw.stats["unmapped exit"] += 1
@@ -402,7 +489,7 @@ class ProgramExits(L.TestExits):
         lw.stats["return check"] += 1
         out = [f"cmp.l #{L.hx(ret)},d7", "bne rt_ret_mismatch"]
         if cs is not None:
-            out += [f"cmp.w #{L.hx(cs)},G_CS(a6)", "bne rt_ret_mismatch"]
+            out += [f"cmp.w #{L.hx(cs)},G_CS(a6)", "bne rt_ret_stop"]
         return out
 
     def call(self, lw, target: int) -> list[str]:
@@ -411,6 +498,12 @@ class ProgramExits(L.TestExits):
         if off not in self.p.blocks:
             lw.stats["unmapped exit"] += 1
             return [f"move.l #{L.hx(target)},d7", "jmp rt_unmapped"]
+        if self.p.site(lw.i) + lw.i.size not in self.p.blocks:
+            # the return address is not code (inline data after the call: the callee pops
+            # it, walks the data and returns past it): the popped EIP is a computed
+            # target, dispatched (a non-leader stops there)
+            lw.stats["return past inline data"] += 1
+            return [f"jsr {label(off)}", "jmp rt_dispatch_near"]
         return [f"jsr {label(off)}"] + self.ret_check(lw, ret) + self.after(lw)
 
     def after(self, lw) -> list[str]:
@@ -436,6 +529,13 @@ class ProgramExits(L.TestExits):
         if kind == "ret" or i.op in ("retf", "iret"):
             return ["rts"]
         ret = i.next_ip & L.MASK[i.osize]
+        if kind == "jump" and self.p.site(i) in self.p.push_calls:
+            # a push call through a computed target: jsr'd, checked against the pushed address
+            r = self.p.push_calls[self.p.site(i)]
+            lw.stats["dispatcher exit"] += 1
+            lw.stats["push call"] += 1
+            return self.chain(lw, "jsr") + ["jsr rt_dispatch_call", f"{lw.c.label}_back:"] + \
+                self.ret_check(lw, self.p.insn[r].ip) + [x.strip() for x in self.goto(r)]
         if kind == "jump":
             lw.stats["dispatcher exit"] += 1
             return self.chain(lw, "bra") + ["jmp rt_dispatch_near"]
@@ -472,10 +572,11 @@ class ProgramExits(L.TestExits):
 OUT = REPO / "build/gen"
 AUDIT = REPO / "tests/audit386.csv"
 VERSION = "comanche-gen386 1"
-RUNTIME_NAMES = ("rt_trap", "rt_smc", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unmapped",
-                 "rt_ret_mismatch", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
+RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unmapped",
+                 "rt_ret_mismatch", "rt_ret_stop", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
                  "rt_dispatch_farcall", "rt_in8", "rt_in16", "rt_in32", "rt_out8", "rt_out16",
-                 "rt_out32")
+                 "rt_out32", "rt_vga_ld8", "rt_vga_ld16", "rt_vga_ld32", "rt_vga_st8", "rt_vga_st16",
+                 "rt_vga_st32", "rt_vga_string")
 
 
 def audit(prog: Program, stats: Counter, text: list[str]) -> int:
@@ -487,7 +588,8 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
     bad = 0
     names = {c for c in stats if c.startswith("spill: ")} | {"full-flag materialization",
                                                               "dispatcher exit", "unmapped exit",
-                                                              "trace entry", "smc stop site"}
+                                                              "return past inline data",
+                                                              "trace entry", "live operand"}
     for c in sorted(names | set(expected)):
         want, why = expected.get(c, (0, "not in tests/audit386.csv"))
         got = stats[c]
@@ -502,7 +604,10 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
                                      f" differing {len(polled ^ frozen)}"))
     far_dyn = {o for o, i in prog.insn.items() if i.op in ("jmpf", "callf") and not
                (i.operands and isinstance(i.operands[0], Far) and prog.far_target(o) in prog.blocks)}
-    stray = [o for o in prog.dispatch_sites if o not in prog.indirect and o not in far_dyn]
+    # calls whose return address is not code (inline data): the popped EIP is dispatched
+    inline = {o for o, i in prog.insn.items() if i.op == "call" and o + i.size not in prog.blocks}
+    stray = [o for o in prog.dispatch_sites
+             if o not in prog.indirect and o not in far_dyn and o not in inline]
     checks.append((not stray, f"dispatcher exits outside the map's indirect and far sites: "
                               f"{' '.join(f'{o:05X}' for o in stray) or 'none'}"))
     covered = {o for b in prog.blocks.values() for o in b.offs}
@@ -511,7 +616,7 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
                                 f" {' '.join(f'{o:05X}' for o in missing[:12])}"))
     smc_run = len(prog.executed & prog.smc)
     print(f"coverage: {len(prog.executed)} executed starts, {len(prog.executed & covered)} in blocks"
-          f" ({smc_run} of them self-modified: stops, D16 is P5's)")
+          f" ({smc_run} of them self-modified: live operands)")
     for ok, what in checks:
         print(f"check {'ok  ' if ok else 'FAIL'} {what}")
         bad += not ok
@@ -527,16 +632,25 @@ def main() -> int:
     text, stats = prog.generate()
     h = hashlib.sha256()
     for f in sorted((REPO / "translator").glob("*386.py")) + [REPO / "translator/decode.py",
-                                                               REPO / "translator/sem.py"]:
+                                                               REPO / "translator/sem.py", REPO / "translator/ir.py"]:
         h.update(f.read_bytes())
     for f in ("COMANCHE.EXE.cls", "modes.bin", "indirect.csv", "far-refs.csv", "code-writes.csv",
-              "poll-points.csv"):
+              "poll-points.csv", "vga-sites.csv"):
         h.update((MAP / f).read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
-                      "\txdef\t__leaders", f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
-                      *text, *prog.leader_table(), support386.HELPERS]) + "\n"
+                      "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls",
+                      "\txdef\t__code", "\txdef\t__code_end",
+                      f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
+                      "__code:", *text, "__code_end:", *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "state386.h").write_text(
+        f"/* {VERSION}: the state block below a6 (translator/lower386.py STATE_EQU); never edit */\n"
+        + "".join(f"#define {n} ({v})\n" for n, v in L.STATE_EQU)
+        + f"#define STATE_SIZE {L.STATE_SIZE}\n#define LOADSEG 0x{prog.load:x}\n"
+        + f"#define IMAGE_BYTES 0x{len(prog.image):x}\n#define PM_BASE 0x{PM_BASE:x}\n")
+    (OUT / "state386.inc").write_text(f"; {VERSION}: the state block below a6; never edit\n"
+                                      + support386.equates())
     out = OUT / "root386.s"
     out.write_text(f"; {VERSION}: generated from the P2 map and the root image; never edit\n"
                    f"; inputs {h.hexdigest()}\n" + body)

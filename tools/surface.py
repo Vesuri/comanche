@@ -8,7 +8,8 @@ protected mode (interrupts.csv `mode`, dosbox-x-com-map.patch).
 Static: every `int`/`in`/`out`/`ins`/`outs` among the sweep's decoded instructions, with its
 mode and, for an immediate port, the port. Traced: interrupts.csv, ports.csv and vga.csv of
 the corpus (a software interrupt's source is its return IP, after the `int`). Writes tmp/map/surface.csv (one row per site: kind, number or port, mode,
-static, traced count) and prints the summary tables of docs/static-map.md. Exit 1 if a
+static, traced count) and tmp/map/vga-sites.csv (the root's VGA memory sites, with their
+traced reads and writes) and prints the summary tables of docs/static-map.md. Exit 1 if a
 traced root site is not a decoded instruction of the right kind, or a traced software
 interrupt's vector differs from its static `int` immediate.
 """
@@ -95,6 +96,14 @@ def main() -> int:
         if r['source_module'] == M.ROOT:
             vga[(r['direction'], int(r['source_offset'], 16))] += int(r['count'])
     traced_int_sites = int_sites
+    # the VGA memory sites (P5 lowers their accesses through the runtime's VGA model)
+    with (S.OUT / 'vga-sites.csv').open('w') as f:
+        w = csv.writer(f)
+        w.writerow(['module', 'offset', 'reads', 'writes'])
+        for off in sorted({o for _, o in vga}):
+            if off not in root.insn:
+                fails.append(f'{M.ROOT}+{off:05X}: traced VGA access at no decoded instruction')
+            w.writerow([M.ROOT, f'{off:05X}', vga.get(('read', off), 0), vga.get(('write', off), 0)])
     with (S.OUT / 'surface.csv').open('w') as f:
         w = csv.writer(f)
         w.writerow(['module', 'offset', 'kind', 'number', 'mode', 'executed'])
@@ -118,7 +127,7 @@ def main() -> int:
     fails = list(dict.fromkeys(fails))
     for line in fails[:30]:
         print('FAIL', line)
-    print(f"SURFACE {'FAIL' if fails else 'PASS'}: {len(fails)} failures; tmp/map/surface.csv")
+    print(f"SURFACE {'FAIL' if fails else 'PASS'}: {len(fails)} failures; tmp/map/surface.csv, vga-sites.csv")
     return 1 if fails else 0
 
 

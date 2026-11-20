@@ -256,12 +256,31 @@ TARGETED = {
     "shld's shift by 16 without a last step (Lowering.lsl_n)": method("lsl_n", lsl_n_swap16),
     "real-mode segment base selector * 8 (support __sload)": text("\tmove.l\td7,d0\n\tlsl.l\t#4,d0",
                                                                   "\tmove.l\td7,d0\n\tlsl.l\t#3,d0"),
-    "descriptor accessed bit not set (support __sload)": text("\tbset\t#0,5(a0)", "\tnop"),
+    "descriptor accessed bit set (support __sload)": text("\tmove.b\t7(a0),d0", "\tbset\t#0,5(a0)\n\tmove.b\t7(a0),d0"),
     "descriptor base without its top byte (support __sload)": text("\tmove.b\t7(a0),d0", "\tmoveq\t#0,d0"),
     "conforming code at any DPL (support __sload)": text(
         "\tbtst\t#3,d2\n\tbeq\t.trap\n\tmove.b\td1,d0",
         "\tbtst\t#3,d2\n\tbeq\t.trap\n\tbtst\t#2,d2\n\tbne.s\t.ok\n\tmove.b\td1,d0"),
 }
+
+
+class Caught(Exception):
+    """A targeted plant's first caught batch: the rest of the corpus is not needed."""
+
+
+class FirstCatch(M.Harness):
+    """The harness, stopping at the end of the first batch with a mismatch (a plant that
+    makes cases run to the 68k timeout would otherwise spend it on every such case)."""
+    last = None
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        FirstCatch.last = self
+
+    def flush(self) -> None:
+        super().flush()
+        if self.bad:
+            raise Caught
 
 
 def run_targeted(name: str) -> tuple[str, int, int]:
@@ -273,8 +292,11 @@ def run_targeted(name: str) -> tuple[str, int, int]:
         assert a in real_helpers, a
         M.HELPERS = real_helpers.replace(a, b)
     try:
-        h = X.run(["--states", "3", "--space", "3", "--blocks", "1500"], quiet=True, harness=M.Harness)
-        h.flush()
+        try:
+            h = X.run(["--states", "3", "--space", "3", "--blocks", "1500"], quiet=True, harness=FirstCatch)
+            h.flush()
+        except Caught:
+            h = FirstCatch.last
         return name, len(h.bad), sum(h.count.values())
     finally:
         if kind == "method":

@@ -90,7 +90,11 @@ MEASURED, corpus totals (`tools/surface.py`, SURFACE PASS):
 | keyboard, gameport | 60h; 201h |
 
 The MPU-401 is not reached with this configuration. VGA memory is reached from 165 sites
-(116.0 M writes, 2.7 M reads).
+(116.0 M writes, 2.7 M reads), all in 32-bit code, listed in `tmp/map/vga-sites.csv`
+(the map fails on a site that is not a decoded instruction): 86 byte `mov`s and 79 string
+operations (45 16-bit `stos`, 9 byte and 8 dword `rep movs`, 6 byte `movs`, 5 byte
+`rep stos`, 4 byte `stos`, 2 word `rep movs`). The generated code reaches the window only
+through them ([translator design](translator-design.md#comanches-runtime-p5)).
 
 ## Memory above 1 MB
 

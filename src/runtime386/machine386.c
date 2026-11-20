@@ -1,0 +1,451 @@
+/* Comanche's machine (P5): segments, the FLAGS image, interrupt delivery through the
+ * real-mode IVT and the protected-mode IDT, the dispatcher over the program's leaders,
+ * the poll points and the loud stops. Written for this project after X-Wing's
+ * src/runtime/machine.c (pinned in manifest/references.tsv). */
+#include "rt386.h"
+#include "platform.h"
+
+struct rt_regs rt_r;
+uint8_t *rt_guest;
+extern uint32_t rt_return_eip;
+extern char rt_return_stub[];
+extern const uint32_t __leaders[], __leaders_end[], __polls[];
+void rt_enter(void *code, uint8_t *guest) __attribute__((noreturn));
+
+#define MAX_POLLS 1024
+static uint32_t poll_hits[MAX_POLLS];
+static uint32_t ivt0[256];             /* the IVT at the start: the BIOS and DOS entries */
+uint32_t rt_services;
+
+/* -- the FLAGS image (translator/support386.py __flags_word, __set_flags_word) ------- */
+uint16_t flags_word(void)
+{
+    uint8_t c = ST8(G_FL + 1), p = ST8(G_PF);
+    uint16_t f = 2;
+    p ^= p >> 4; p ^= p >> 2; p ^= p >> 1;
+    if (!(p & 1)) f |= 4;
+    if (c & 1) f |= 1;
+    if (c & 2) f |= 0x800;
+    if (c & 4) f |= 0x40;
+    if (c & 8) f |= 0x80;
+    f |= ST8(G_AF) & 0x10;
+    if (ST8(G_TF)) f |= 0x100;
+    if (ST8(G_IF)) f |= 0x200;
+    if (ST8(G_DF)) f |= 0x400;
+    return f | ST16(G_FX);
+}
+
+void set_flags_word(uint16_t f)
+{
+    ST16(G_FL) = (f & 1) | (f >> 10 & 2) | (f >> 4 & 4) | (f >> 4 & 8);
+    ST8(G_PF) = !(f & 4);
+    ST8(G_AF) = f & 0x10;
+    ST8(G_TF) = (f >> 8) & 1;
+    ST8(G_IF) = (f >> 9) & 1;
+    ST8(G_DF) = (f >> 10) & 1;
+    ST16(G_FX) = f & 0x7000;
+}
+
+void set_cf(int on) { ST8(G_FL + 1) = on ? (ST8(G_FL + 1) | 1) : (ST8(G_FL + 1) & ~1); }
+void set_zf(int on) { ST8(G_FL + 1) = on ? (ST8(G_FL + 1) | 4) : (ST8(G_FL + 1) & ~4); }
+
+/* -- segments (support386 __sload, the 386 at CPL 0) --------------------------------- */
+int seg_load(int s, uint16_t sel)
+{
+    uint32_t base;
+    uint8_t big = ST8(G_ESZ - s);
+    if (!pmode()) {
+        base = (uint32_t)sel << 4;
+    } else {
+        if ((sel & ~3) == 0 && s != S_CS && s != S_SS) {
+            return -1;                  /* a null data selector: the port stops (P4) */
+        }
+        if ((sel & 7) || (uint32_t)(sel | 7) > ST16(G_GDTL)) {
+            return -1;
+        }
+        uint32_t d = ST32(G_GDTB) + sel;
+        uint8_t acc = rd8(d + 5);
+        if (!(acc & 0x80) || !(acc & 0x10)) {
+            return -1;
+        }
+        if (s == S_CS && (!(acc & 8) || (acc & 0x60))) {
+            return -1;
+        }
+        if (s == S_SS && ((acc & 0x0a) != 2 || (acc & 0x60))) {
+            return -1;
+        }
+        if (s != S_CS && s != S_SS && (acc & 8) && !(acc & 2)) {
+            return -1;
+        }
+        /* the accessed bit stays: DOSBox-X never sets it (support386 __sload) */
+        base = rd16(d + 2) | (uint32_t)rd8(d + 4) << 16 | (uint32_t)rd8(d + 7) << 24;
+        big = (rd8(d + 6) >> 6) & 1;
+    }
+    ST16(G_ES - 2 * s) = sel;
+    ST32(G_ESH - 4 * s) = (uint32_t)rt_guest + base;
+    ST8(G_ESZ - s) = big;
+    return 0;
+}
+
+/* -- the guest stack (SS:ESP, or SP on a 16-bit stack) ------------------------------- */
+static uint32_t sp_lin(void)
+{
+    return base_of(S_SS) + (big_of(S_SS) ? rt_r.esp : (rt_r.esp & 0xFFFF));
+}
+/* The linear address of SS:SP + k (the 16-bit stack wraps). */
+uint32_t stack_lin(int32_t k)
+{
+    if (big_of(S_SS)) {
+        return base_of(S_SS) + rt_r.esp + (uint32_t)k;
+    }
+    return base_of(S_SS) + ((rt_r.esp + (uint32_t)k) & 0xFFFF);
+}
+
+static void sp_add(int32_t k)
+{
+    if (big_of(S_SS)) {
+        rt_r.esp += (uint32_t)k;
+    } else {
+        set16(&rt_r.esp, (uint16_t)(rt_r.esp + (uint32_t)k));
+    }
+}
+void push16(uint16_t v) { sp_add(-2); wr16(sp_lin(), v); }
+void push32(uint32_t v) { sp_add(-4); wr32(sp_lin(), v); }
+uint16_t pop16(void) { uint16_t v = rd16(sp_lin()); sp_add(2); return v; }
+uint32_t pop32(void) { uint32_t v = rd32(sp_lin()); sp_add(4); return v; }
+
+/* -- the program's leaders ----------------------------------------------------------- */
+static int mode_bit(void)
+{
+    return !pmode() ? 1 : big_of(S_CS) ? 4 : 2;
+}
+
+static void *leader(uint32_t off, int bit)
+{
+    const uint32_t *lo = __leaders;     /* pairs, the last (-1, 0) not counted */
+    uint32_t n = (uint32_t)((uintptr_t)__leaders_end - (uintptr_t)__leaders) / 8 - 1;
+    uint32_t a = 0, b = n;
+    while (a < b) {
+        uint32_t m = (a + b) / 2;
+        uint32_t o = lo[2 * m] & 0xFFFFFF;
+        if (o < off) {
+            a = m + 1;
+        } else {
+            b = m;
+        }
+    }
+    if (a < n && (lo[2 * a] & 0xFFFFFF) == off) {
+        if (!((lo[2 * a] >> 24) & bit)) {
+            rt_stop("a transfer into code of another mode", off, (uint32_t)bit);
+        }
+        return (void *)lo[2 * a + 1];
+    }
+    return 0;
+}
+
+static int in_image(uint32_t lin)
+{
+    return lin >= LOAD_LIN && lin < LOAD_LIN + IMAGE_BYTES;
+}
+
+/* The code of CS:eip, or 0 outside the image. A start in the image that is no leader is
+ * unknown control flow. */
+static void *code_at(uint32_t eip)
+{
+    uint32_t lin = base_of(S_CS) + eip;
+    if (!in_image(lin)) {
+        return 0;
+    }
+    void *c = leader(lin - LOAD_LIN, mode_bit());
+    if (!c) {
+        rt_stop("a transfer to an image offset that is no leader", lin - LOAD_LIN, eip);
+    }
+    return c;
+}
+
+/* -- interrupts ---------------------------------------------------------------------- */
+static uint16_t ret_ip_of(uint32_t eip) { return (uint16_t)eip; }
+
+/* Push the frame and load the handler's CS: the handler's code, or 0 when it lies
+ * outside the image (the BIOS's: served by bios_call, its iret done). */
+static void *deliver(int vector, uint32_t ret_eip)
+{
+    uint16_t f = flags_word();
+    if (!pmode()) {
+        uint32_t v = rd32((uint32_t)vector * 4);
+        push16(f);
+        push16(sel_of(S_CS));
+        push16(ret_ip_of(ret_eip));
+        ST8(G_IF) = 0;
+        ST8(G_TF) = 0;
+        seg_load(S_CS, (uint16_t)(v >> 16));
+        void *c = code_at(v & 0xFFFF);
+        if (c) {
+            return c;
+        }
+        if (bios_call(base_of(S_CS) + (v & 0xFFFF)) < 0) {
+            rt_stop("an interrupt into the BIOS area with no service", (uint32_t)vector, v);
+        }
+        return 0;
+    }
+    if ((uint32_t)vector * 8 + 7 > ST16(G_IDTL)) {
+        rt_stop("an interrupt past the IDT limit", (uint32_t)vector, ST16(G_IDTL));
+    }
+    uint32_t g = ST32(G_IDTB) + (uint32_t)vector * 8;
+    uint32_t off = rd16(g) | (uint32_t)rd16(g + 6) << 16;
+    uint16_t sel = rd16(g + 2);
+    uint8_t type = rd8(g + 5);
+    if ((type & 0x96) != 0x86 || (type & 0x60)) {
+        rt_stop("an IDT gate that is no present DPL 0 interrupt or trap gate", (uint32_t)vector, type);
+    }
+    if (type & 8) {
+        push32(f);
+        push32(sel_of(S_CS));
+        push32(ret_eip);
+    } else {
+        push16(f);
+        push16(sel_of(S_CS));
+        push16((uint16_t)ret_eip);
+        off &= 0xFFFF;
+    }
+    if (!(type & 1)) {
+        ST8(G_IF) = 0;
+    }
+    ST8(G_TF) = 0;
+    ST16(G_FX) &= ~0x4000;            /* NT */
+    if (seg_load(S_CS, sel) < 0) {
+        rt_stop("an IDT gate with an unusable selector", (uint32_t)vector, sel);
+    }
+    void *c = code_at(off);
+    if (!c) {
+        rt_stop("a protected-mode handler outside the image", (uint32_t)vector, off);
+    }
+    return c;
+}
+
+/* The iret of a handler served in the BIOS area: pop IP, CS, FLAGS (real mode). */
+void bios_iret(void)
+{
+    uint16_t ip = pop16();
+    uint16_t cs = pop16();
+    uint16_t f = pop16();
+    set_flags_word(f);
+    seg_load(S_CS, cs);
+    rt_return_eip = ip;
+}
+
+/* A far return from the BIOS area (XMS): pop IP, CS. */
+void bios_retf(void)
+{
+    uint16_t ip = pop16();
+    uint16_t cs = pop16();
+    seg_load(S_CS, cs);
+    rt_return_eip = ip;
+}
+
+static uint8_t svc_kind[64];
+static int svc_depth;
+
+void *rt_int_c(uint32_t vector, uint32_t next)
+{
+    if (svc_depth >= 64) {
+        rt_stop("interrupts nested too deep", vector, next);
+    }
+    if (pmode()) {
+        svc_kind[svc_depth++] = 0;
+        return deliver((int)vector, next);
+    }
+    /* real mode: a service (the reference logs it) */
+    rt_service(0, (int)vector);
+    uint32_t v = rd32(vector * 4);
+    uint32_t target = (v >> 16 << 4) + (v & 0xFFFF);
+    if (in_image(target)) {
+        svc_kind[svc_depth++] = (uint8_t)(0x80 | vector);
+        return deliver((int)vector, next);
+    }
+    if (v != ivt0[vector]) {
+        rt_stop("a real-mode vector moved outside the image", vector, v);
+    }
+    int r;
+    switch (vector) {
+    case 0x21: r = dos_int21(); break;
+    case 0x2f: r = bios_int2f(); break;
+    case 0x10: r = bios_int10(); break;
+    case 0x08: bios_int08(); r = 0; break;
+    default: r = -1; break;
+    }
+    if (r < 0) {
+        rt_stop("a real-mode service the runtime does not provide", vector, AX);
+    }
+    /* the INT's frame below SS:SP as the reference leaves it: its handler's iret popped
+     * IP, CS and the FLAGS image the service updated (DOSBox-X's CALLBACK_SCF) */
+    wr16(stack_lin(-6), (uint16_t)next);
+    wr16(stack_lin(-4), sel_of(S_CS));
+    wr16(stack_lin(-2), flags_word());
+    rt_service(1, (int)vector);
+    return 0;
+}
+
+void rt_int_done_c(uint32_t eip)
+{
+    (void)eip;
+    if (svc_depth <= 0) {
+        rt_stop("a handler returned with no interrupt open", eip, 0);
+    }
+    uint8_t k = svc_kind[--svc_depth];
+    if (k & 0x80) {
+        rt_service(1, k & 0x7F);
+    }
+}
+
+/* The poll point's index in __polls (ascending offsets). */
+static uint32_t poll_index(uint32_t off)
+{
+    uint32_t n = __polls[0], a = 0, b = n;
+    const uint32_t *p = __polls + 1;
+    while (a < b) {
+        uint32_t m = (a + b) / 2;
+        if (p[m] < off) {
+            a = m + 1;
+        } else {
+            b = m;
+        }
+    }
+    if (a >= n || p[a] != off) {
+        rt_stop("a poll check at an offset that is no poll point", off, 0);
+    }
+    return a;
+}
+
+void *rt_poll_c(uint32_t eip)
+{
+    uint32_t off = base_of(S_CS) + eip - LOAD_LIN;
+    uint32_t k = poll_index(off);
+    for (;;) {
+        int v = replay_irq(k, poll_hits[k]);
+        if (v < 0) {
+            ++poll_hits[k];
+            return 0;
+        }
+        if (!ST8(G_IF)) {
+            rt_stop("an interrupt due at a poll point with IF clear", off, (uint32_t)v);
+        }
+        void *c = deliver(v, eip);
+        if (c) {
+            return c;
+        }
+        /* served in the BIOS area: its iret is done; ask again */
+        if (rt_return_eip != (eip & 0xFFFF)) {
+            rt_stop("a BIOS handler returned elsewhere", off, rt_return_eip);
+        }
+    }
+}
+
+/* -- the service log (the reference's svc and svc_ret events) ------------------------ */
+/* The host harness breakpoints rt_service_hook to compare the registers with the
+ * reference's event; the replay hashes them (P5). */
+uint16_t rt_service_regs[13];
+void __attribute__((noinline)) rt_service_hook(int ret, int vector)
+{
+    __asm__ volatile("" : : "r"(ret), "r"(vector) : "memory");
+}
+
+void rt_service(int ret, int vector)
+{
+    uint16_t *r = rt_service_regs;
+    r[0] = AX; r[1] = BX; r[2] = CX; r[3] = DX; r[4] = SI; r[5] = DI;
+    r[6] = (uint16_t)rt_r.ebp; r[7] = (uint16_t)rt_r.esp;
+    r[8] = sel_of(S_DS); r[9] = sel_of(S_ES); r[10] = sel_of(S_SS); r[11] = flags_word();
+    r[12] = (uint16_t)vector;
+    ++rt_services;
+    for (uint32_t k = 0; k < __polls[0] && k < MAX_POLLS; ++k) {
+        poll_hits[k] = 0;
+    }
+    rt_service_hook(ret, vector);
+}
+
+/* -- the dispatcher ------------------------------------------------------------------ */
+void *rt_dispatch_c(uint32_t eip)
+{
+    void *c = code_at(eip);
+    if (c) {
+        return c;
+    }
+    uint32_t lin = base_of(S_CS) + eip;
+    if (bios_call(lin) < 0) {
+        rt_stop("control flow outside the image", lin, eip);
+    }
+    return rt_return_stub;
+}
+
+/* -- ports --------------------------------------------------------------------------- */
+uint32_t rt_in_c(uint32_t width, uint32_t port)
+{
+    return port_in((uint16_t)port, (int)width);
+}
+
+void rt_out_c(uint32_t width, uint32_t port, uint32_t value)
+{
+    port_out((uint16_t)port, (int)width, value);
+}
+
+/* -- stops --------------------------------------------------------------------------- */
+static void hex(char *p, uint32_t v)
+{
+    for (int k = 7; k >= 0; --k) {
+        p[k] = "0123456789abcdef"[v & 15];
+        v >>= 4;
+    }
+}
+
+void rt_stop(const char *why, uint32_t a, uint32_t b)
+{
+    char line[160];
+    uint32_t n = 0;
+    while (why[n] && n < 120) {
+        line[n] = why[n];
+        ++n;
+    }
+    line[n++] = ' ';
+    hex(line + n, a);
+    n += 8;
+    line[n++] = ' ';
+    hex(line + n, b);
+    n += 8;
+    line[n] = 0;
+    plat_log(line);
+    plat_exit(2);
+}
+
+static const char *const STOPS[] = {
+    "?", "rt_trap: a state the game never enters", "?",
+    "rt_unmapped: a target outside the map", "rt_ret_mismatch: a return to another site",
+    "rt_fault: a CPU exception", "rt_halt: hlt",
+    "rt_lost_return: a guest return no translated call matches",
+};
+
+void rt_stop_c(uint32_t reason, uint32_t d7, uint32_t d6)
+{
+    if (reason == 1) {
+        d7 = ST32(G_EIP);
+    }
+    rt_stop(reason < 8 ? STOPS[reason] : "?", d7, d6);
+}
+
+/* -- the start ----------------------------------------------------------------------- */
+void rt386_start(uint8_t *guest)
+{
+    rt_guest = guest;
+    for (int v = 0; v < 256; ++v) {
+        ivt0[v] = rd32((uint32_t)v * 4);
+    }
+    if (__polls[0] > MAX_POLLS) {
+        rt_stop("more poll points than the runtime counts", __polls[0], MAX_POLLS);
+    }
+    ST8(G_IRQ) = 1;                   /* sync: every poll point asks rt_poll */
+    void *c = code_at(ST32(G_EIP));
+    if (!c) {
+        rt_stop("the entry is outside the image", ST32(G_EIP), 0);
+    }
+    rt_enter(c, guest);
+}

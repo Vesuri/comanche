@@ -2,8 +2,11 @@
 """Host interpreter for the IR: the semantics under test in the x86 differential.
 
 Guest RAM is linear (seg*16 + off, A20 on, no 1 MiB wrap), byte-exact and
-little-endian. Flags carry a defined value or are undefined; reading an
-undefined flag (cond, flag, pushf, lahf) raises UndefinedFlag, so a program
+little-endian. Flags carry the reference's value (DOSBox-X's normal core: where the 386
+leaves a status flag undefined, translator/ir.py REF_KEPT). `undef` holds the flags the
+386 leaves undefined, which the Unicorn differential does not compare; with `strict`
+(the default) reading one (cond, flag, pushf, lahf) raises UndefinedFlag. `noref` holds
+the flags neither defines (the BCD forms'): reading one always raises, so a program
 that depends on one is reported, never given an invented value.
 
 State is X-Wing's real-mode machine (16-bit registers). State32 is the 386 machine of
@@ -19,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .decode import decode
-from .ir import FLAG_KINDS, Op, T, mask
+from .ir import FLAG_KINDS, Op, T, mask, ref_written
 from .sem import lift
 
 R16 = ("ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "es", "cs", "ss", "ds", "flagsx")
@@ -48,6 +51,8 @@ class State:
     mem: bytearray
     ip: int = 0
     undef: set[str] = field(default_factory=set)
+    noref: set[str] = field(default_factory=set)
+    strict: bool = True
     outs: list[tuple[int, int, int]] = field(default_factory=list)
     writes: set[int] = field(default_factory=set)
     port_in = staticmethod(lambda port, w: 0)
@@ -75,7 +80,7 @@ class State:
         self.writes.update(range(a, a + w // 8))
 
     def flag(self, f: str) -> int:
-        if f in self.undef:
+        if f in self.noref or self.strict and f in self.undef:
             raise UndefinedFlag(f)
         return self.flags[f]
 
@@ -147,6 +152,9 @@ class State32:
     cache: dict[str, tuple]
     ip: int = 0
     undef: set[str] = field(default_factory=set)
+    accessed: set[int] = field(default_factory=set)    # loaded descriptors' access bytes
+    noref: set[str] = field(default_factory=set)
+    strict: bool = True
     outs: list[tuple[int, int, int]] = field(default_factory=list)
     writes: set[int] = field(default_factory=set)
     port_in = staticmethod(lambda port, w: 0)
@@ -190,13 +198,15 @@ class State32:
         self.writes.update(x & 0xFFFFFFFF for x in range(a, a + n))
 
     def descriptor(self, sel: int, code: bool, stack: bool = False) -> tuple[int, int]:
-        """(base, big) of a GDT selector at CPL 0; sets the accessed bit as the CPU does."""
+        """(base, big) of a GDT selector at CPL 0. The accessed bit stays as it is: the 386
+        sets it, the reference (DOSBox-X, src/cpu/cpu.cpp) never does."""
         if sel & 7:
             raise Trap(f"selector {sel:04x}: LDT or RPL {sel & 3}")
         if (sel | 7) > self.regs["gdtl"]:
             raise Trap(f"selector {sel:04x} beyond the GDT limit")
         at = self.regs["gdtb"] + sel
         lo, hi = self.load_lin(at, 32), self.load_lin(at + 4, 32)
+        self.accessed.add((at + 5) & 0xFFFFFFFF)
         access = hi >> 8 & 0xFF
         dpl, kind = access >> 5 & 3, access & 0x1E
         ok = access & 0x80 and access & 0x10
@@ -210,8 +220,6 @@ class State32:
             ok = ok and (not kind & 8 or kind & 2)
         if not ok:
             raise Trap(f"selector {sel:04x}: access {access:02x} not a usable segment")
-        if not access & 1:
-            self.store_lin(at + 5, access | 1, 8)
         base = (lo >> 16) | (hi & 0xFF) << 16 | (hi & 0xFF000000)
         return base, hi >> 22 & 1
 
@@ -231,7 +239,7 @@ class State32:
         return True
 
     def flag(self, f: str) -> int:
-        if f in self.undef:
+        if f in self.noref or self.strict and f in self.undef:
             raise UndefinedFlag(f)
         return self.flags[f]
 
@@ -249,10 +257,18 @@ def _szp(r: int, w: int) -> dict[str, int]:
     return {"SF": r >> (w - 1) & 1, "ZF": int(r & mask(w) == 0), "PF": parity(r)}
 
 
+def even(v: int) -> int:
+    """Even parity over all of v's bits (DOSBox-X's PARITY16/PARITY32 of a whole value)."""
+    return int(bin(v).count("1") % 2 == 0)
+
+
 def status(kind: str, w: int, a: int, b: int, r: int, c: int = 0) -> tuple[dict[str, int], set[str]]:
-    """Defined status flag values and undefined flags of a flags op."""
+    """The reference's status flag values of a flags op and the flags the 386 leaves
+    undefined. The values cover every flag the reference writes (ir.ref_written): where
+    the 386 leaves one undefined they are DOSBox-X's normal core's (instructions.h,
+    flags.cpp). A flag in REF_KEPT has no value: the reference leaves it as it was."""
     m, top = mask(w), w - 1
-    defined, undef = FLAG_KINDS[kind]
+    _, undef = FLAG_KINDS[kind]
     undef = set(undef)
     f: dict[str, int] = {}
     if kind in ("add", "adc", "inc"):
@@ -262,22 +278,28 @@ def status(kind: str, w: int, a: int, b: int, r: int, c: int = 0) -> tuple[dict[
         f = {"CF": int(a < b + c), "OF": ((a ^ b) & (a ^ r)) >> top & 1,
              "AF": (a ^ b ^ r) >> 4 & 1, **_szp(r, w)}
     elif kind == "logic":
-        f = {"CF": 0, "OF": 0, **_szp(r, w)}
+        f = {"CF": 0, "OF": 0, "AF": 0, **_szp(r, w)}
     elif kind == "mul":
-        f = {"CF": int(r >> w != 0)}
+        # ZF of the low half, PF over the whole product (MULB/MULW/MULD)
+        f = {"CF": int(r >> w != 0), "ZF": int(r & m == 0), "PF": even(r & mask(2 * w))}
         f["OF"] = f["CF"]
-    elif kind == "imul":
+    elif kind in ("imul", "imul1"):
         f = {"CF": int(signed(r & m, w) != signed(r, 2 * w))}
         f["OF"] = f["CF"]
+        if kind == "imul1":
+            f.update(ZF=int(r & m == 0), SF=r >> top & 1)
     elif kind in ("shl", "shr", "sar"):
         n = b
         f = _szp(r, w)
+        f["AF"] = 1                             # get_AF: the count (non-zero here)
         if kind == "shl":
             f["CF"] = a >> (w - n) & 1 if n <= w else 0
-            f["OF"] = (r >> top & 1) ^ f["CF"]
+            f["OF"] = (r ^ a) >> top & 1        # any count
         elif kind == "shr":
             f["CF"] = a >> (n - 1) & 1 if n <= w else 0
-            f["OF"] = a >> top & 1
+            f["OF"] = int(n == 1 and a & m > 1 << top)   # get_OF: var1 > the sign bit
+            if n == 1 and a & m == 1 << top:
+                undef.add("OF")                 # the 386 has 1, the reference 0
         else:
             f["CF"] = signed(a, w) >> (n - 1) & 1
             f["OF"] = 0
@@ -299,27 +321,35 @@ def status(kind: str, w: int, a: int, b: int, r: int, c: int = 0) -> tuple[dict[
         n = b
         t = n % (w + 1)
         full = c << w | a
+        if not t:
+            # the reference changes no flag (RCLB: op2 % 9 == 0): CF stays, OF keeps its
+            # value (no entry here), the 386 leaves OF undefined
+            return {"CF": c}, undef | {"OF"}
         if kind == "rcl":
-            full = (full << t | full >> (w + 1 - t)) & mask(w + 1) if t else full
+            full = (full << t | full >> (w + 1 - t)) & mask(w + 1)
             f = {"CF": full >> w & 1}
             f["OF"] = (r >> top & 1) ^ f["CF"]
         else:
-            full = (full >> t | full << (w + 1 - t)) & mask(w + 1) if t else full
+            full = (full >> t | full << (w + 1 - t)) & mask(w + 1)
             f = {"CF": full >> w & 1}
             f["OF"] = (r >> top & 1) ^ (r >> (top - 1) & 1)
         if n != 1:
             undef.add("OF")
     elif kind == "shld":
         n = b
-        f = {"CF": a >> (w - n) & 1, **_szp(r, w)}
-        f["OF"] = (r ^ a) >> top & 1
+        f = {"CF": a >> (w - n) & 1, "AF": 0, **_szp(r, w)}
+        f["OF"] = (r ^ a) >> top & 1            # any count (get_OF t_DSHLd)
         if n != 1:
             undef.add("OF")
     elif kind == "div":
-        f = {}
+        # DIVB..IDIVD: a the dividend, b the divisor (2w bits), r the quotient
+        quo = r & m
+        rem = (a - r * b) & m
+        f = {"CF": int(1 <= rem & 3 <= 2), "ZF": int(rem == 0 and quo & 1 == 1),
+             "PF": even(rem << w | quo), "AF": 0, "SF": 0, "OF": 0}
     else:
         raise InterpError(f"flags kind {kind}")
-    return {k: v for k, v in f.items() if k in defined and k not in undef}, undef
+    return {k: v for k, v in f.items() if k in ref_written(kind)}, undef
 
 
 def bcd(s: State, kind: str, imm: int | None) -> None:
@@ -371,6 +401,7 @@ def bcd(s: State, kind: str, imm: int | None) -> None:
         raise InterpError(f"bcd {kind}")
     s.flags.update(out)
     s.undef = (s.undef - set(out)) | undef
+    s.noref = (s.noref - set(out)) | undef
 
 
 CC = {
@@ -495,6 +526,7 @@ def _execute(ops: list[Op], s, ip: int, next_ip: int) -> Exit:
         elif op == "setflag":
             s.flags[a[0]] = val(a[1], 1)
             s.undef.discard(a[0])
+            s.noref.discard(a[0])
         elif op == "store":
             s.store(val(a[0], 16), val(a[1], 16), val(a[2], a[3]), a[3])
         elif op == "out":
@@ -508,6 +540,7 @@ def _execute(ops: list[Op], s, ip: int, next_ip: int) -> Exit:
             defined, undef = status(kind, fw, *rest)
             s.flags.update(defined)
             s.undef = (s.undef - set(defined)) | undef
+            s.noref -= set(defined)
         elif op == "bcd":
             bcd(s, a[0], a[1] if len(a) > 1 else None)
         elif op == "label":

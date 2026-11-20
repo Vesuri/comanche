@@ -44,7 +44,7 @@ STATUS = ("CF", "PF", "AF", "ZF", "SF", "OF")
 FLAGS = STATUS + ("TF", "IF", "DF")
 FLAG_BIT = {"CF": 0, "PF": 2, "AF": 4, "ZF": 6, "SF": 7, "TF": 8, "IF": 9, "DF": 10, "OF": 11}
 
-# kind -> (flags written with a defined value, flags left undefined)
+# kind -> (flags the 386 writes with a defined value, flags the 386 leaves undefined)
 ALL = set(STATUS)
 FLAG_KINDS = {
     "add": (ALL, set()), "adc": (ALL, set()), "sub": (ALL, set()), "sbb": (ALL, set()),
@@ -60,7 +60,21 @@ FLAG_KINDS = {
     "rcl": ({"CF", "OF"}, set()), "rcr": ({"CF", "OF"}, set()),
     # shld (count 1-31): OF unless count 1 is refined by the interpreter
     "shld": (ALL - {"AF"}, {"AF"}),
+    # the one-operand imul (the reference writes ZF and SF there, not after imul r,r/m,imm)
+    "imul1": ({"CF", "OF"}, {"SF", "ZF", "AF", "PF"}),
 }
+
+# The 386 leaves the second set undefined; the reference (DOSBox-X's normal core, cputype
+# 386: src/cpu/instructions.h, flags.cpp) gives every one of them a value, except these,
+# which it leaves as they were (FillFlagsNoCFOF). The IR and the lowering follow the
+# reference; the Unicorn differential compares only what the 386 defines.
+REF_KEPT = {"mul": {"SF", "AF"}, "imul1": {"AF", "PF"}, "imul": {"SF", "ZF", "AF", "PF"}}
+
+
+def ref_written(kind: str) -> set:
+    """The status flags a flags op of `kind` writes on the reference."""
+    d, u = FLAG_KINDS[kind]
+    return set(d) | (set(u) - REF_KEPT.get(kind, set()))
 
 EXITS = {"jump", "jumpf", "call", "callf", "ret", "retf", "iret", "int", "fault", "halt", "trap"}
 

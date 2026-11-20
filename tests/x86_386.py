@@ -70,7 +70,7 @@ GDT_AT, GDT_LIMIT = 0x0800, 0x5F
 IDT_AT, IDT_LIMIT = 0x1000, 0x7FF
 LOAD, XMS = 0x20000, 0x210000
 # Comanche's descriptors (tools/root_model.py), bases fixed here; 28h is left not-accessed
-# so the CPU's accessed-bit write is compared. 40h stays empty (the states' selector 43h
+# so a write of its accessed bit (the 386's, never the reference's) is seen. 40h stays empty (the states' selector 43h
 # must not load); 48h and 50h are conforming code at DPL 3 and DPL 0, which no Comanche
 # selector is: a CS load at CPL 0 takes only the second. 58h's base has a top byte
 # (01000000h), which none of Comanche's has.
@@ -102,6 +102,7 @@ GDT = bytearray(GDT_LIMIT + 1)
 for _sel, _d in DESCRIPTORS.items():
     GDT[_sel:_sel + 8] = desc(*_d)
 GDT = bytes(GDT)
+
 
 
 def oracle_deviation(first, cache: dict, regs: dict) -> str | None:
@@ -507,6 +508,13 @@ class Harness:
             return
         if "trap" in out:
             diffs.append(f"uc single-steps at {out['trap']:x}, ir does not")
+        # The reference (DOSBox-X) never writes a descriptor's accessed bit, as the 386
+        # does: the IR follows the reference and Unicorn's own write is not compared.
+        if s.regs["gdtb"] == GDT_AT:
+            for sel in DESCRIPTORS:
+                v = s.load_lin(GDT_AT + sel + 5, 8)
+                if v == GDT[sel + 5] | 1 != GDT[sel + 5]:
+                    diffs.append(f"descriptor {sel:02x}: accessed bit set ({v:02x})")
         for r in R32 + SREGS + ("cr0", "gdtb", "gdtl", "idtb", "idtl"):
             if s.regs[r] != out[r]:
                 diffs.append(f"{r} ir={s.regs[r]:x} uc={out[r]:x}")
@@ -523,6 +531,8 @@ class Harness:
             uv = umem.get(a)
             if uv is None:
                 uv = self.oracle.peek(a)
+            if a in s.accessed and uv == mem[a] | 1 and not mem[a] & 1:
+                uv = mem[a]          # the 386's accessed-bit write: the reference makes none
             if mem[a] != uv:
                 diffs.append(f"mem {a:08x} ir={mem[a]:02x} uc={uv:02x}")
                 break

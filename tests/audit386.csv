@@ -1,7 +1,6 @@
 counter,expected,reason
-dispatcher exit,377,the map's indirect sites and far transfers without a static target fall back to the dispatcher after their traced targets (translator/prog386.py)
+dispatcher exit,381,the map's indirect sites and far transfers without a static target fall back to the dispatcher after their traced targets (translator/prog386.py); and the two self-modified jmp 20h:offset thunks (each in both 16-bit versions)
 full-flag materialization,22,pushf and pushfd build the FLAGS image (__flags_word)
-smc stop site,435,self-modified instructions (code-writes.csv) stop loudly until D16 (P5)
 trace entry,55,executed starts no static transfer reaches: interrupt handlers the game installs at run time and targets of self-modified branches
 unmapped exit,0,every static target and fall-through is a decoded start
 spill: adc,396,X from the stored CF (move.w G_FL then lsr) and AF's operand byte
@@ -10,15 +9,19 @@ spill: call,64,the target across the guest push of an indirect call
 spill: callf,32,the far pointer across the pushes of CS and EIP
 spill: cmp,2724,AF's operand byte while AF is live (an unknown successor or a poll point reads every flag)
 spill: dec,192,AF's operand byte while AF is live
-spill: inc,104,AF's operand byte while AF is live
+spill: inc,106,AF's operand byte while AF is live (also through a mul or imul, which keeps AF on the reference)
 spill: iret,402,EIP and CS across the FLAGS pop and its checks
-spill: jmpf,102,the target EIP across the CS load
+spill: jmpf,110,the target EIP across the CS load (the two live thunk pointers too)
+spill: mov,78,the stored value of a VGA site's store, passed to rt_vga_st on the stack
 spill: movs,32,the 16-bit index across its wrap (rep movsw with 16-bit addresses)
 spill: neg,4,AF's operand byte while AF is live
 spill: rcl,2,X from the stored CF and the CCR across the OF merge
 spill: rcr,3,X from the stored CF
 spill: ror,2,the CCR across the OF merge
 spill: scas,24,AF's operand byte of repne scasb
-spill: shr,48,the CCR across the OF merge (a count of 1)
+spill: shl,45,the operand before and the CCR across the OF merge (the reference's OF at any count)
+spill: shr,72,the operand before and the CCR across the OF merge (the reference's OF at any count)
 spill: sub,1520,AF's operand byte while AF is live (an unknown successor or a poll point reads every flag)
 spill: xchg,2,the byte exchange of xchg ah and al
+return past inline data,73,a call whose return address is not code: the callee pops it as a pointer to the data after the call (a file name) and returns past it; the popped EIP is dispatched (translator/prog386.py)
+live operand,435,the 433 self-modified instructions (code-writes.csv; the two 16-bit thunks in both versions): each reads its written immediate, displacement or far offset from guest code memory when it runs (D16)

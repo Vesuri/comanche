@@ -34,9 +34,16 @@ GUEST_NAME = re.compile(
     rf"|(?i:(?:{MODULES})\w*?)_?(?:0x)?[0-9A-Fa-f]{{4,6}})\b")
 
 
+def gen386_output(f: Path) -> bool:
+    """Comanche's root program (`make gen386`, translator/prog386.py) shares build/gen; its
+    own hash header and audit check it, not this."""
+    return f.read_bytes().startswith(b"; comanche-gen386 ")
+
+
 def check_gen(regen: bool, out: Path = gen.OUT) -> list[str]:
     bad = []
-    files = sorted(list(out.glob("*.ir")) + list(out.glob("*.s")) + list(out.glob("*.i")))
+    files = sorted(f for f in list(out.glob("*.ir")) + list(out.glob("*.s")) + list(out.glob("*.i"))
+                   if not gen386_output(f))
     if not files:
         return [f"no generated files in {out}"]
     for f in files:

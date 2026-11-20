@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host amiga smoke smoke-sabotage affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 amiga smoke smoke-sabotage affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -212,7 +212,7 @@ t-sab-m68k-386:
 # build/gen/root386.s, assembles it and runs its audit (tests/audit386.csv); its blocks
 # against the oracle and their plants.
 PROG386_IN = $(MAP386_IN) --input tmp/map/indirect.csv --input tmp/map/far-refs.csv \
-	--input tmp/map/code-writes.csv --input tmp/map/poll-points.csv
+	--input tmp/map/code-writes.csv --input tmp/map/poll-points.csv --input tmp/map/vga-sites.csv
 gen386:
 	@$(ENV) nice -n 10 python3 -m translator.prog386
 t-gen386:
@@ -272,6 +272,42 @@ build/host/%.o: src/runtime/%.c src/runtime/runtime.h src/runtime/platform.h
 build/host/comanche.elf: $(HOST_OBJ)
 	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start -Map=$(@:.elf=.map) -o $@ $(HOST_OBJ)
 host: gen-fresh build/host/comanche.elf
+
+# Comanche's host image for tests/host386.py (P5): the root program (make gen386), the
+# runtime on the 386 contract (src/runtime386) and the host platform. tests/host386_sabotage.py
+# builds planted images with H386 (the directory) and PLANT386 (-DPLANT_...).
+H386        ?= build/host386
+PLANT386    ?=
+RT386_C      = $(wildcard src/runtime386/*.c)
+RT386_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
+	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime386 -Isrc/runtime \
+	-Ibuild/gen -ffunction-sections -fdata-sections
+HOST386_OBJ  = $(H386)/host_s.o $(H386)/host386.o $(H386)/entry386.o \
+	$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) build/gen/root386.o
+$(H386)/entry386.o: src/runtime386/entry386.s build/gen/state386.inc
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) $(PLANT386) -Ibuild/gen -o $@ $<
+$(H386)/host_s.o: src/platform/host/host.s
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) -o $@ $<
+$(H386)/host386.o: src/platform/host/host386.c src/runtime386/rt386.h build/gen/state386.h
+	@mkdir -p $(dir $@)
+	@$(ENV) $(CROSS)gcc $(RT386_CFLAGS) $(PLANT386) -c -o $@ $<
+$(H386)/%.o: src/runtime386/%.c src/runtime386/rt386.h src/runtime/platform.h build/gen/state386.h
+	@mkdir -p $(dir $@)
+	@$(ENV) $(CROSS)gcc $(RT386_CFLAGS) $(PLANT386) -c -o $@ $<
+$(H386)/comanche386.elf: $(HOST386_OBJ)
+	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start --gc-sections -Map=$(@:.elf=.map) -o $@ $(HOST386_OBJ)
+host386: gen386
+	@$(MAKE) -s $(H386)/comanche386.elf
+# Gate 5's host lockstep (tests/host386.py) to m04-attract-external, and its plants.
+HOST386_IN = $(PROG386_IN) --input src/runtime386 --input src/platform/host --input src/runtime/platform.h \
+	--input tests/host386.py --input tests/uc.py \
+	$(foreach m,m01-boot m02-logo m03-title m04-attract-external,--input ref/dosbox/runs/host-$(m))
+t-host386: host386
+	$(call RUN,host386,sh -c 'for m in m01-boot m02-logo m03-title m04-attract-external; do python3 tests/host386.py $$m || exit 1; done',$(HOST386_IN))
+t-sab-host386: host386
+	$(call RUN,sabotage-host386,python3 tests/host386_sabotage.py,$(HOST386_IN) --input tests/host386_sabotage.py)
 
 # The A1200 image (amiga/Makefile) and its smoke on the 68030 model (amiga/smoke.gdb):
 # COM_SMOKE_OK only at a hand-back after 100 live fields. The plant hands back after 50.

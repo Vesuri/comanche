@@ -20,7 +20,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 
 | # | Decision | X-Wing | Comanche |
 |---|---|---|---|
-| D1 | Calls and returns | Guest stack byte-exact; guest call is `jsr`, return checks the popped IP or CS:IP against the return site | Kept (P4): a call is the guest push and `jsr`; ret, retf and iret pop into d7 and `rts`; the return site compares EIP, and CS after a far call, and leaves through `rt_ret_mismatch` when they differ. 32-bit near calls push a 4-byte EIP |
+| D1 | Calls and returns | Guest stack byte-exact; guest call is `jsr`, return checks the popped IP or CS:IP against the return site | Kept (P4): a call is the guest push and `jsr`; ret, retf and iret pop into d7 and `rts`; the return site compares EIP, and CS after a far call, and leaves through `rt_ret_mismatch` when they differ. 32-bit near calls push a 4-byte EIP. P5: `push imm32; jmp` with a code address pushed is a call (331 sites, the renderer's unrolled entries among them); a call followed by inline data dispatches the popped EIP (73); a mismatch whose EIP an enclosing translated call expects unwinds to it (`pop r; ret`, an early exit to the caller's caller), any other stops ([below](#comanches-runtime-p5)) |
 | D2 | Overlays | X-Wing's own overlay manager runs translated; dispatch rows follow its residency | Changed: none. One load image, a 16-bit stub and a 32-bit protected-mode segment ([source inventory](source-inventory.md)); a dispatch row naming an overlay stops (`machine.c`) |
 | D3 | Segments | All computed: ES/SS/DS bases in a1–a3, biased, rebuilt on every segment write | Changed (P2–P4): the stub keeps real-mode segments; the 32-bit segment runs on protected-mode selectors whose bases come from the extender's GDT (MEASURED: selector 20h based at image offset 1800h). Flat code needs no per-access base where the selector's base is constant |
 | D4 | Registers | Fixed program-wide mapping; SP/BP mirrored as offset ^ 7FFFh; upper words undefined | Changed (P4): EAX, ECX, EDX, EBX, ESP, EBP in d0–d5 and ESI, EDI in a4, a5, held whole; no mirror; high bytes through bit fields ([below](#comanches-back-end-p4)) |
@@ -35,7 +35,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 | D13 | Decoder | Own, cross-checked with Capstone; the 80186 forms decoded, 186+ others raise | Changed (P3): a 386 decoder beside X-Wing's, by code size (16 or 32): 66h/67h, FS/GS, SIB and the 0Fh forms the map holds; the 386 forms the map does not hold raise ([below](#comanches-front-end-p3)) |
 | D14 | 68k oracle | Unicorn 68020 | Kept |
 | D15 | Memory | 68030 minimum, 68040 recommended, 8 MB Fast | Changed: 68030 minimum, AGA, 8 MB Fast RAM (owner, 2026-11-19); guest memory is 1 MB plus HMA plus the extender's XMS block (3,008 KB on the reference), sized in P5 |
-| D16 | Self-modified code | Regions found in the map; run-time cell walk with an exact cell cache; everything else stops | Kept as a mechanism; Comanche's code writes come from its P2 map. P4 stops loudly at each self-modified instruction (`rt_smc`); the cell walk is P5's |
+| D16 | Self-modified code | Regions found in the map; run-time cell walk with an exact cell cache; everything else stops | Kept as a mechanism; Comanche's code writes come from its P2 map. P5: no cell walk. Each of the 433 self-modified instructions has exactly one written field (`code-writes.csv`: a disp32, an imm8, a far jump's offset), which the lowering reads live from the code bytes in guest RAM (`live operand`); the build fails on any other write |
 | D17 | Hand-optimised routines | Native routines only through `annotations/hle.csv` with a reason and an oracle | Changed: planned (owner, 2026-11-19). The generated code is the baseline; a routine the target profile prices (F9) may be replaced by hand-written 68k, entered through `annotations/hle.csv` with its reason and validated against the original's state at the routine's boundary. The translator and runtime keep routine boundaries replaceable from P0 |
 
 ## Comanche's front end (P3)
@@ -59,7 +59,8 @@ they are for the imported back end, which P4 rewrites; the 386 forms run beside 
   `sem.py` docstring lists them).
 - `translator/interp.py`: `State32`, the 386 machine. Segment registers keep a cached base
   and size bit; with CR0.PE set a load reads the descriptor from the GDT in guest memory,
-  sets its accessed bit, and traps on a selector the GDT does not define as a present
+  leaves its accessed bit as it is (the 386 sets it, the reference never does: DOSBox-X's
+  `src/cpu/cpu.cpp` has no such write), and traps on a selector the GDT does not define as a present
   segment of the right type at CPL 0. Segment limits are not checked, as in both
   emulators. Paging, task returns, virtual-8086 mode, privilege changes, LDT selectors
   and null-selector accesses are traps: loud stops the game never reaches.
@@ -92,7 +93,7 @@ below are Comanche's.
   wrote CF through X on every path. A runtime exit inside an instruction (a divide
   fault, a trap) has every flag live. The forms the map does not hold raise.
 - `translator/support386.py`: the segment load (`__sload`, the 386 at CPL 0: real-mode
-  base, or the GDT descriptor's present, type and DPL checks and its accessed bit; a
+  base, or the GDT descriptor's present, type and DPL checks, no accessed-bit write; a
   null DS, ES, FS or GS stops at the load, where the CPU would stop at the access) and
   the FLAGS image (`__flags_word`, `__set_flags_word`).
 - `translator/prog386.py` (`make gen386`): the root as one program, from the P2 map at
@@ -103,7 +104,7 @@ below are Comanche's.
   liveness runs over the blocks, with every flag live at an unknown successor and at
   a poll point. The audit (`tests/audit386.csv`, X-Wing's rule: a count above its
   expectation fails) counts spills by guest operation, full-flag materializations,
-  dispatcher exits, self-modified stops and trace entries. Its exact checks: a poll
+  dispatcher exits, live operands, VGA sites and trace entries. Its exact checks: a poll
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, and every executed start of the map in a block.
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
@@ -117,9 +118,50 @@ below are Comanche's.
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
 The root's numbers (`make gen386`, MEASURED): 4,613 blocks of 33,115 instructions, 666
-poll checks, 377 dispatcher exits, 435 self-modified stops and 55 trace entries (executed
-starts nothing static reaches: handlers the game installs at run time, targets of
-self-modified branches). Most spills are AF's operand byte while AF is live.
+poll checks, 381 dispatcher exits, 435 live operands (the self-modified fields), 331 push
+calls, 73 returns past inline data, 165 VGA sites (86 accesses, 79 string operations) and
+55 trace entries (executed starts nothing static reaches: handlers the game installs at
+run time, targets of self-modified branches). Most spills are AF's operand byte while AF
+is live.
+
+## Comanche's runtime (P5)
+
+Gate 5 ([phases](phases.md)). `src/runtime386/` is the runtime behind the generated
+program's `rt_*` names, on the 386 contract (D5: little-endian guest RAM at a6), with
+`src/platform/host/host386.c` for the host core. It implements the reference's services,
+not the 386's undefined behaviour: where they differ, the reference (DOSBox-X's normal
+core, `cputype 386`, its default S3 Trio) is the ground truth.
+
+- Flags: the IR follows the reference's flag profile where the 386 leaves a flag
+  undefined (`ir.REF_KEPT`, `ref_written`; `interp.status` has the values: logic AF 0;
+  shifts AF 1; shl and shld OF from the operand's and result's top bits at any count; shr
+  OF only at count 1; mul ZF and PF of the product; div and idiv CF, ZF and PF from the
+  remainder and quotient). The lowering writes the same values. Flags neither defines (the
+  BCD forms') still raise when read (`State.noref`).
+- Descriptors: no accessed-bit write, as in the reference. Unicorn's write is excused only
+  at the descriptor a load read (`tests/x86_386.py`; sabotage plants in both machines).
+- DOS (`dos386.c`): INT 21h saves the caller's registers below SP and the PSP's SS:SP as
+  DOSBox-X does, and returns through a frame at SP−6 holding the final flags; a close
+  returns the SFT reference count before it (the game closes handle 2 once, MEASURED AL
+  06h); names lose spaces and quotes (DOS_MakeName without LFN); INT 10h sets mode 12h
+  only, with the reference's BDA and INT 43h.
+- VGA (`vga386.c`): the 165 VGA sites of the map (`tmp/map/vga-sites.csv`, `tools/surface.py`)
+  lower to `rt_vga_ld*`, `rt_vga_st*` and `rt_vga_string`; generated code never touches the
+  window (the host run fails on any access). Unchained planes, latches, write modes 0–3,
+  read modes 0–1, the DAC, and the S3's index decoding (sequencer index & 3Fh, extension
+  registers locked unless seq 08h = 06h). A VGA register read is checked against the
+  model.
+- Interrupts and ports are replayed in host runs (`replay386.c`): each reference
+  interrupt at its poll point, service count and visit; each port read with its value.
+- Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
+  only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
+  `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll
+  return mismatch or any other frame stops (`rt_ret_stop`).
+- `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
+  references (`make host-ref`): every service event's registers, and at each snapshot
+  the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot
+  to m04-attract-external; `tests/host386_sabotage.py` (`make t-sab-host386`) builds six
+  planted runtimes and needs each caught on its milestone.
 
 ## X-Wing's adaptation at 7d52e3c
 

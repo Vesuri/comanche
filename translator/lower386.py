@@ -30,10 +30,10 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .decode import Far, Imm, Insn, Mem, Reg, Rel
-from .ir import FLAG_KINDS, STATUS
+from .ir import FLAG_KINDS, STATUS, ref_written
 from .sem import lift
 
 GREG = {"eax": "d0", "ecx": "d1", "edx": "d2", "ebx": "d3", "esp": "d4", "ebp": "d5",
@@ -128,8 +128,7 @@ def flag_effects(i: Insn, stack: int) -> tuple[set, set, set]:
             reads |= {"CF", "AF"}
         w = set()
         if op.op == "flags":
-            d, u = FLAG_KINDS[op.args[0]]
-            w = set(d) | set(u)
+            w = ref_written(op.args[0])            # REF_KEPT flags pass through
         elif op.op == "setflag" and op.args[0] in ALL:
             w = {op.args[0]}
         elif op.op == "bcd":
@@ -156,7 +155,7 @@ def side_live(i: Insn, stack: int) -> set:
             return set(ALL) - written
         elif not open_to:
             if op.op == "flags":
-                written |= set().union(*FLAG_KINDS[op.args[0]])
+                written |= ref_written(op.args[0])
             elif op.op == "setflag" and op.args[0] in ALL:
                 written.add(op.args[0])
     return set()
@@ -177,6 +176,8 @@ class Ctx:
     x_in: bool = False                         # X = guest CF at entry
     exits: object = None                       # Exits: where transfers go (test or program)
     stats: Counter = field(default_factory=Counter)
+    vga: bool = False                          # a VGA site: memory through the VGA model
+    smc: tuple | None = None                   # a self-modified field: (kind, its EIP, bytes)
 
 
 class TestExits:
@@ -307,6 +308,8 @@ class Lowering:
     def ea(self, m: Mem) -> str:
         """A 68k effective address of the operand's first byte (a0 and d6 may be used to
         form it; a0 then holds it)."""
+        if m.asize == 32 and self.c.smc and self.c.smc[0] == "disp":
+            return self.ea_live(m)
         if m.asize == 32:
             disp = signed(m.disp, 32)
             sb = self.seg_base(m.seg)
@@ -340,8 +343,31 @@ class Lowering:
         self.e(f"lea (0,{sb},d6.l),a0")
         return "(a0)"
 
+    def ea_live(self, m: Mem) -> str:
+        """ea() with the displacement read from the code (a self-modified field): d6 = the
+        little-endian dword at CS:field, a0 = segment base + d6 (+ base)."""
+        self.e("movea.l G_CSH(a6),a0")
+        self.e(f"move.l ({sx(self.c.smc[1])},a0),d6")
+        self.swap("d6", 32)
+        sb = self.seg_base(m.seg)
+        self.e(f"lea (0,{sb},d6.l),a0")
+        if m.base:
+            self.e(f"adda.l {GREG[m.base]},a0")
+        if m.index:
+            return f"(0,a0,{GREG[m.index]}.l{f'*{m.scale}' if m.scale > 1 else ''})"
+        return "(a0)"
+
     def load(self, ea: str, w: int, dst: str) -> str:
-        """The little-endian value at ea into data register dst (low w bits)."""
+        """The little-endian value at ea into data register dst (low w bits). At a VGA
+        site through rt_vga_ld<w> (a0 = the host address, d7 = the value; the VGA window
+        through the VGA model, the rest as memory)."""
+        if self.c.vga:
+            self.e(f"lea {ea},a0")
+            self.e(f"jsr rt_vga_ld{w}")
+            if dst != "d7":
+                self.e(f"move.{SZ[w]} d7,{dst}")
+            self.stats["vga access"] += 1
+            return dst
         self.e(f"move.{SZ[w]} {ea},{dst}")
         self.swap(dst, w)
         return dst
@@ -355,7 +381,16 @@ class Lowering:
             self.e(f"ror.w #8,{r}")
 
     def store(self, ea: str, w: int, src: str, keep: bool = False) -> None:
-        """Data register src's low w bits to ea, little-endian (src swapped back if keep)."""
+        """Data register src's low w bits to ea, little-endian (src swapped back if keep).
+        At a VGA site through rt_vga_st<w> (a0 = the host address, the value on the stack;
+        src is left as it is)."""
+        if self.c.vga:
+            self.e(f"lea {ea},a0")
+            self.e(f"move.l {src},-(a7)")
+            self.e(f"jsr rt_vga_st{w}")
+            self.e("lea 4(a7),a7")
+            self.stats["vga access"] += 1
+            return
         if w == 8:
             self.e(f"move.b {src},{ea}")
             return
@@ -503,6 +538,8 @@ class Lowering:
 
     # -- dispatch ------------------------------------------------------------------
     def lower(self) -> "Lowering":
+        if self.c.smc:
+            self.live_operands()
         op = self.i.op
         fn = getattr(self, "op_" + op, None)
         if fn is None:
@@ -513,6 +550,32 @@ class Lowering:
         if "CF" in self.must | self.may and not self.x_asserted:
             self.x_cf = False
         return self
+
+    def live_operands(self) -> None:
+        """A self-modified instruction (D16, code-writes.csv): the written field is read
+        from guest code memory when the instruction runs. An immediate becomes the bytes
+        at CS:field (add ch,imm8 is add ch,byte [cs:field]; a shift count likewise), a
+        far jump's pointer the m16:16 at CS:field, a displacement a dword load in ea()."""
+        kind, at, n = self.c.smc
+        i = self.i
+        if kind == "disp":
+            if not any(isinstance(o, Mem) and o.asize == 32 for o in i.operands) or n != 4:
+                raise LowerError(f"a live displacement of {n} bytes in {i}")
+            self.stats["live operand"] += 1
+            return
+        new = []
+        for o in i.operands:
+            if kind == "imm" and isinstance(o, Imm):
+                if o.width // 8 != n and not (i.op in ("shl", "shr", "sar") and n == 1):
+                    raise LowerError(f"a live immediate of {n} bytes in {i}")
+                o = Mem(8 * n, "cs", None, None, at, True, 32 if i.bits == 32 else 16)
+            elif kind == "imm" and isinstance(o, Far):
+                if n != 2 or at != i.ip + 1:
+                    raise LowerError(f"a live far offset of {n} bytes in {i}")
+                o = Mem(32, "cs", None, None, at, True, 32 if i.bits == 32 else 16)
+            new.append(o)
+        self.i = replace(i, operands=tuple(new))
+        self.stats["live operand"] += 1
 
     # -- data movement ---------------------------------------------------------------
     def op_mov(self) -> None:
@@ -546,12 +609,16 @@ class Lowering:
             return
         if isinstance(dst, Mem):
             ea = self.ea(dst)
+            if isinstance(src, Imm) and self.c.vga:
+                self.movei(src.value & MASK[w], "d7", w)
+                self.store(ea, w, "d7")
+                return
             if isinstance(src, Imm):
                 v = bswap(src.value, w)
                 self.e(f"move.{SZ[w]} #{hx(v)},{ea}")
                 return
             kind, r, _ = self.reg(src.name)
-            if w == 8 and kind == "d":
+            if w == 8 and kind == "d" and not self.c.vga:
                 self.e(f"move.b {r},{ea}")
                 return
             self.get_reg(src.name, "d7")
@@ -803,8 +870,10 @@ class Lowering:
         logic = op in ("and", "or", "eor", "test")
         carry = op in ("addx", "subx")
         kind = {"add": "add", "addx": "adc", "sub": "sub", "subx": "sbb", "cmp": "sub"}.get(op, "logic")
-        defined = set(FLAG_KINDS[kind][0])
+        defined = ref_written(kind)
         need = self.need(defined)
+        if logic and "AF" in need:
+            self.e("clr.b G_AF(a6)")              # the reference's AF after a logic op
         same = isinstance(dst, Reg) and isinstance(src, Reg) and dst.name == src.name
         if op == "eor" and same and not need:
             k, r, _ = self.reg(dst.name)
@@ -943,6 +1012,11 @@ class Lowering:
                 return f"#{n}"
             self.e(f"moveq #{n},d6")
             return "d6"
+        if isinstance(o, Mem):                     # a live count (self-modified)
+            self.read(o, 8, "d6")
+            self.e("andi.l #$1f,d6")
+            self.e(f"beq {skip}")
+            return "d6"
         self.e("moveq #$1f,d6")
         self.e("and.b d1,d6")
         self.e(f"beq {skip}")
@@ -981,25 +1055,39 @@ class Lowering:
         w = i.width
         if isinstance(cnt, Imm) and not cnt.value & 0x1F:
             return
-        defined = set(FLAG_KINDS[kind][0])
+        defined = ref_written(kind)
         need = self.need(defined)
+        imm = cnt.value & 0x1F if isinstance(cnt, Imm) else None
+        if kind in ("rcl", "rcr") and (imm is None or not imm % (w + 1)):
+            # the reference changes no flag at a count of a multiple of w + 1 (RCLB)
+            raise LowerError(f"{kind} by CL or by a multiple of {w + 1} is not in the map")
         skip = self.local()
         d, back = self.dst_begin(o, w)
         c = self.count(cnt, skip)
         if kind in ("rcl", "rcr"):
             self.x_from_cf()
+        if "AF" in need:
+            self.e("move.b #$10,G_AF(a6)")        # the reference's AF: the count, non-zero
+        keep_a = kind in ("shl", "shr") and "OF" in need
+        if keep_a:
+            self.e(f"move.l {d},-(a7)")           # the operand before, for OF
         self.e(f"{m68}.{SZ[w]} {c},{d}")
         if kind not in ("rol", "ror"):
             # a CL count of 0 skips the shift: X is CF there only if it was before
             self.x_cf = self.x_asserted = isinstance(cnt, Imm) or self.x_before
-        valid = self.SHIFT_CCR[kind]
+        valid = self.SHIFT_CCR[kind] - ({"OF"} if keep_a else set())
         self.ccr = set(valid)
         if "OF" in need and "OF" not in valid:
             self.e("move.w ccr,-(a7)")
-            self.of_shift(kind, d, w)               # d6 bit 1 = OF
+            if keep_a:
+                self.of_ref(kind, d, w, imm)        # d6 bit 1 = OF
+            else:
+                self.of_shift(kind, d, w)           # d6 bit 1 = OF
             self.e("andi.b #$fd,1(a7)")
             self.e("or.b d6,1(a7)")
             self.e("move.w (a7)+,d6")
+            if keep_a:
+                self.e("lea 4(a7),a7")
             self.store_image(need & CC4, defined)
         else:
             self.store_ccr(need & CC4, defined)
@@ -1028,6 +1116,34 @@ class Lowering:
             self.e(f"btst #{w - 1},d6")
             self.e("sne d6")
         self.e("andi.b #2,d6")
+
+    def of_ref(self, kind: str, d: str, w: int, imm) -> None:
+        """d6 bit 1 = the reference's OF of shl or shr at any count (flags.cpp get_OF),
+        with the CCR image at (a7) and the operand before at 2(a7): shl MSB(a ^ r); shr
+        a > the sign bit at a count of 1, else 0 (the 386 has MSB(a) at count 1)."""
+        s = SZ[w]
+        if kind == "shl":
+            self.e(f"move.{s} {6 - w // 8}(a7),d6")
+            self.e(f"eor.{s} {d},d6")
+            self.e("smi d6")
+            self.e("andi.b #2,d6")
+            return
+        zero = self.local()
+        if imm is None:
+            self.e("cmpi.b #1,d6")               # the masked CL count
+            self.e(f"bne.s {zero}")
+        elif imm != 1:
+            self.e("moveq #0,d6")
+            return
+        self.e(f"move.{s} {6 - w // 8}(a7),d6")
+        self.e(f"cmpi.{s} #{hx(1 << (w - 1))},d6")
+        self.e("shi d6")                         # unsigned a > the sign bit
+        self.e("andi.b #2,d6")
+        done = self.local()
+        self.e(f"bra.s {done}")
+        self.at(zero)
+        self.e("moveq #0,d6")
+        self.at(done)
 
     def store_image(self, flags: set, defined: set) -> None:
         """Store `flags` (of CF OF ZF SF) from a CCR image in d6."""
@@ -1061,12 +1177,15 @@ class Lowering:
         n = cnt.value & 0x1F
         if not n:
             return
-        defined = set(FLAG_KINDS["shld"][0])
+        defined = ref_written("shld")
         need = self.need(defined)
-        if n != 1:
-            need.discard("OF")                    # undefined
+        if "AF" in need:
+            self.e("clr.b G_AF(a6)")              # the reference's AF after shld
         d, back = self.dst_begin(o, 32)
         k, r, _ = self.reg(src.name)
+        keep_a = "OF" in need and n != 1
+        if keep_a:
+            self.e(f"move.l {d},-(a7)")           # the operand before, for OF
         if k != "d":
             self.e(f"move.l {r},d6")
             r = "d6"
@@ -1080,7 +1199,13 @@ class Lowering:
             self.e("andi.b #$0c,d6")
             self.e("andi.w #1,(a7)")
             self.e("or.w d6,(a7)")
-            if "OF" in need:                      # count 1: OF = MSB(r) ^ CF = N ^ C
+            if keep_a:                            # any count: OF = MSB(a ^ r)
+                self.e("move.l 2(a7),d6")
+                self.e(f"eor.l {d},d6")
+                self.e("smi d6")
+                self.e("andi.b #2,d6")
+                self.e("or.b d6,1(a7)")
+            elif "OF" in need:                    # count 1: OF = MSB(r) ^ CF = N ^ C
                 self.e("btst #3,1(a7)")
                 self.e("sne d6")
                 self.e("btst #0,1(a7)")
@@ -1091,6 +1216,8 @@ class Lowering:
                 self.e("andi.b #2,d6")
                 self.e("or.b d6,1(a7)")
             self.e("move.w (a7)+,d6")
+            if keep_a:
+                self.e("lea 4(a7),a7")
             self.store_image(need & CC4, defined)
         if "PF" in need:
             self.pf(d)
@@ -1110,7 +1237,7 @@ class Lowering:
         i = self.i
         o = i.operands[0]
         w = i.width
-        need = self.need(FLAG_KINDS["imul" if sign else "mul"][0])
+        need = self.need(ref_written("imul1" if sign else "mul"))
         u = "s" if sign else "u"
         if w == 32:
             s = self.alu_src(o, 32, "d7", True)
@@ -1124,6 +1251,8 @@ class Lowering:
                 else:
                     self.e("tst.l d2")
                 self.cf_of_from_ne()
+                self.mul_ref(need, sign, "l", "d0", ["move.l d0,d6", "eor.l d2,d6", "move.l d6,d7",
+                                                      "swap d7", "eor.w d7,d6"])
             return
         if w == 16:
             self.read(o, 16, "d7")
@@ -1140,6 +1269,7 @@ class Lowering:
                 else:
                     self.e("tst.w d6")
                 self.cf_of_from_ne()
+                self.mul_ref(need, sign, "w", "d0", ["move.l d7,d6", "swap d6", "eor.w d7,d6"])
             return
         self.read(o, 8, "d7")
         if sign:
@@ -1162,6 +1292,32 @@ class Lowering:
                 self.e("move.w d7,d6")
                 self.e("lsr.w #8,d6")
             self.cf_of_from_ne()
+            self.mul_ref(need, sign, "b", "d0", ["move.w d7,d6", "lsr.w #8,d6", "eor.b d7,d6"])
+
+    def mul_ref(self, need: set, sign: bool, s: str, low: str, fold: list[str]) -> None:
+        """The reference's flags past CF and OF (instructions.h MULB..IMULD): mul ZF of
+        the low half and PF over the whole product (`fold` leaves a byte of its parity
+        in d6); the one-operand imul ZF and SF of the low half. d6 and d7 are free."""
+        if sign and need & {"ZF", "SF"}:
+            self.e(f"tst.{s} {low}")
+            self.e("move.w ccr,d6")
+            self.e("andi.b #$0c,d6")
+            self.e("andi.b #$f3,G_FL+1(a6)")
+            self.e("or.b d6,G_FL+1(a6)")
+        if not sign and "PF" in need:
+            for x in fold:
+                self.e(x)
+            if s != "b":
+                self.e("move.w d6,d7")
+                self.e("lsr.w #8,d7")
+                self.e("eor.b d7,d6")
+            self.pf("d6")
+        if not sign and "ZF" in need:
+            self.e(f"tst.{s} {low}")
+            self.e("seq d6")
+            self.e("andi.b #4,d6")
+            self.e("andi.b #$fb,G_FL+1(a6)")
+            self.e("or.b d6,G_FL+1(a6)")
 
     def cf_of_from_ne(self) -> None:
         """CF = OF = the CCR's Z clear (the product does not fit)."""
@@ -1215,6 +1371,8 @@ class Lowering:
             self.e(f"beq {fault}")
             self.e(f"div{u}.l {s},d2:d0")
             self.e(f"bvs {fault}")
+            self.div_ref("l", "d2", ["move.l d2,d6", "eor.l d0,d6", "move.l d6,d7", "swap d7",
+                                     "eor.w d7,d6", "move.w d6,d7", "lsr.w #8,d7", "eor.b d7,d6"])
             return
         if w == 16:
             self.read(o, 16, "d6")
@@ -1228,6 +1386,8 @@ class Lowering:
             self.e("move.w d7,d0")
             self.e("swap d7")
             self.e("move.w d7,d2")
+            self.div_ref("w", "d2", ["move.w d2,d6", "eor.w d0,d6", "move.w d6,d7", "lsr.w #8,d7",
+                                     "eor.b d7,d6"])
             return
         self.read(o, 8, "d6")
         self.e("tst.b d6")
@@ -1252,6 +1412,38 @@ class Lowering:
         self.e("move.b d7,d0")
         self.e("swap d7")
         self.e("bfins d7,d0{16:8}")
+        self.div_ref("b", "d7", ["move.b d7,d6", "eor.b d0,d6"])
+
+    def div_ref(self, s: str, rem: str, fold: list[str]) -> None:
+        """The reference's flags after div and idiv (instructions.h DIVB..IDIVD): CF =
+        the remainder's low two bits are 01 or 10, ZF = remainder 0 and the quotient
+        odd, PF the even parity of remainder and quotient together (`fold` leaves a byte
+        of it in d6), AF = SF = OF = 0. The quotient is in d0, the remainder in `rem`."""
+        need = self.need(ref_written("div"))
+        if not need:
+            return
+        if "PF" in need:
+            for x in fold:
+                self.e(x)
+            self.pf("d6")
+        if "AF" in need:
+            self.e("clr.b G_AF(a6)")
+        if need & CC4:
+            nz, done = self.local(), self.local()
+            self.e("moveq #0,d6")
+            self.e(f"move.{s} {rem},d7")
+            self.e(f"bne.s {nz}")
+            self.e("btst #0,d0")
+            self.e(f"beq.s {done}")
+            self.e("moveq #4,d6")                 # Z
+            self.e(f"bra.s {done}")
+            self.at(nz)
+            self.e("addq.b #1,d7")                # (rem + 1) & 2: rem & 3 is 1 or 2
+            self.e("lsr.b #1,d7")
+            self.e("andi.b #1,d7")
+            self.e("move.b d7,d6")                # C
+            self.at(done)
+            self.e("move.b d6,G_FL+1(a6)")
 
     # -- strings -----------------------------------------------------------------------------
     def op_movs(self) -> None:
@@ -1272,8 +1464,24 @@ class Lowering:
     def op_outs(self) -> None:
         self.string()
 
+    def vga_string(self) -> None:
+        """A string op at a VGA site: rt_vga_string runs it whole (each byte in the VGA
+        window through the VGA model, the rest as memory), d6 = op 0 movs 1 stos | width
+        in bytes << 4 | rep << 8 | 32-bit addresses << 9 | the source segment << 12."""
+        i = self.i
+        if i.op not in ("movs", "stos") or getattr(i, "rep", None) not in (None, "rep"):
+            raise LowerError(f"{i.op} with {getattr(i, 'rep', None)} at a VGA site")
+        src = SREGS.index(i.seg or "ds")
+        d = (i.op == "stos") | (i.width // 8) << 4 | (i.rep == "rep") << 8 | (i.asize == 32) << 9 | src << 12
+        self.e(f"move.l #{hx(d)},d6")
+        self.e("jsr rt_vga_string")
+        self.stats["vga string"] += 1
+
     def string(self) -> None:
         i = self.i
+        if self.c.vga:
+            self.vga_string()
+            return
         op, w, aw = i.op, i.width, i.asize
         k = w // 8
         src = i.seg or "ds"
@@ -1687,7 +1895,7 @@ FUSE_READERS = ("jcc", "setcc")
 
 
 def lower_run(insns, tag: str, stack: int, live_end=ALL, exits=None,
-              stats: Counter | None = None) -> tuple[list[str], list[str]]:
+              stats: Counter | None = None, vga=frozenset(), fields=None) -> tuple[list[str], list[str]]:
     """A straight-line run (each instruction's fall-through is the next): (lines, cold).
     Flags live at the end: live_end; a setter followed by a fusing reader leaves the
     reader's flags in the CCR when its lowering keeps them there."""
@@ -1708,13 +1916,15 @@ def lower_run(insns, tag: str, stack: int, live_end=ALL, exits=None,
         if nxt is not None and nxt.op in FUSE_READERS:
             r, _, _ = flag_effects(nxt, stack)
             if r and r <= CC4:
-                trial = lower(i, Ctx(lab, stack, frozenset(lives[k + 1]), ccr, x, exits, Counter()))
+                trial = lower(i, Ctx(lab, stack, frozenset(lives[k + 1]), ccr, x, exits, Counter(),
+                                     i.ip in vga, (fields or {}).get(i.ip)))
                 if r <= trial.ccr:
                     lw = trial
                     stats.update(trial.stats)
                     stats["fused setter"] += 1
         if lw is None:
-            lw = lower(i, Ctx(lab, stack, frozenset(lives[k]), ccr, x, exits, stats))
+            lw = lower(i, Ctx(lab, stack, frozenset(lives[k]), ccr, x, exits, stats, i.ip in vga,
+                              (fields or {}).get(i.ip)))
         lines.append(f"{lab}:")
         lines += lw.out
         cold += lw.cold

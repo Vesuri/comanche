@@ -38,23 +38,27 @@ Steps 1–10 are done:
   corpora match Unicorn's x86 on Unicorn's 68020 (`tests/m68k_386.py`, 84,771 cases).
   `make gen386` generates the root as one program (4,613 blocks, every executed start
   covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
-  block matches the oracle from random states (`tests/m68k_prog386.py`, 12,546 cases).
+  block matches the oracle from random states (`tests/m68k_prog386.py`, 13,838 cases, the
+  self-modified fields random).
   The sabotage catches one plant per opcode (274), 20 targeted plants, 9 program plants
   and 4 audit plants.
 
 P5 (step 11), the first vertical slice, is in progress. Done: the host references
-(`make host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)). Left, with
-what P4 leaves:
-- the runtime behind the generated program's names (`rt_int`, `rt_fault`, `rt_halt`,
-  `rt_poll`, `rt_dispatch_*` over `__leaders`, `rt_ret_mismatch`, `rt_unmapped`,
-  `rt_trap`, the ports), on the 386 contract (D5);
-- the 433 self-modified instructions, now loud stops (`rt_smc`, D16);
-- the LZEXE stub, outside the program;
-- X-Wing's back end and its corpora ([upstream](upstream.md#deferred));
-- the VGA model (unchained planes, latches, the DAC) behind the VGA sites;
-- the host lockstep against the host references to m04-attract-external;
-- the asynchronous IRQ0 and its footprint proof;
-- the replay on the 68030 model: RAM and the shown frame at the named point.
+(`make host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on
+the 386 contract and the host lockstep from m01-boot to m04-attract-external, the
+attract-flight frame among its snapshots (`make t-host386`, `t-sab-host386`;
+[translator design](translator-design.md#comanches-runtime-p5)). Left:
+- the asynchronous IRQ0 and its footprint proof: the handler at (root, 3530h) with its
+  sound tick through [2C76Ch] ((root, 2D4C6h), (root, 2D6C2h)), the gameport and the
+  attribute controller's panning write. Main code shares its variables (19E48h–19E53h,
+  19E6Ch, 19E7Ch–19E85h; e.g. the page flip's read and reset of the tick count at
+  (root, 17425h), (root, 1742Fh), the `or` at (root, 1A577h)); an x86 instruction is
+  atomic to the interrupt but its little-endian lowering is not (a dword `inc` is load,
+  swap, add, swap, store), so each such access needs the tick held off for its
+  instruction;
+- the replay on the 68030 model: RAM and the shown frame at the named point, with the
+  Amiga platform on the 386 runtime;
+- X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
 that adapts it. The efficiency rules F1–F11

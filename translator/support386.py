@@ -40,7 +40,7 @@ SLOAD = r"""
 ; Real mode (CR0.PE clear): base selector * 16, the size bit kept. Protected mode: the
 ; GDT descriptor, which must be present and usable (code at DPL 0 for CS, conforming or
 ; not; writable data at DPL 0 for SS; data or readable code otherwise); its accessed bit
-; is set. An LDT or RPL
+; is left as it is, as the reference does (DOSBox-X never sets it). An LDT or RPL
 ; selector, one past the GDT limit, an unusable descriptor and a null selector stop
 ; through rt_trap (the caller set G_EIP): the CPU allows a null DS, ES, FS or GS until an
 ; access, the port stops at the load. Sets the selector, host base (a6 + base) and size
@@ -124,10 +124,6 @@ __sload:
 	btst	#1,d2
 	beq	.trap
 .ok:
-	btst	#0,d1
-	bne.s	.acc
-	bset	#0,5(a0)
-.acc:
 	moveq	#0,d0
 	move.b	7(a0),d0
 	lsl.l	#8,d0

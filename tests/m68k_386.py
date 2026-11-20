@@ -10,10 +10,11 @@ every flag live at the end), assembled with vasm in batches and run on the 68020
 the same guest memory: a6 = GUEST, guest linear L at host GUEST + L, pages mapped on first
 touch with the case's background; the selectors' bases in the state block and a1-a3 as
 the x86 side caches them. The 68k side never sees the x86 results; the IR only supplies
-the undefined-flag mask and the trap cases.
+the undefined-flag mask, the reference's values of the flags the 386 leaves undefined
+(DOSBox-X's, translator/ir.py REF_KEPT) and the trap cases.
 
-Compared: the eight 32-bit registers, the six selectors, EIP, CR0, GDTR, IDTR, the defined
-flags, FLAGS bits 12-14, every byte either side wrote, the OUT sequence, the interrupt or
+Compared: the eight 32-bit registers, the six selectors, EIP, CR0, GDTR, IDTR, the flags
+the 386 defines (with Unicorn) and those it does not (with the reference), FLAGS bits 12-14, every byte either side wrote, the OUT sequence, the interrupt or
 fault, and a trap (the IR's stops: rt_trap at the instruction Unicorn raises at). Not
 compared, counted: a case touching the harness's own memory (its code, stubs, stack or
 state block, at linear GUEST-relative addresses), a block whose stack size changes before
@@ -51,7 +52,7 @@ STUB, STACK, CODE = 0x00300000, 0x00380000, 0x00400000
 STATE_PAGE = GUEST - 0x1000
 # exits (the program mode's runtime stops among them: tests/m68k_prog386.py), then ports
 STUBS = ("T_JUMP", "T_CALL", "T_RET", "T_FAR", "T_INT", "T_FAULT", "T_HALT", "T_END", "T_LEADER", "rt_trap",
-         "rt_ret_mismatch", "rt_poll", "rt_smc", "rt_unmapped",
+         "rt_ret_mismatch", "rt_ret_stop", "rt_poll", "rt_unmapped",
          "rt_in8", "rt_in16", "rt_in32", "rt_out8", "rt_out16", "rt_out32")
 STUB_AT = {n: STUB + 4 * k for k, n in enumerate(STUBS)}
 PORT = ("rt_in", "rt_out")
@@ -302,6 +303,10 @@ class Harness(X.Harness):
         text = [f"{tag}:"] + lines + [f"{tag}_end:", f"\tmove.l #{L.hx(end)},d7", "\tjmp T_END"] + cold
         expect = {"regs": {k: out[k] for k in X.R32 + X.SREGS + ("cr0", "gdtb", "gdtl", "idtb", "idtl")},
                   "eip": out["eip"], "fl": fl, "undef": set(s.undef), "umem": dict(umem),
+                  # where the 386 leaves a flag undefined, the reference's value (the IR's)
+                  "ref": {x: s.flags[x] for x in s.undef - s.noref},
+                  # loaded descriptors' access bytes: the IR's (the reference sets no accessed bit)
+                  "acc": {a: s.load_lin(a, 8) for a in s.accessed},
                   "uwrites": set(uwrites), "ints": list(ints[:1]), "outs": list(outs),
                   "err": err, "trap": trap,
                   # Unicorn's own descriptor writes (the accessed bit) reach no write hook
@@ -375,7 +380,10 @@ class Harness(X.Harness):
             diffs.append(f"eip 68k={info['d7']:x} ({stop}) uc={ex['eip']:x}")
         fl = ex["fl"]
         for x in FLAGS:
-            if x not in ex["undef"] and f[x] != fl >> FLAG_BIT[x] & 1:
+            if x in ex["ref"]:
+                if f[x] != ex["ref"][x]:
+                    diffs.append(f"{x} 68k={f[x]} reference={ex['ref'][x]}")
+            elif x not in ex["undef"] and f[x] != fl >> FLAG_BIT[x] & 1:
                 diffs.append(f"{x} 68k={f[x]} uc={fl >> FLAG_BIT[x] & 1}")
         if (info["fx"] >> 12) & 7 != (fl >> 12) & 7:
             diffs.append(f"flags[14:12] 68k={info['fx'] >> 12 & 7} uc={fl >> 12 & 7}")
@@ -386,7 +394,7 @@ class Harness(X.Harness):
             diffs.append(f"out 68k={self.m.outs} uc={ex['outs']}")
         init = None
         for a in sorted(self.m.writes | ex["uwrites"]):
-            want = ex["umem"].get(a, ex["peek"].get(a))
+            want = ex["acc"].get(a, ex["umem"].get(a, ex["peek"].get(a)))
             if want is None:
                 if init is None:
                     init = Sparse(self.bg)
