@@ -20,7 +20,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 
 | # | Decision | X-Wing | Comanche |
 |---|---|---|---|
-| D1 | Calls and returns | Guest stack byte-exact; guest call is `jsr`, return checks the popped IP or CS:IP against the return site | Kept. 32-bit near calls push and check a 4-byte EIP (P3, P4) |
+| D1 | Calls and returns | Guest stack byte-exact; guest call is `jsr`, return checks the popped IP or CS:IP against the return site | Kept. 32-bit near calls push a 4-byte EIP (P3's IR); the return check is P4's |
 | D2 | Overlays | X-Wing's own overlay manager runs translated; dispatch rows follow its residency | Changed: none. One load image, a 16-bit stub and a 32-bit protected-mode segment ([source inventory](source-inventory.md)); a dispatch row naming an overlay stops (`machine.c`) |
 | D3 | Segments | All computed: ES/SS/DS bases in a1–a3, biased, rebuilt on every segment write | Changed (P2–P4): the stub keeps real-mode segments; the 32-bit segment runs on protected-mode selectors whose bases come from the extender's GDT (MEASURED: selector 20h based at image offset 1800h). Flat code needs no per-access base where the selector's base is constant |
 | D4 | Registers | Fixed program-wide mapping; SP/BP mirrored as offset ^ 7FFFh; upper words undefined | Changed (P4): 32-bit registers are held whole; the SP/BP mirror is re-decided under the little-endian contract |
@@ -30,13 +30,53 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 | D8 | Interrupts | Asynchronous IRQ0 at the CIA-B tick when IF is set, proved disjoint by `translator/irq.py`; sync points in sync builds only | Kept as a mechanism. The handlers are the protected-mode IDT gates and the real-mode reflector mapped in P2 |
 | D9 | Display | The code that writes A000h and the per-frame call found in P2; Kalms c2p into two Chip bitmaps | Changed: the frame boundary is the page flip at (root, 17411h–174A3h) (MEASURED); the game copies a finished system-memory frame to unchained VGA at (root, 0939Fh) and (root, 09435h), which c2p replaces ([feasibility](feasibility.md#where-the-time-goes-open-work-4a-4e)). Settled in P2 |
 | D10 | Sound | `ADLIB.IMS` translated for music and FM effects; additive channels re-hosted; Sound Blaster PCM through a DSP/DMA/IRQ model | Changed: the game's own OPL code (388h) re-hosted to Paula with SWOTL's re-hoster, and Sound Blaster digital effects through Wing Commander 2's DSP/DMA/IRQ 7 model (owner, 2026-11-19). Neither is imported in P0: X-Wing's audio is left out until P7 |
-| D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; 32-bit ECX/ESI/EDI forms in P3 |
+| D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; the IR's count and index registers follow the address size (CX or ECX, SI/DI or ESI/EDI; P3), the fast paths are P4's |
 | D12 | Translator language | Python | Kept |
-| D13 | Decoder | Own, cross-checked with Capstone; the 80186 forms decoded, 186+ others raise | Changed (P3): the 386 forms, 66h/67h prefixes, SIB addressing and 32-bit default code segments the census found (MEASURED: 570 386-only instructions in the segment, 267 in the stub, no x87) |
+| D13 | Decoder | Own, cross-checked with Capstone; the 80186 forms decoded, 186+ others raise | Changed (P3): a 386 decoder beside X-Wing's, by code size (16 or 32): 66h/67h, FS/GS, SIB and the 0Fh forms the map holds; the 386 forms the map does not hold raise ([below](#comanches-front-end-p3)) |
 | D14 | 68k oracle | Unicorn 68020 | Kept |
 | D15 | Memory | 68030 minimum, 68040 recommended, 8 MB Fast | Changed: 68030 minimum, AGA, 8 MB Fast RAM (owner, 2026-11-19); guest memory is 1 MB plus HMA plus the extender's XMS block (3,008 KB on the reference), sized in P5 |
 | D16 | Self-modified code | Regions found in the map; run-time cell walk with an exact cell cache; everything else stops | Kept as a mechanism; Comanche's code writes come from its P2 map |
 | D17 | Hand-optimised routines | Native routines only through `annotations/hle.csv` with a reason and an oracle | Changed: planned (owner, 2026-11-19). The generated code is the baseline; a routine the target profile prices (F9) may be replaced by hand-written 68k, entered through `annotations/hle.csv` with its reason and validated against the original's state at the routine's boundary. The translator and runtime keep routine boundaries replaceable from P0 |
+
+## Comanche's front end (P3)
+
+Gate 3 ([phases](phases.md)). X-Wing's real-mode decoder, lifting and interpreter stay as
+they are for the imported back end, which P4 rewrites; the 386 forms run beside them.
+
+- `translator/decode.py`: `decode(code, ip, pos, bits)` with the code segment's size.
+  It decodes X-Wing's 8086/80186 set at either size plus what the P2 map holds: the
+  operand- and address-size prefixes, FS and GS, ModRM with SIB and 32-bit
+  displacements, jcc rel16/32, setcc, movzx, movsx, shld (32-bit), push/pop FS/GS, outs,
+  cwde/cdq, pushfd/popfd/iretd, sgdt/sidt/lgdt/lidt, clts and mov to and from CR0. Other
+  386 forms (enter, pusha/popa, bound, arpl, ins, lss/lfs/lgs, bt*, bs*, shrd,
+  `imul r, r/m`, other control registers, x87, LOCK) raise.
+- `translator/sem.py`, `ir.py`: the 386 IR names registers at their width, reads segment
+  bases through `base`, loads segment registers through `sload` and addresses memory
+  linearly (`loadl`, `storel`). The stack segment's size (SS's B bit) is an argument of
+  `lift`, not part of the instruction: the extender runs 16-bit code on both 16- and
+  32-bit stacks (selectors 18h and 08h, [static map](static-map.md)). Where the 386, the
+  reference's normal core and Unicorn differ, the IR follows the reference (the
+  `sem.py` docstring lists them).
+- `translator/interp.py`: `State32`, the 386 machine. Segment registers keep a cached base
+  and size bit; with CR0.PE set a load reads the descriptor from the GDT in guest memory,
+  sets its accessed bit, and traps on a selector the GDT does not define as a present
+  segment of the right type at CPL 0. Segment limits are not checked, as in both
+  emulators. Paging, task returns, virtual-8086 mode, privilege changes, LDT selectors
+  and null-selector accesses are traps: loud stops the game never reaches.
+- `tests/test_decode386.py`: every decoded start of the map (33,606: 649 real-mode, 469
+  16-bit and 32,488 32-bit protected-mode) and the opcode space at both sizes match
+  Capstone. Capstone's own deviations are named in the test.
+- `tests/x86_386.py`: the differential against Unicorn's x86-16 engine (real mode) and its
+  x86-32 engine (16- and 32-bit protected mode under Comanche's GDT). Its corpora are the
+  map's 666 instruction forms, random encodings in each mode, boundary cases and blocks of
+  2–8 map instructions. Memory outside a case's patches is an address-dependent
+  background, so a load from a wrong address reads another byte. Unicorn's deviations
+  from the 386 and DOSBox-X are counted, not compared (`oracle_deviation`).
+- `tests/x86_386_sabotage.py`: one plant per opcode the map holds (274 by code size: that
+  opcode's result perturbed in the IR) and 16 targeted plants in the decoder, the
+  semantics and the machine model. Each must be caught.
+
+The root enters the translator's scope (`image.py`, `cfg.py`) with the back end in P4.
 
 ## X-Wing's adaptation at 7d52e3c
 

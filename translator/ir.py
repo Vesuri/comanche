@@ -26,6 +26,14 @@ Exits (end the instruction; without one it falls through to the next IP):
   iret seg ip | int vector ip | fault vector | halt |
   trap (TF set by POPF/IRET: a loud stop, no single-step delivery)
 Call/return exits carry targets only; the stack traffic is explicit ops.
+
+The 386 forms (translator/sem.py, decode with `bits`) name registers at their width
+(eax, ax, al; cr0, gdtb, gdtl, idtb, idtl) and add:
+  base sreg (the segment register's cached base, w=32) | loadl base off (linear
+  (base + off) mod 2^32)
+  storel base off v w | sload sreg v (a segment register load: real mode base v*16,
+  protected mode the GDT descriptor; an undefined selector is a trap)
+Far exits load CS the same way. Widths reach 64 bits for 32-bit products and dividends.
 """
 
 from __future__ import annotations
@@ -50,6 +58,8 @@ FLAG_KINDS = {
     "shl": (ALL - {"AF"}, {"AF"}), "shr": (ALL - {"AF"}, {"AF"}), "sar": (ALL - {"AF"}, {"AF"}),
     "rol": ({"CF", "OF"}, set()), "ror": ({"CF", "OF"}, set()),
     "rcl": ({"CF", "OF"}, set()), "rcr": ({"CF", "OF"}, set()),
+    # shld (count 1-31): OF unless count 1 is refined by the interpreter
+    "shld": (ALL - {"AF"}, {"AF"}),
 }
 
 EXITS = {"jump", "jumpf", "call", "callf", "ret", "retf", "iret", "int", "fault", "halt", "trap"}

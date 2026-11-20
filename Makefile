@@ -140,14 +140,15 @@ INSPECT_IN = --input tools/inspect_disks.py --input tools/unlzexe.py --input too
 # RUN name, command[, extra ledger arguments]
 RUN = @$(ENV) python3 tools/ledger.py run $(1) $(LEDGER_IN) $(3) -- $(2)
 
-# make test (P0: the synthetic corpora; the game's forms and blocks join in P3). The
-# boundary corpus and the RETF oracle need make dos-oracle.
+# make test: X-Wing's real-mode corpora (synthetic, P0) and the 386 forms of Comanche's
+# map (P3; tests/x86_386.py, test_decode386.py: they need make map). The boundary corpus
+# and the RETF oracle need make dos-oracle.
 # The boundary corpus does not shard (its cases are one list): one run, about 10 min.
 X86_TESTS = t-decode t-x86-space t-x86-boundary t-oracle-boundary t-oracle-exception-writes \
-	t-dosbox-retf
+	t-dosbox-retf t-decode386 t-x86-386
 M68K_TESTS = t-m68k-space t-m68k-boundary t-blocks t-guards
 UNIT_TESTS = t-ledger t-inspect
-SAB_TESTS = t-sab-x86 t-sab-m68k t-sab-oracle-boundary t-sab-oracle-exception-writes \
+SAB_TESTS = t-sab-x86 t-sab-x86-386 t-sab-m68k t-sab-oracle-boundary t-sab-oracle-exception-writes \
 	t-sab-dosbox-retf t-sab-ledger t-sab-inspect
 
 gen:
@@ -182,6 +183,15 @@ t-sab-dosbox-retf:
 	$(call RUN,sabotage-dosbox-retf,python3 tests/test_dosbox_retf.py --sabotage,$(ORACLE_IN))
 t-sab-x86:
 	$(call RUN,sabotage-x86,python3 tests/x86_sabotage.py,$(ORACLE_IN))
+# The 386 forms: the map's decoded code (make map) and the root's bytes.
+MAP386_IN = --input tmp/map/COMANCHE.EXE.cls --input tmp/map/modes.bin --input tmp/map/stub.cls \
+	--input tools/sweep.py --input tools/root_model.py --input tools/unlzexe.py
+t-decode386:
+	$(call RUN,decode386,python3 tests/test_decode386.py,$(MAP386_IN))
+t-x86-386:
+	$(call RUN,x86-386,python3 tests/x86_386.py,$(MAP386_IN))
+t-sab-x86-386:
+	$(call RUN,sabotage-x86-386,python3 tests/x86_386_sabotage.py,$(MAP386_IN))
 t-m68k-space:
 	$(call RUN,m68k-space,python3 tests/m68k_diff.py --only space --shard 0/1)
 # The boundary shard records its x86 side for the 68020 plants.

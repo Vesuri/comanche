@@ -2,7 +2,7 @@
 
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
-harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–8 of the plan
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–9 of the plan
 (`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
@@ -13,7 +13,9 @@ measurements are in `docs/feasibility.md`. The owner chose little-endian guest R
 back on the 68030 model (`make smoke`). P1's reference loop reaches eleven milestones from
 boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
 static map agrees with their traces, maps the extender and the surface, and freezes the
-sync set (`make map`, `docs/static-map.md`). Next is P3, x86 semantics. Read
+sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode
+of the map, clean against Capstone and Unicorn with a planted defect per opcode
+(`make test`, `make test-sabotage`). Next is P4, the 68020 back end. Read
 `docs/open-work.md` first.
 
 ## Rules
