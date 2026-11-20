@@ -28,6 +28,11 @@ Checks per milestone:
   manifest/milestones.sha256 (`--print-manifest` prints them instead). Equal pins in
   separate runs prove the runs repeat byte-exactly.
 
+--host records the host references instead (gate 5, tests/host386.py): interrupts only at
+the frozen poll points (tmp/map/poll-points.csv), every 3DAh read (retrace.csv) and every
+other port read (port-reads.csv) logged, the pins in manifest/host-milestones.sha256, and
+the runs kept as ref/dosbox/runs/host-<milestone>.
+
 The instruction count is reported only. A passing milestone's run directory is removed
 (about 25 MB each) unless --keep; a failing one stays for diagnosis.
 tools/test_reference.py plants defects into these checks.
@@ -51,6 +56,8 @@ import comanche_model as M
 REPO = Path(__file__).resolve().parent.parent
 TABLE = REPO / 'reference/milestones.csv'
 PINS = REPO / 'manifest/milestones.sha256'
+HOST_PINS = REPO / 'manifest/host-milestones.sha256'
+POLLS = REPO / 'tmp/map/poll-points.csv'
 RUNS = REPO / 'ref/dosbox/runs'
 SITES = {'entry': 'COMANCHE.EXE+9bc', 'pm': 'COMANCHE.EXE+2d38',
          'frame': 'COMANCHE.EXE+17408', 'keys': 'COMANCHE.EXE+1a252'}
@@ -160,7 +167,12 @@ def main() -> int:
     ap.add_argument('--keep', action='store_true', help='keep the run directories of passing milestones')
     ap.add_argument('--pins', type=Path, default=PINS, help='the pin file to compare with')
     ap.add_argument('--read-watch', help='pc_run.py --read-watch for every run (make map-corpus)')
+    ap.add_argument('--host', action='store_true', help='the host references (gate 5)')
     args = ap.parse_args()
+    if args.host:
+        args.name, args.keep = args.name or 'host', True
+        if args.pins == PINS:
+            args.pins = HOST_PINS
     with TABLE.open() as f:
         rows = {r['name']: r for r in csv.DictReader(f)}
     names = args.only or list(rows)
@@ -168,6 +180,11 @@ def main() -> int:
     if unknown:
         ap.error(f"unknown milestones: {' '.join(unknown)}")
     extra = ['--read-watch', args.read_watch] if args.read_watch else []
+    if args.host:
+        extra += ['--polls', str(POLLS), '--retrace', '--port-reads']
+        for n in names:
+            if (RUNS / f'{args.name}-{n}').exists():
+                shutil.rmtree(RUNS / f'{args.name}-{n}')
     base = args.name or 'ms-' + time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:6]
     with ThreadPoolExecutor(args.jobs) as ex:
         results = dict(zip(names, ex.map(lambda n: run(base, rows, n, extra), names)))

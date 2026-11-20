@@ -73,6 +73,8 @@ def main() -> int:
                         help='enable deterministic joystick inputs and record exact gameport accesses')
     parser.add_argument('--retrace', action='store_true',
                         help='record every VGA input status (3DAh) read by module code (trace/retrace.csv)')
+    parser.add_argument('--port-reads', action='store_true',
+                        help='record every port read by module code but 3DAh, in order (trace/port-reads.csv)')
     parser.add_argument('--rep-chunks', action='store_true',
                         help='record the decoder slices of every REP at a poll point (trace/rep.csv)')
     parser.add_argument('--opl', action='store_true',
@@ -101,7 +103,7 @@ def main() -> int:
                COM_FIXED_FILE_CLOCK='1', COM_BIOS_TICKS=str(args.bios_ticks),
                COM_SNAPSHOTS=args.snapshots, COM_EXIT_AFTER=args.exit_after,
                COM_KEYS=args.keys)
-    for var in ('COM_JOYSTICK', 'COM_RETRACE', 'COM_SERVICES', 'COM_OPL', 'COM_PROBES', 'COM_POLLS', 'COM_READ_WATCH',
+    for var in ('COM_JOYSTICK', 'COM_RETRACE', 'COM_SERVICES', 'COM_OPL', 'COM_PROBES', 'COM_POLLS', 'COM_READ_WATCH', 'COM_PORT_READS',
                 'COM_KEY_HOLD', 'COM_REP_CHUNKS', 'COM_SCRIPT', 'COM_WATCH', 'COM_SAMPLE',
                 'COM_SAMPLE_FROM_MS'):
         env.pop(var, None)
@@ -109,6 +111,8 @@ def main() -> int:
         env['COM_JOYSTICK'] = '1'
     if args.retrace:
         env['COM_RETRACE'] = '1'
+    if args.port_reads:
+        env['COM_PORT_READS'] = '1'
     if args.rep_chunks:
         env['COM_REP_CHUNKS'] = '1'
     if args.services:

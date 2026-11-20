@@ -30,7 +30,9 @@ fi
 [ -f configure ] || ./autogen.sh
 [ -f Makefile ] || ./configure --enable-sdl2 --disable-sdl2test --disable-sdl --disable-sdltest \
 	--prefix="$SRC/local"
-make -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
+# at most half the cores, at nice 10 (AGENTS.md)
+NCPU=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+nice -n 10 make -j"${JOBS:-$(( (NCPU + 1) / 2 ))}"
 mkdir -p "$REPO/tools/vendor"
 ln -sfn "$SRC" "$REPO/tools/vendor/dosbox-x"
 echo "BUILD PASS: $SRC/src/dosbox-x"

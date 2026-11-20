@@ -42,13 +42,19 @@ Steps 1–10 are done:
   The sabotage catches one plant per opcode (274), 20 targeted plants, 9 program plants
   and 4 audit plants.
 
-Next is P5 (step 11), the first vertical slice. P4 leaves it:
+P5 (step 11), the first vertical slice, is in progress. Done: the host references
+(`make host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)). Left, with
+what P4 leaves:
 - the runtime behind the generated program's names (`rt_int`, `rt_fault`, `rt_halt`,
   `rt_poll`, `rt_dispatch_*` over `__leaders`, `rt_ret_mismatch`, `rt_unmapped`,
   `rt_trap`, the ports), on the 386 contract (D5);
 - the 433 self-modified instructions, now loud stops (`rt_smc`, D16);
 - the LZEXE stub, outside the program;
-- X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).
+- X-Wing's back end and its corpora ([upstream](upstream.md#deferred));
+- the VGA model (unchained planes, latches, the DAC) behind the VGA sites;
+- the host lockstep against the host references to m04-attract-external;
+- the asynchronous IRQ0 and its footprint proof;
+- the replay on the 68030 model: RAM and the shown frame at the named point.
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
 that adapts it. The efficiency rules F1–F11

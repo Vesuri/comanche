@@ -217,7 +217,7 @@ The checks:
 
 A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.py`) plants
 13 defects into copies of real runs and requires each to be caught. The whole set takes
-45 s with one job per core (MEASURED, its ledger record).
+69 s with jobs on half the cores (MEASURED, its ledger record).
 
 | Milestone | Reached by | Scene (VRAM rendered with `tools/snap_png.py`) |
 |---|---|---|
@@ -275,3 +275,24 @@ every snapshot after that must match:
 So a 32-bit offset is (root, EIP + 1800h). Every IDT gate is a 32-bit interrupt gate into
 20h or, once the game installs them, a 16-bit interrupt gate into 10h, and each targets the
 image.
+
+## The host references (gate 5)
+
+`make host-ref` (`tools/reference.py --host`) records m01-boot to m04-attract-external as
+the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
+- hardware interrupts only at the frozen poll points (`COM_POLLS`), each logged as an
+  `irq` event with its service-event index and the poll point's visits since that event;
+- every 3DAh read (`retrace.csv`) and every other port read by module code
+  (`port-reads.csv`, `tools/patches/dosbox-x-com-port-reads.patch`), as runs in order;
+- the service log (`svc`, `svc_ret`) and the file reads, as in gate 1.
+
+Their RAM, VRAM and DAC pins are `manifest/host-milestones.sha256`; two recordings under
+different names gave all 11 pins equal (MEASURED). The game runs with interrupts gated
+this way. In m04-attract-external (MEASURED): 3,813 interrupts at poll points (3,542
+IRQ0, 271 IRQ7), 849 service events each way, 2,333 port-read runs (PIT channel 2, port
+61h, the gameport, the PIC mask, the Sound Blaster DSP, the OPL status and VGA register
+reads) and 892,218 retrace runs (21.9 M reads).
+
+Up to m04 the game calls, in real mode: INT 21h functions 09h, 25h, 35h, 3Dh, 3Eh, 3Fh,
+48h and 4Ah, INT 2Fh 4300h and 4310h (XMS), INT 10h 00h, and INT 08h twice (MEASURED,
+the service log).

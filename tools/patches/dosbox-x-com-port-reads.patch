@@ -1,0 +1,71 @@
+Port-read log (COM_PORT_READS=1): every IN by module code except 3DAh, as runs in order,
+for the host run and the replay (tests/host386.py).
+
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -172,6 +172,23 @@
+         E_Exit("COM: cannot write retrace.csv");
+     retrace_run.count = 0;
+ }
++/* Port-read log (COM_PORT_READS=1): every IN by module code except 3DAh (the
++ * retrace log), as runs of one port, width and value within one service-event
++ * interval, in order (the host run and the replay answer device reads with them). */
++FILE *port_reads = nullptr;
++struct PortRun {
++    uint64_t service = 0, count = 0;
++    unsigned port = 0, width = 0;
++    uint32_t value = 0;
++} port_run;
++void FlushPortReads() {
++    if (!port_reads || !port_run.count) return;
++    if (fprintf(port_reads, "%llu,0x%04x,%u,0x%x,%llu\n", (unsigned long long)port_run.service,
++                port_run.port, port_run.width, (unsigned)port_run.value,
++                (unsigned long long)port_run.count) < 0)
++        E_Exit("COM: cannot write port-reads.csv");
++    port_run.count = 0;
++}
+ /* OPL log (COM_OPL=1): every AdLib register write (index at 388h, data at
+  * 389h) with the emulated time in ms. */
+ FILE *opl = nullptr;
+@@ -487,6 +504,9 @@
+     FlushRetrace();
+     if (retrace_ports && fclose(retrace_ports)) E_Exit("COM: cannot flush retrace.csv");
+     retrace_ports = nullptr;
++    FlushPortReads();
++    if (port_reads && fclose(port_reads)) E_Exit("COM: cannot flush port-reads.csv");
++    port_reads = nullptr;
+ 	if (rep_chunks) fclose(rep_chunks);
+ 	rep_chunks = nullptr;
+ 	if (events && pclose(events)) LOG_MSG("COM: events.csv.gz pipe failed");
+@@ -614,6 +634,12 @@
+         if (!retrace_ports) E_Exit("COM: cannot open retrace.csv");
+         fputs("service,value,repeat\n", retrace_ports);
+     }
++    if (const char *v = getenv("COM_PORT_READS")) {
++        if (strcmp(v, "1")) E_Exit("COM: COM_PORT_READS must be 1 when set");
++        port_reads = fopen(Path("port-reads.csv").c_str(), "w");
++        if (!port_reads) E_Exit("COM: cannot open port-reads.csv");
++        fputs("service,port,width,value,repeat\n", port_reads);
++    }
+ 	for (const auto &spec : Split(getenv("COM_KEYS"), ',')) {
+ 		Trigger t;
+ 		const auto eq = spec.rfind('=');
+@@ -1097,6 +1123,18 @@
+             retrace_run.value = value;
+         }
+         ++retrace_run.count;
++    }
++    if (port_reads && !write && port != 0x3da && CurrentLocation().module) {
++        if (port_run.count && (port_run.service != service_events || port_run.port != port ||
++                               port_run.width != width || port_run.value != value))
++            FlushPortReads();
++        if (!port_run.count) {
++            port_run.service = service_events;
++            port_run.port = port;
++            port_run.width = width;
++            port_run.value = value;
++        }
++        ++port_run.count;
+     }
+ 	if (opl && write && width == 1) {
+ 		if (port == 0x388) opl_index = (uint8_t)value;

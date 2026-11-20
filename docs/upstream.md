@@ -72,6 +72,10 @@ Macintosh tools.
 | `translator/decode.py` | the 386 decoder beside X-Wing's (`decode(..., bits)`); `Insn` gains `cpu`, `bits`, `osize`, `asize`, `Mem` gains `asize` and `scale`, all defaulted, so X-Wing's decode is unchanged | gate 3: the forms of Comanche's map |
 | `translator/sem.py`, `translator/ir.py` | `lift(i, stack)`: the 386 lifting (`_lift386`), with the ops `base`, `sload`, `loadl`, `storel` and the flags kind `shld`; X-Wing's lifting is `_lift186`, unchanged | gate 3 |
 | `translator/interp.py` | `State32` (the 386 machine), `Sparse` memory, `Trap`, and an optional goto budget (`BUDGET`) for the harness; `execute` takes either state; a CS load at CPL 0 needs DPL 0, conforming code too (P4) | gates 3 and 4: Unicorn raises #GP |
+| `tools/patches/dosbox-x-com-port-reads.patch` (new in the series) | `COM_PORT_READS=1`: every port read by module code except 3DAh, as runs in order with their service-event index (`trace/port-reads.csv`) | gate 5: the host run and the replay answer device reads with them |
+| `tools/pc_run.py` | `--port-reads` | gate 5's host references |
+| `tools/reference.py` | `--host`: interrupts only at the frozen poll points, the retrace and port-read logs, `manifest/host-milestones.sha256`, runs kept as `host-<milestone>` | gate 5's host references |
+| `tools/build_dosbox_x.sh`, `tools/build_dosbox_x_debug.sh` | `make` at nice 10 on at most half the cores (`JOBS`) | the owner's rule (AGENTS.md) |
 | `tools/patches/dosbox-x-com-map.patch` (new in the series) | executed bytes with their mode, executed bytes outside modules, writes above 1 MB, a read watch, protected-mode interrupt attribution through the IDT and GDT, more key names and held keys | gate 2 |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
