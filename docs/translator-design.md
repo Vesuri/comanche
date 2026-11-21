@@ -172,6 +172,19 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot
   to m04-attract-external; `tests/host386_sabotage.py` (`make t-sab-host386`) builds six
   planted runtimes and needs each caught on its milestone.
+- `tests/amiga_replay386.py`: the same replay on the 68030 model (FS-UAE, A1200 with a
+  68030; `amiga/Makefile` `replay386`, the platform `src/platform/amiga/replay386.c`, a
+  Shell program that keeps the OS). The image loads m01-boot's entry state and the replay
+  blob written by the harness from `tests/host386.py`'s own setup; a gdb fixture stops at
+  the milestone's last snapshot and dumps RAM, the state block, the planes and the DAC,
+  with the live registers and the service count and hash (`rt_service_hash`, FNV-1a over
+  every service event's registers). They are compared with `tests/host386.py`'s snapshot
+  check and the reference's service log. A runtime stop, no dump or no result within the
+  limit fails. `make t-amiga386` runs m04-attract-external, gate 5's named point (MEASURED
+  949 s of harness time; m02-logo 88 s). `tests/amiga_replay386_sabotage.py`
+  (`make t-sab-amiga386`) builds five planted images, one per compared channel (the
+  service log, RAM, VRAM, the DAC) and the interrupt replay, and needs each caught on
+  m02-logo.
 
 ## X-Wing's adaptation at 7d52e3c
 

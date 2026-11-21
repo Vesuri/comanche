@@ -46,12 +46,12 @@ Steps 1–10 are done:
 P5 (step 11), the first vertical slice, is in progress. Done: the host references
 (`make host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on
 the 386 contract and the host lockstep from m01-boot to m04-attract-external, the
-attract-flight frame among its snapshots (`make t-host386`, `t-sab-host386`;
-[translator design](translator-design.md#comanches-runtime-p5)). Left:
+attract-flight frame among its snapshots (`make t-host386`, `t-sab-host386`); the same
+replay on the 68030 model to m04-attract-external, gate 5's named point (`make
+t-amiga386`, `t-sab-amiga386`; [translator
+design](translator-design.md#comanches-runtime-p5)). Left:
 - IRQ0 from the CIA tick on the Amiga, posted for the next poll point (D8, owner
   2026-11-20);
-- the replay on the 68030 model: RAM and the shown frame at the named point, with the
-  Amiga platform on the 386 runtime;
 - X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase

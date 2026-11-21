@@ -343,8 +343,11 @@ void *rt_poll_c(uint32_t eip)
 
 /* -- the service log (the reference's svc and svc_ret events) ------------------------ */
 /* The host harness breakpoints rt_service_hook to compare the registers with the
- * reference's event; the replay hashes them (P5). */
+ * reference's event. rt_service_hash is FNV-1a over each event's kind and its words
+ * (tests/amiga_replay386.py checks it on the 68030 model, where nothing breaks per
+ * event). */
 uint16_t rt_service_regs[13];
+uint32_t rt_service_hash = 2166136261u;
 void __attribute__((noinline)) rt_service_hook(int ret, int vector)
 {
     __asm__ volatile("" : : "r"(ret), "r"(vector) : "memory");
@@ -357,6 +360,11 @@ void rt_service(int ret, int vector)
     r[6] = (uint16_t)rt_r.ebp; r[7] = (uint16_t)rt_r.esp;
     r[8] = sel_of(S_DS); r[9] = sel_of(S_ES); r[10] = sel_of(S_SS); r[11] = flags_word();
     r[12] = (uint16_t)vector;
+    uint32_t h = (rt_service_hash ^ (uint32_t)ret) * 16777619u;
+    for (int k = 0; k < 13; ++k) {
+        h = ((h ^ (r[k] & 0xff)) * 16777619u ^ (uint32_t)(r[k] >> 8)) * 16777619u;
+    }
+    rt_service_hash = h;
     ++rt_services;
     for (uint32_t k = 0; k < __polls[0] && k < MAX_POLLS; ++k) {
         poll_hits[k] = 0;

@@ -168,6 +168,39 @@ $(OUT).exe: $(OUT).elf
 	elf2hunk $< $@
 	$(PYTHON) $(REPO)/tools/hunk_relocs.py $@
 
+# The 68030 replay image for the 386 runtime (P5, tests/amiga_replay386.py): the root
+# program (make gen386), src/runtime386 and src/platform/amiga/replay386.c; no display,
+# the OS kept. A diagnostic image, never a release. tests/amiga_replay386_sabotage.py
+# builds planted images with O386 and OUT386 (under obj/ and out/) and PLANT386
+# (-DPLANT_...).
+RT386    = $(REPO)/src/runtime386
+O386    ?= obj/386
+OUT386  ?= out/Comanche386
+PLANT386 ?=
+OBJ386   = obj/start.o obj/GCCRuntime.o obj/gcc8_c_support.o obj/gcc8_a_support.o \
+	$(O386)/replay386.o $(O386)/entry386.o \
+	$(patsubst $(RT386)/%.c,$(O386)/rt386_%.o,$(wildcard $(RT386)/*.c)) $(O386)/root386.o
+CC386    = $(CC) $(CCFLAGS) -ffreestanding $(PLANT386) -I"$(RT386)" -I"$(RUNTIME)" -I"$(GEN)"
+.PHONY: replay386
+replay386: $(OUT386).exe
+$(O386):
+	mkdir -p $@ $(dir $(OUT386))
+$(O386)/replay386.o: $(AMIGA_SRC)/replay386.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386)
+	$(CC386) -c -o $@ $<
+$(O386)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386)
+	$(CC386) -c -o $@ $<
+$(O386)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386)
+	$(VASM) $(VASMGEN) $(PLANT386) -I"$(GEN)" -o $@ $<
+$(O386)/root386.o: $(GEN)/root386.s | $(O386)
+	$(VASM) $(VASMGEN) -o $@ $<
+$(OUT386).elf: $(OBJ386) | out verify-runtime
+	$(CC) $(CCFLAGS) -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT386).map $(OBJ386) -o $@
+	@test "$$($(OBJDUMP) -t $@ | awk '$$NF == "_start" && $$4 == ".text" { print $$1 }')" = 00000000 || \
+		{ echo "_start is not at the hunk start" >&2; rm -f $@; exit 1; }
+$(OUT386).exe: $(OUT386).elf
+	elf2hunk $< $@
+	$(PYTHON) $(REPO)/tools/hunk_relocs.py $@
+
 clean:
 	$(RM) -r obj out
 

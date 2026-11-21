@@ -61,6 +61,7 @@ Macintosh tools.
 | `src/platform/amiga/amiga_platform.c` | the effect capture removed; the guest block without the EMS store; the empty image: with no dispatch row the takeover stays live `EMPTY_FIELDS` (200) fields and hands back | as Wing Commander 2's P0 empty-image smoke |
 | `src/platform/host/host.{c,s}` | `plat_sfx_*` stubs removed; no EMS store | modules not imported |
 | `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
+| `amiga/Makefile` | `replay386`: the 386 runtime's replay image, planted with `O386`, `OUT386` and `PLANT386` | gate 5 on the 68030 model |
 | `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
 | `tools/build_dosbox_x_debug.sh` | `COM_DOSBOX_X_*` and `~/.local/src/comanche-dosbox-x*` | the rename |
 | `tools/reference.py` | Comanche's sites (`entry`, `pm`, `frame`, `keys`); pins of all 4 MB of RAM, VRAM except in text mode, DAC and written files; split into `check` and `compare` for `tools/test_reference.py`; a passing run's directory is removed unless `--keep` | the 32-bit game uses XMS; the sabotage plants |
@@ -94,7 +95,9 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 `m68k_diff.py`, `m68k_blocks.py` and `m68k_sabotage.py`. Gate 5's runtime on the 386 contract
 (`src/runtime386/`, `src/platform/host/host386.c`), `tests/host386.py` and
 `tests/host386_sabotage.py`, written after X-Wing's `src/runtime/`, `rt_entry.s` and
-`tests/host_run.py`.
+`tests/host_run.py`; its 68030 replay (`src/platform/amiga/replay386.c`,
+`tests/amiga_replay386.py`, `tests/amiga_replay386_sabotage.py`), written after X-Wing's
+`src/platform/amiga/amiga_platform.c` and `tests/amiga_replay.py`.
 
 ## Deferred
 
