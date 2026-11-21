@@ -1,7 +1,7 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–10 are done:
+Steps 1–11 are done:
 - the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
 - the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
   `make dos-tree`);
@@ -42,17 +42,27 @@ Steps 1–10 are done:
   self-modified fields random).
   The sabotage catches one plant per opcode (274), 20 targeted plants, 9 program plants
   and 4 audit plants.
+- P5 (step 11), the first vertical slice ([translator
+  design](translator-design.md#comanches-runtime-p5)): the host references (`make
+  host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on the
+  386 contract and the host lockstep from m01-boot to m04-attract-external (`make
+  t-host386`, `t-sab-host386`); the same replay on the 68030 model to
+  m04-attract-external, gate 5's named point (`make t-amiga386`, `t-sab-amiga386`); IRQ0
+  at the poll points and the handler's measured footprint (`tests/irq_footprint386.py`).
 
-P5 (step 11), the first vertical slice, is in progress. Done: the host references
-(`make host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on
-the 386 contract and the host lockstep from m01-boot to m04-attract-external, the
-attract-flight frame among its snapshots (`make t-host386`, `t-sab-host386`); the same
-replay on the 68030 model to m04-attract-external, gate 5's named point (`make
-t-amiga386`, `t-sab-amiga386`; [translator
-design](translator-design.md#comanches-runtime-p5)). Left:
+Step 12, the first target profile and CPU check, is next. It needs an image that runs
+the game without the reference (owner, 2026-11-21), so it starts with:
+- a DOS loader in the 386 runtime: the state at the unpacked entry built from
+  COMANCHE.EXE, checked against m01-boot-0 (masking only DOSBox-X's own bytes the game
+  never reads);
+- live models of the ports the game reads (through m04, MEASURED: PIT counter 2, 61h,
+  the gameport, the Sound Blaster DSP, the PIC mask, the OPL status), each answering as
+  the reference does;
 - IRQ0 from the CIA tick on the Amiga, posted for the next poll point (D8, owner
   2026-11-20);
-- X-Wing's back end and its corpora ([upstream](upstream.md#deferred)).
+- the A1200 image and `make smoke` on the 386 runtime, then X-Wing's back end, runtime
+  and corpora retired ([upstream](upstream.md#deferred));
+- the profile itself ([port plan](port-plan.md#steps), step 12).
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
 that adapts it. The efficiency rules F1–F11

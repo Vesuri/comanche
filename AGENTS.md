@@ -2,7 +2,7 @@
 
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
-harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–10 of the plan
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–11 of the plan
 (`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
@@ -17,8 +17,12 @@ sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every
 of the map, clean against Capstone and Unicorn with a planted defect per opcode
 (`make test`, `make test-sabotage`). P4's 68020 back end lowers them under the
 little-endian contract and generates the root as one program whose blocks match the
-oracle on the host 68k core, with its audit (`make gen386`, `make test`). Next is P5, the
-first vertical slice. Read `docs/open-work.md` first.
+oracle on the host 68k core, with its audit (`make gen386`, `make test`). P5's runtime on
+the 386 contract replays the host references from boot to the attract flight, in lockstep
+on the host 68k core and on the 68030 model, where RAM and the frame match at
+m04-attract-external (`make t-host386`, `make t-amiga386`). Next is step 12: an image that
+runs without the reference, then the first target profile. Read `docs/open-work.md`
+first.
 
 ## Rules
 
