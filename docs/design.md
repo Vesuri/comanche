@@ -25,6 +25,8 @@ Only the owner changes this table. The owner settled every row in the decision r
 | Alpha scope | Boot, title and menus to in-game flight from generated code: the player can fly and shoot (owner, 2026-11-19). Completing missions is not required |
 | IRQ0 delivery | The CIA tick posts IRQ0 and the next poll point takes it, in every build: the reference's own discipline, which the host lockstep proves (owner, 2026-11-20). Asynchronous delivery at x86 instruction boundaries moves to step 16, only if the step-12 profile prices the poll checks. The measured footprint behind the choice: [translator design](translator-design.md#comanches-runtime-p5) |
 | The LZEXE stub | The runtime's DOS loader does the stub's unpack natively, an `annotations/hle.csv` row with m01-boot-0 as its oracle (owner, 2026-11-25): an exception to F9, since the stub runs once at load and is not a priced routine |
+| Run bounds | Wall-clock limits only to catch a stuck run, and a better signal than wall-clock time where there is one (owner, 2026-11-25): the ledger bounds a run by its process group's CPU time and stops it when that stops growing (port plan F5) |
+| Release source | The ReadMe names the supported floppies by The Good Old Days collection's archive, `002713` (owner, 2026-11-25); no download link |
 
 ## Faithfulness boundary
 
