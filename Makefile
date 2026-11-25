@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 t-amiga386 t-sab-amiga386 amiga smoke smoke-sabotage affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 t-amiga386 t-sab-amiga386 amiga smoke smoke-sabotage install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -40,6 +40,8 @@ help:
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image boots on the 68030 model, runs 200 fields, hands back'
 	@echo 'make smoke-sabotage a planted early hand-back must fail the smoke'
+	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
+	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
 
 verify-input:
@@ -343,3 +345,17 @@ smoke-sabotage: gen-fresh
 	if grep -q '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log; then \
 		echo "ok    smoke plant caught: $$(grep '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log)"; \
 	else echo "FAIL  smoke plant not caught (tmp/test/smoke-plant.log)"; tail -n 5 tmp/test/smoke-plant.log; exit 1; fi
+
+# The release's install helper (tools/install-data/README.md): the user's three floppies
+# (images or the OVERKILL volumes) to the game files, checked against the original
+# installer's tree on the host, with its plants, and on the 68020 in FS-UAE.
+INSTALL_DATA_IN = --input tools/install-data --input manifest/dos-disk-files.sha256 \
+	--input manifest/dos-archive-files.sha256 --input tools/ledger.py --input tmp/dos/disks \
+	--input tmp/dos/installed --tool 'cc --version' --tool 'm68k-amiga-elf-gcc --version' --limit 900
+install-data:
+	@$(ENV) $(MAKE) -s -C tools/install-data all amiga
+test-install-data: install-data
+	@$(ENV) nice -n 10 python3 tools/ledger.py run install-data $(INSTALL_DATA_IN) -- sh -c \
+		'python3 tools/install-data/test_install.py build/install-data/ComancheInstallData && \
+		python3 tools/install-data/test_install.py build/install-data/ComancheInstallData --sabotage && \
+		python3 tools/install-data/test_amiga.py build/install-data/ComancheInstallData.exe'

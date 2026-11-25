@@ -103,6 +103,10 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 (`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`; step 12's
 device models (`src/runtime386/devices386.c`), written after Wing Commander 2's
 `src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status.
+Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
+vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
+adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`
+and tests adapted from Wing Commander 2's `tools/install-data` at `cbcc6b6`.
 
 ## Deferred
 
