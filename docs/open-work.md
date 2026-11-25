@@ -53,14 +53,10 @@ Steps 1–11 are done:
 Step 12, the first target profile and CPU check, is next. It needs an image that runs
 the game without the reference (owner, 2026-11-21). The DOS loader and the device models
 are in place, checked against the reference in the host lockstep (`make t-load386`,
-`make t-host386`), and the live runtime runs on the host from the loader to
-m04-attract-external with nothing replayed (`make t-live386`, [translator
+`make t-host386`), and the live runtime runs from the loader with nothing replayed: on
+the host to m04-attract-external (`make t-live386`), and on the 68030 model to m02-logo
+on CIA-B's timers (`make t-amiga-live386`, [translator
 design](translator-design.md#comanches-runtime-p5)); next:
-- the Amiga's clock for the live runtime: `plat_now` and `rt_irq_tick` from a CIA-B timer
-  at the game's PIT channel 0 rate (X-Wing's `cia_tick` and `cia_load`), `plat_alarm` as a
-  one-shot timer (Wing Commander 2's `sb_timer`), with Wing Commander 2's `377426a` (a
-  tick never runs the guest's handler inside the vertical blank's); the held IRQ0 periods
-  are first exercised there;
 - the A1200 image and `make smoke` on the 386 runtime, with 3DAh from the beam
   (X-Wing's `amiga_platform.c`), then X-Wing's back end, runtime and corpora retired
   ([upstream](upstream.md#deferred));

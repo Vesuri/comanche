@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 amiga smoke smoke-sabotage install-data test-install-data affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -39,6 +39,8 @@ help:
 	@echo 'make t-sab-live386  its planted runtimes must each be caught'
 	@echo 'make t-amiga386     gate 5 on the 68030 model: the replay to m04-attract-external'
 	@echo 'make t-sab-amiga386 its planted runtimes must each be caught (m02-logo)'
+	@echo 'make t-amiga-live386 the live image, its CIA clock, on the 68030 model (m02-logo)'
+	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image boots on the 68030 model, runs 200 fields, hands back'
 	@echo 'make smoke-sabotage a planted early hand-back must fail the smoke'
@@ -337,6 +339,15 @@ t-amiga386: gen386
 	$(call RUN,amiga386,python3 tests/amiga_replay386.py m04-attract-external,$(AMIGA386_IN))
 t-sab-amiga386: gen386
 	$(call RUN,sabotage-amiga386,python3 tests/amiga_replay386_sabotage.py,$(AMIGA386_IN) --input tests/amiga_replay386_sabotage.py)
+# Step 12 on the 68030 model (tests/amiga_live386.py): the live image, its CIA clock, to
+# m02-logo, and its plants. One emulator run at a time.
+AMIGA_LIVE386_IN = $(HOST386_IN) --input src/platform/amiga/live386.c --input amiga/Makefile \
+	--input amiga/debug.sh --input tests/amiga_live386.py --input tests/amiga_replay386.py \
+	--input tests/host386_live.py
+t-amiga-live386: gen386
+	$(call RUN,amiga-live386,python3 tests/amiga_live386.py m02-logo,$(AMIGA_LIVE386_IN))
+t-sab-amiga-live386: gen386
+	$(call RUN,sabotage-amiga-live386,python3 tests/amiga_live386_sabotage.py,$(AMIGA_LIVE386_IN) --input tests/amiga_live386_sabotage.py)
 
 # The A1200 image (amiga/Makefile) and its smoke on the 68030 model (amiga/smoke.gdb):
 # COM_SMOKE_OK only at a hand-back after 100 live fields. The plant hands back after 50.

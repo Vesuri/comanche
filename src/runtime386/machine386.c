@@ -330,7 +330,11 @@ uint32_t rt_irq_requested[8];           /* requests per IRQ: IRQ0 periods, IRQ 7
 
 void rt_irq_tick(uint32_t n)
 {
+#ifndef PLANT_TICK_LOST
     irq0_ticks += n;
+#else
+    irq0_ticks = n;                     /* tests/amiga_live386_sabotage.py: held periods lost */
+#endif
     rt_irq_requested[0] += n;
     ST8(G_IRQ) = 1;
 }
@@ -406,8 +410,9 @@ void *rt_poll_c(uint32_t eip)
         uint8_t bit = (uint8_t)(1u << i);
         pic_isr |= bit;
         if (i == 0) {
-            __asm__ volatile("" : : : "memory");
-            if (--irq0_ticks == 0) {
+            /* one instruction: the Amiga's CIA interrupt adds between a load and a store */
+            __asm__ volatile("subq.l #1,%0" : "+m"(irq0_ticks) : : "cc", "memory");
+            if (irq0_ticks == 0) {
                 pic_irr &= (uint8_t)~1u;
             }
         } else {

@@ -190,6 +190,22 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   end never requesting IRQ 7 and the retrace bit never set. The PIC's mask, IF at a poll
   point with an interrupt due and held IRQ0 periods are not exercised on the host and
   have no plant there.
+- `tests/amiga_live386.py` (`make t-amiga-live386`): the live image on the 68030 model
+  (`amiga/Makefile` `live386`, `src/platform/amiga/live386.c`, a Shell program without a
+  display). PIT channel 0 runs on CIA-B timer A, continuous, at the game's divisor scaled
+  to the E-clock (X-Wing's `cia_load`), each period posted with `rt_irq_tick`; a block's
+  end on timer B as a one-shot (Wing Commander 2's `sb_arm`), posted with
+  `rt_irq_alarm`; `plat_now` from the periods counted and the CIA counter, never
+  backwards; 3DAh from `vga_status_at` at that time, since the image has no beam to stand
+  in. The runtime takes an IRQ0 period with one `subq.l` on the count the interrupt adds
+  to. The checks are the host run's, and the CIA's posted periods equal to those the
+  runtime counted. The milestone's snapshot site visit comes at a different moment of
+  the game than the reference's, since the clock is real time (790 to 5,553 IRQ0 periods
+  by m02-logo's in two runs, MEASURED), and its differences are reported.
+  `tests/amiga_live386_sabotage.py` (`make t-sab-amiga-live386`) catches five plants on
+  m02-logo: the host's four (the ignored EOI and the missing retrace hang the game there)
+  and held IRQ0 periods collapsed into one, which real time exercises (367 periods lost
+  by m02-logo).
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

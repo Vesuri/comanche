@@ -105,7 +105,11 @@ device models (`src/runtime386/devices386.c`), written after Wing Commander 2's
 `src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status;
 step 12's live runtime (`RT_LIVE` in `src/runtime386/`) with `tests/host386_live.py` and
 `tests/host386_live_sabotage.py`, written after X-Wing's `src/runtime/machine.c` interrupt
-ring (`2029582`) and `tests/host386.py`.
+ring (`2029582`) and `tests/host386.py`; its 68030 image's clock
+(`src/platform/amiga/live386.c`), adapted from X-Wing's `cia_tick` and `cia_load` and Wing
+Commander 2's `sb_load` and `sb_arm` (`amiga_platform.c` at `cbcc6b6`), with
+`tests/amiga_live386.py` and `tests/amiga_live386_sabotage.py`, written after
+`tests/amiga_replay386.py`.
 Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`

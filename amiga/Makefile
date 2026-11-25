@@ -201,6 +201,34 @@ $(OUT386).exe: $(OUT386).elf
 	elf2hunk $< $@
 	$(PYTHON) $(REPO)/tools/hunk_relocs.py $@
 
+# The 68030 live image (step 12, tests/amiga_live386.py): the runtime built with RT_LIVE
+# and src/platform/amiga/live386.c's CIA clock in place of the replay. A diagnostic image.
+O386L    ?= obj/386live
+OUT386L  ?= out/Comanche386-live
+OBJ386L  = obj/start.o obj/GCCRuntime.o obj/gcc8_c_support.o obj/gcc8_a_support.o \
+	$(O386L)/live386.o $(O386L)/entry386.o \
+	$(patsubst $(RT386)/%.c,$(O386L)/rt386_%.o,$(wildcard $(RT386)/*.c)) $(O386L)/root386.o
+CC386L   = $(CC386) -DRT_LIVE
+.PHONY: live386
+live386: $(OUT386L).exe
+$(O386L):
+	mkdir -p $@ $(dir $(OUT386L))
+$(O386L)/live386.o: $(AMIGA_SRC)/live386.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
+	$(CC386L) -c -o $@ $<
+$(O386L)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
+	$(CC386L) -c -o $@ $<
+$(O386L)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386L)
+	$(VASM) $(VASMGEN) $(PLANT386) -I"$(GEN)" -o $@ $<
+$(O386L)/root386.o: $(GEN)/root386.s | $(O386L)
+	$(VASM) $(VASMGEN) -o $@ $<
+$(OUT386L).elf: $(OBJ386L) | out verify-runtime
+	$(CC) $(CCFLAGS) -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT386L).map $(OBJ386L) -o $@
+	@test "$$($(OBJDUMP) -t $@ | awk '$$NF == "_start" && $$4 == ".text" { print $$1 }')" = 00000000 || \
+		{ echo "_start is not at the hunk start" >&2; rm -f $@; exit 1; }
+$(OUT386L).exe: $(OUT386L).elf
+	elf2hunk $< $@
+	$(PYTHON) $(REPO)/tools/hunk_relocs.py $@
+
 clean:
 	$(RM) -r obj out
 
