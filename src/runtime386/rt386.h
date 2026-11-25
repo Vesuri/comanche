@@ -56,6 +56,9 @@ static inline void set16(uint32_t *r, uint16_t v) { *r = (*r & 0xFFFF0000u) | v;
 static inline void set_lo8(uint32_t *r, uint8_t v) { *r = (*r & 0xFFFFFF00u) | v; }
 static inline void set_hi8(uint32_t *r, uint8_t v) { *r = (*r & 0xFFFF00FFu) | (uint32_t)v << 8; }
 
+/* load386.c: DOSBox-X's EXEC of COMANCHE.EXE and the LZEXE stub's unpack (step 12) */
+void rt386_load(uint8_t *guest);
+
 /* machine386.c */
 void rt386_start(uint8_t *block);
 void rt_stop(const char *why, uint32_t a, uint32_t b) __attribute__((noreturn));

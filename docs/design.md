@@ -24,6 +24,7 @@ Only the owner changes this table. The owner settled every row in the decision r
 | Validation policy | The efficiency rules F1–F11 as written in the [port plan](port-plan.md#how-this-port-stays-fast) (owner, 2026-11-19) |
 | Alpha scope | Boot, title and menus to in-game flight from generated code: the player can fly and shoot (owner, 2026-11-19). Completing missions is not required |
 | IRQ0 delivery | The CIA tick posts IRQ0 and the next poll point takes it, in every build: the reference's own discipline, which the host lockstep proves (owner, 2026-11-20). Asynchronous delivery at x86 instruction boundaries moves to step 16, only if the step-12 profile prices the poll checks. The measured footprint behind the choice: [translator design](translator-design.md#comanches-runtime-p5) |
+| The LZEXE stub | The runtime's DOS loader does the stub's unpack natively, an `annotations/hle.csv` row with m01-boot-0 as its oracle (owner, 2026-11-25): an exception to F9, since the stub runs once at load and is not a priced routine |
 
 ## Faithfulness boundary
 

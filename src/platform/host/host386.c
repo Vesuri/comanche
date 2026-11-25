@@ -9,9 +9,22 @@
 #define HOST_GUEST ((uint8_t *)0x01000000)    /* a6: guest linear 0 (tests/host386.py GUEST) */
 #define HOST_REPLAY ((const uint8_t *)0x02000000)
 
+/* tests/host386.py --boot sets host_boot: the runtime's DOS loader builds the entry
+ * state, and the harness checks it at host_loaded against m01-boot-0. */
+volatile uint32_t host_boot;
+
+void __attribute__((noinline)) host_loaded(void)
+{
+    __asm__ volatile("" : : : "memory");
+}
+
 void host_main(void)
 {
     replay_init(HOST_REPLAY);
+    if (host_boot) {
+        rt386_load(HOST_GUEST);
+        host_loaded();
+    }
     rt386_start(HOST_GUEST);
 }
 

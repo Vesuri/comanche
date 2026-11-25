@@ -411,6 +411,8 @@ class Program:
         self.entry_of: dict[tuple[str, int], tuple] = {}   # re-entry -> (row, d7 index)
         for r in image.rows("hle.csv"):
             mod, first, last = r["module"], int(r["first"], 16), int(r["last"], 16)
+            if mod not in self.units:
+                continue    # a loader row (the LZEXE stub, load386.c): no translated module
             u = self.units[mod]
             resume = last + u.insns[last].size if last in u.insns else None
             if first not in u.insns or resume not in u.insns:

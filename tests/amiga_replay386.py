@@ -7,11 +7,10 @@ Written for this project after X-Wing's tests/amiga_replay.py (pinned in
 manifest/references.tsv): the same image-and-fixture shape, on the 386 contract.
 
 The image (amiga/Makefile replay386: src/platform/amiga/replay386.c, src/runtime386,
-build/gen/root386.s) starts from m01-boot's entry snapshot, as tests/host386.py does,
-and replays the reference's interrupts and port reads (src/runtime386/replay386.c). The
-files it loads (guest RAM, registers, state block, replay blob) are written here into
-the run's boot volume (amiga/.run/dh0/replay/) from tests/host386.py's own setup; they
-stay out of the repository. A gdb fixture breaks at the milestone's snapshot site on
+build/gen/root386.s) starts from the runtime's DOS loader (src/runtime386/load386.c), as
+tests/host386.py --boot does, and replays the reference's interrupts and port reads
+(src/runtime386/replay386.c). The replay blob is written here into the run's boot volume
+(amiga/.run/dh0/replay/); it stays out of the repository. A gdb fixture breaks at the milestone's snapshot site on
 its last visit and dumps guest RAM, the state block, the VGA planes and the DAC, with
 the live guest registers and the service-history hash (rt_service_hash, FNV-1a over
 every service event). Checked against the reference, as the host run checks:
@@ -27,7 +26,6 @@ import argparse
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -79,22 +77,14 @@ def state_bytes(st: dict) -> int:
 
 
 def prepare(ms: str) -> H.Host:
-    """The image's input files, from tests/host386.py's own entry setup."""
+    """The image's one input file, the replay blob; the runtime's DOS loader builds the
+    entry state from COMANCHE.EXE (checked against m01-boot-0 by tests/host386.py --boot)."""
     h = H.Host(H.Reference(ms), False)
-    h.load_entry()
-    e, st = h.e, h.st
-    sb = state_bytes(st)
-    state = bytearray(e.read(H.GUEST - sb, sb))
-    for s in ("ES", "CS", "SS", "DS", "FS", "GS"):
-        at = sb + st[f"G_{s}H"]
-        host = int.from_bytes(state[at:at + 4], "big")
-        state[at:at + 4] = ((host - H.GUEST) & 0xFFFFFFFF).to_bytes(4, "big")
-    files = {"ram.bin": e.read(H.GUEST, H.GUEST_BYTES), "state.bin": bytes(state),
-             "regs.bin": e.read(h.elf.sym("rt_r"), 32), "replay.bin": h.replay_blob()}
     d = DH0 / "replay"
-    d.mkdir(parents=True, exist_ok=True)
-    for name, data in files.items():
-        (d / name).write_bytes(data)
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    (d / "replay.bin").write_bytes(h.replay_blob())
     return h
 
 
@@ -163,7 +153,12 @@ def compare(ms: str, h: H.Host, out: Path, log: str) -> list[str]:
         lin = (int.from_bytes(state[at:at + 4], "big") - guest) & 0xFFFFFFFF
         state[at:at + 4] = ((lin + H.GUEST) & 0xFFFFFFFF).to_bytes(4, "big")
     e.write(H.GUEST - sb, bytes(state))
-    e.write(H.GUEST, (out / "ram.bin").read_bytes())
+    ram = (out / "ram.bin").read_bytes()
+    e.write(H.GUEST, ram)
+    # DOSBox-X's own areas, which the loader leaves zero: compared where the run wrote them
+    # (no write tracking here; tests/host386.py --boot's read watch covers the reads)
+    h.boot = True
+    h.own_written = {a for lo, hi, _ in h.own for a in range(lo, hi + 1) if ram[a]}
     e.write(h.elf.sym("vga_planes"), (out / "planes.bin").read_bytes())
     e.write(h.elf.sym("vga_dac"), (out / "dac.bin").read_bytes())
     for reg, v in zip(("d0", "d1", "d2", "d3", "d4", "d5", "a4", "a5"), regs.group(1).split()):

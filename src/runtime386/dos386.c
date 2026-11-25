@@ -25,7 +25,9 @@ static void ok(void) { set_cf(0); }
 static void fail(uint16_t err) { set16(&rt_r.eax, err); set_cf(1); }
 
 /* -- memory control blocks (first fit, as DOSBox-X's dos_memory.cpp) ---------------- */
-static uint16_t first_mcb;
+/* MEASURED: DOSBox-X's first MCB, the start of its chain to the PSP (0450h, the shell's
+ * 0700h and 079Bh, the environment's 07C9h, the program's 0813h; load386.c) */
+#define FIRST_MCB 0x0450
 
 static uint8_t mcb_type(uint16_t m) { return rd8((uint32_t)m << 4); }
 static uint16_t mcb_psp(uint16_t m) { return rd16(((uint32_t)m << 4) + 1); }
@@ -37,32 +39,9 @@ static void mcb_set(uint16_t m, uint8_t type, uint16_t psp, uint16_t size)
     wr16(((uint32_t)m << 4) + 3, size);
 }
 
-static void find_first_mcb(void)
-{
-    /* the chain that reaches the PSP's own block */
-    for (uint16_t m = 0x40; m < PSP_SEG; ++m) {
-        uint16_t s = m;
-        for (int n = 0; n < 64; ++n) {
-            uint8_t t = mcb_type(s);
-            if (t != 'M' && t != 'Z') {
-                break;
-            }
-            if (s == PSP_SEG - 1) {
-                first_mcb = m;
-                return;
-            }
-            if (t == 'Z') {
-                break;
-            }
-            s = (uint16_t)(s + mcb_size(s) + 1);
-        }
-    }
-    rt_stop("no MCB chain reaches the PSP", PSP_SEG, 0);
-}
-
 static void compress(void)
 {
-    uint16_t m = first_mcb;
+    uint16_t m = FIRST_MCB;
     while (mcb_type(m) != 'Z') {
         uint16_t n = (uint16_t)(m + mcb_size(m) + 1);
         if (mcb_type(n) != 'M' && mcb_type(n) != 'Z') {
@@ -78,11 +57,8 @@ static void compress(void)
 
 static int dos_alloc(uint16_t *seg, uint16_t *blocks)
 {
-    if (!first_mcb) {
-        find_first_mcb();
-    }
     compress();
-    uint16_t big = 0, m = first_mcb;
+    uint16_t big = 0, m = FIRST_MCB;
     for (;;) {
         uint16_t size = mcb_size(m);
         if (mcb_psp(m) == 0) {
@@ -113,9 +89,6 @@ static int dos_alloc(uint16_t *seg, uint16_t *blocks)
 
 static int dos_resize(uint16_t seg, uint16_t *blocks)
 {
-    if (!first_mcb) {
-        find_first_mcb();
-    }
     uint16_t m = (uint16_t)(seg - 1);
     if (mcb_type(m) != 'M' && mcb_type(m) != 'Z') {
         return -7;

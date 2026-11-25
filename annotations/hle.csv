@@ -1,1 +1,2 @@
 module,first,last,service,args,reason,oracle,kind,end,resume,exits,entries
+stub,000E,0157,dos_load,,"the LZEXE 0.91 stub runs once at load, before the unpacked entry; the runtime's DOS loader (src/runtime386/load386.c rt386_load) does its work natively, a loader rather than a priced routine (owner, 2026-11-25)","m01-boot-0: the registers, the state block and all 4 MiB but DOSBox-X's own areas (tests/host386.py --boot), and a read watch over those areas through m01-boot to m04-attract-external",loader,,,,

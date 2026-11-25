@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Gate 5's plants: each builds the host image with one runtime defect (`-DPLANT_<name>`,
-the Makefile's H386 and PLANT386) and runs tests/host386.py on the milestone that must
-catch it. A plant counts as caught only when the run reports HOST386 FAIL with the
+"""Gate 5's and the DOS loader's plants: each builds the host image with one runtime
+defect (`-DPLANT_<name>`, the Makefile's H386 and PLANT386) and runs tests/host386.py on
+the milestone that must catch it (with --boot for the loader's). A plant in lower case
+plants the harness instead: own_bda treats the BIOS data area as DOSBox-X's own, and the
+read watch must catch the game reading it. A plant counts as caught only when the run reports HOST386 FAIL with the
 expected kind of problem; a pass, a harness error or another failure is a miss.
 
 Written for this project (gate 5, docs/phases.md).
@@ -15,31 +17,42 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-# name, what it breaks, milestone, a word the failure must carry
+# name, what it breaks, milestone, a word the failure must carry, harness arguments;
+# a name in lower case is a harness plant (no build)
+BOOT = ["--boot"]
 PLANTS = [
-    ("INT21_SAVE", "DOS's INT 21h register save below SP (dos386.c save_registers)", "m01-boot", "RAM"),
-    ("CLOSE_COUNT", "the close's AL, the SFT reference count (dos386.c close_inherited)", "m02-logo", "ax "),
-    ("IRQ_LATE", "an interrupt one poll visit late (replay386.c replay_irq)", "m02-logo", ""),
-    ("MAP_MASK", "the sequencer's map mask ignored (vga386.c vga_wr)", "m02-logo", "VRAM"),
-    ("DAC", "a DAC entry cut to 5 bits (vga386.c)", "m02-logo", "DAC"),
+    ("INT21_SAVE", "DOS's INT 21h register save below SP (dos386.c save_registers)", "m01-boot", "RAM", []),
+    ("CLOSE_COUNT", "the close's AL, the SFT reference count (dos386.c close_inherited)", "m02-logo", "ax ", []),
+    ("IRQ_LATE", "an interrupt one poll visit late (replay386.c replay_irq)", "m02-logo", "", []),
+    ("MAP_MASK", "the sequencer's map mask ignored (vga386.c vga_wr)", "m02-logo", "VRAM", []),
+    ("DAC", "a DAC entry cut to 5 bits (vga386.c)", "m02-logo", "DAC", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",
-     "rt_ret_mismatch"),
+     "rt_ret_mismatch", []),
+    ("LOAD_BP", "the stub's bit buffer left one bit off (load386.c unpack)", "m01-boot", "ebp", BOOT),
+    ("LOAD_RELOC", "the first relocation not applied (load386.c exec_root)", "m01-boot", "RAM", BOOT),
+    ("LOAD_STACK", "the stub's return offset not pushed (load386.c exec_root)", "m01-boot", "RAM", BOOT),
+    ("LOAD_MCB", "the shell's second MCB not written (load386.c rt386_load)", "m01-boot", "RAM", BOOT),
+    ("own_bda", "the BIOS data area treated as DOSBox-X's own (the --boot read watch)", "m01-boot",
+     "own byte", BOOT + ["--own-extra", "400-4FF"]),
 ]
 
 
 def main() -> int:
     missed = []
-    for name, what, ms, word in PLANTS:
+    for name, what, ms, word, extra in PLANTS:
         out = REPO / "build/host386-plant" / name.lower()
-        b = subprocess.run(["make", "-s", f"H386={out}", f"PLANT386=-DPLANT_{name}",
-                            f"{out}/comanche386.elf"], cwd=REPO, capture_output=True, text=True)
-        if b.returncode:
-            print(b.stdout + b.stderr)
-            print(f"plant {name}: the build failed")
-            missed.append(name)
-            continue
+        if name.isupper():
+            b = subprocess.run(["make", "-s", f"H386={out}", f"PLANT386=-DPLANT_{name}",
+                                f"{out}/comanche386.elf"], cwd=REPO, capture_output=True, text=True)
+            if b.returncode:
+                print(b.stdout + b.stderr)
+                print(f"plant {name}: the build failed")
+                missed.append(name)
+                continue
+        else:
+            out = REPO / "build/host386"         # the clean image, a planted harness
         r = subprocess.run([sys.executable, str(REPO / "tests/host386.py"), ms, "--elf",
-                            str(out / "comanche386.elf")], capture_output=True, text=True)
+                            str(out / "comanche386.elf"), *extra], capture_output=True, text=True)
         last = [x for x in r.stdout.splitlines() if x.startswith("HOST386 ")]
         verdict = last[-1] if last else "(no verdict)"
         caught = verdict.startswith("HOST386 FAIL") and "harness error" not in verdict and \

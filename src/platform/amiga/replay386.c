@@ -3,11 +3,10 @@
  * src/platform/amiga/amiga_platform.c (pinned in manifest/references.tsv): a Shell
  * program that keeps the OS running and needs no display.
  *
- * It loads, from dh0:replay/, the reference's state at the unpacked entry (guest RAM,
- * the guest registers and the state block, written by the harness from m01-boot's entry
- * snapshot) and the replay blob (src/runtime386/replay386.c), then runs the generated
- * program from there. The game's files are read from the current directory, the
- * guest's C:\COMANCHE. A gdb fixture stops at the milestone's snapshot and dumps what
+ * The runtime's DOS loader (src/runtime386/load386.c) builds the state at the unpacked
+ * entry from COMANCHE.EXE; the replay blob (src/runtime386/replay386.c), written by the
+ * harness into dh0:replay/, holds the reference's interrupts and port reads. The game's
+ * files are read from the current directory, the guest's C:\COMANCHE. A gdb fixture stops at the milestone's snapshot and dumps what
  * the harness compares; a runtime stop ends in plat_exit, where the fixture fails. */
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -26,9 +25,7 @@ static BPTR files[MAX_FILES];
  * fixture reads replay386_guest for the dumps. */
 uint8_t *replay386_guest = 0;
 #define GUEST_SLACK 0x10000u
-/* state.bin: the STATE_BYTES below guest linear 0 (the state block, rounded up so that
- * guest RAM is 16-byte aligned). Its six host bases (G_ESH ... G_GSH) are written as
- * guest linear addresses by the harness; the image adds its guest base. */
+/* The state block below guest linear 0, rounded up so that guest RAM is 16-byte aligned. */
 #define STATE_BYTES ((STATE_SIZE + 15u) & ~15u)
 
 /* Seam for the fixture: the image's result (0: the run came back, never expected). */
@@ -78,22 +75,11 @@ int main(int argc, char **argv)
     }
     uint8_t *guest = block + STATE_BYTES;
     replay386_guest = guest;
-    if (load("dh0:replay/ram.bin", guest, GUEST_BYTES) != (int32_t)GUEST_BYTES ||
-        load("dh0:replay/state.bin", block, STATE_BYTES) != (int32_t)STATE_BYTES ||
-        load("dh0:replay/regs.bin", &rt_r, sizeof rt_r) != (int32_t)sizeof rt_r ||
-        load("dh0:replay/replay.bin", blob, (uint32_t)blob_bytes) != blob_bytes) {
-        plat_log("replay386: a replay file is missing or short");
+    if (load("dh0:replay/replay.bin", blob, (uint32_t)blob_bytes) != blob_bytes) {
+        plat_log("replay386: the replay blob is missing or short");
         plat_exit(3);
     }
-    for (int s = 0; s < 6; ++s) {
-        uint8_t *p = guest + G_ESH - 4 * s;
-        uint32_t lin = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-        uint32_t host = lin + (uint32_t)guest;
-        p[0] = (uint8_t)(host >> 24);
-        p[1] = (uint8_t)(host >> 16);
-        p[2] = (uint8_t)(host >> 8);
-        p[3] = (uint8_t)host;
-    }
+    rt386_load(guest);
     replay_init(blob);
     rt386_start(guest);
     replay386_done(0);

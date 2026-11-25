@@ -48,6 +48,20 @@ MAP_END = 0x04000000
 GUEST_BYTES = 0x400000
 SITES = {"entry": 0x9BC, "pm": 0x2D38, "frame": 0x17408, "keys": 0x1A252}
 CR0_386 = 0x7FFFFFF0        # MEASURED: DOSBox-X's 386 reads CR0 with bits 4-30 set
+# --boot (src/runtime386/load386.c): DOSBox-X's own memory at the entry, which the loader
+# leaves zero. The game must never read a byte of these it has not written itself; the
+# rest of the 4 MiB must equal m01-boot-0 at the loader's end.
+DOSBOX_OWN = [
+    # DOSBox-X's DOS kernel tables and its shell (PSP 0701h), below the game's environment,
+    # but the three MCB headers of its chain to the PSP (load386.c writes them)
+    (0x00500, 0x044FF, "DOSBox-X's DOS kernel tables"),
+    (0x04510, 0x06FFF, "DOSBox-X's DOS kernel tables"),
+    (0x07010, 0x079AF, "DOSBox-X's shell (PSP 0701h)"),
+    (0x079C0, 0x07C8F, "DOSBox-X's shell's environment"),
+    (0xA0000, 0xBFFFF, "the VGA window (the text screen; generated code never touches it)"),
+    (0xC0000, 0xFFFFF, "the VGA BIOS and DOSBox-X's BIOS area"),
+    (0x100000, 0x10FFEF, "the HMA (DOS's CP/M entry jump at FFFF:00D0)"),
+]
 
 
 def state_equates() -> dict[str, int]:
@@ -158,6 +172,13 @@ class Host:
         self.leaders = self.read_leaders()
         self.polls = self.read_polls()
         self.watch: list[tuple[int, int]] = []
+        self.boot = False                       # --boot: the runtime's DOS loader
+        self.loaded = False
+        self.own = list(DOSBOX_OWN)
+        self.own_written: set[int] = set()
+
+    def in_own(self, a: int) -> bool:
+        return any(lo <= a <= hi for lo, hi, _ in self.own)
 
     # -- memory helpers ------------------------------------------------------------------
     def u32(self, a: int) -> int:
@@ -187,18 +208,13 @@ class Host:
         return list(struct.unpack(f">{n}I", self.e.read(a + 4, 4 * n)))
 
     # -- the start -----------------------------------------------------------------------
-    def load_entry(self) -> None:
-        """Guest RAM, registers and the state block at the unpacked entry (m01-boot-0)."""
-        snap = Reference("m01-boot").snap("m01-boot-0")
-        ram = (snap / "ram.bin").read_bytes()
-        self.e.write(GUEST, ram)
-        r = regs_of(snap)
-        regs = [int(r[k], 16) for k in ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")]
-        self.e.write(self.elf.sym("rt_r"), struct.pack(">8I", *regs))
-        st = self.st
+    @staticmethod
+    def entry_fields(r: dict) -> list[tuple[str, int, int]]:
+        """The state block at the unpacked entry from its registers: (name, value, size)."""
+        out = []
 
         def put(name, value, size):
-            self.e.write(GUEST + st[name], value.to_bytes(size, "big"))
+            out.append((name, value, size))
         f = int(r["eflags"], 16)
         ccr = (f & 1) | (f >> 10 & 2) | (f >> 4 & 4) | (f >> 4 & 8)
         put("G_FL", ccr, 2)
@@ -219,7 +235,58 @@ class Host:
             put(f"G_{s.upper()}", sel, 2)
             put(f"G_{s.upper()}H", GUEST + (sel << 4), 4)
             put(f"G_{s.upper()}Z", 0, 1)
+        return out
+
+    REGS = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
+
+    def load_entry(self) -> None:
+        """Guest RAM, registers and the state block at the unpacked entry (m01-boot-0), or
+        with --boot only the replay blob and the loader's switch (host386.c host_boot)."""
         self.e.write(REPLAY, self.replay_blob())
+        if self.boot:
+            self.e.write(self.elf.sym("host_boot"), struct.pack(">I", 1))
+            return
+        snap = Reference("m01-boot").snap("m01-boot-0")
+        self.e.write(GUEST, (snap / "ram.bin").read_bytes())
+        r = regs_of(snap)
+        regs = [int(r[k], 16) for k in self.REGS]
+        self.e.write(self.elf.sym("rt_r"), struct.pack(">8I", *regs))
+        for name, value, size in self.entry_fields(r):
+            self.e.write(GUEST + self.st[name], value.to_bytes(size, "big"))
+
+    def compare_entry(self) -> list[str]:
+        """The loader's state (host386.c host_loaded) against m01-boot-0: the registers,
+        the state block, and all 4 MiB but DOSBox-X's own areas, which must be zero."""
+        snap = Reference("m01-boot").snap("m01-boot-0")
+        r = regs_of(snap)
+        problems = []
+        regs = struct.unpack(">8I", self.e.read(self.elf.sym("rt_r"), 32))
+        for n, v in zip(self.REGS, regs):
+            if v != int(r[n], 16):
+                problems.append(f"{n} {v:08x} (reference {r[n]})")
+        for name, value, size in self.entry_fields(r):
+            v = int.from_bytes(self.e.read(GUEST + self.st[name], size), "big")
+            if v != value:
+                problems.append(f"{name} {v:x} (reference {value:x})")
+        ram = self.e.read(GUEST, GUEST_BYTES)
+        want = (snap / "ram.bin").read_bytes()
+        own = [(lo, hi) for lo, hi, _ in DOSBOX_OWN]     # a planted extra is checked as made
+        diff = [a for a in range(GUEST_BYTES)
+                if ram[a] != (0 if any(lo <= a <= hi for lo, hi in own) else want[a])]
+        if diff:
+            problems.append("RAM: " + self.runs_text(diff))
+        return problems
+
+    @staticmethod
+    def runs_text(diff: list[int]) -> str:
+        runs = []
+        for a in diff:
+            if runs and a == runs[-1][1] + 1:
+                runs[-1][1] = a
+            else:
+                runs.append([a, a])
+        return f"{len(diff)} bytes differ in {len(runs)} runs: " + \
+            ", ".join(f"{a:05X}-{b:05X}" for a, b in runs[:16])
 
     def replay_blob(self) -> bytes:
         index = {off: k for k, off in enumerate(self.polls)}
@@ -329,17 +396,11 @@ class Host:
                 problems.append(f"{s} {v:04x} (reference {r[s]})")
         ram = self.e.read(GUEST, GUEST_BYTES)
         want = (snap / "ram.bin").read_bytes()
-        diff = [a for a in range(GUEST_BYTES) if ram[a] != want[a] and not 0xA0000 <= a < 0xC0000] \
+        diff = [a for a in range(GUEST_BYTES) if ram[a] != want[a] and not 0xA0000 <= a < 0xC0000
+                and not (self.boot and self.in_own(a) and a not in self.own_written)] \
             if ram != want else []
         if diff:
-            runs = []
-            for a in diff:
-                if runs and a == runs[-1][1] + 1:
-                    runs[-1][1] = a
-                else:
-                    runs.append([a, a])
-            problems.append(f"RAM: {len(diff)} bytes differ in {len(runs)} runs: " +
-                            ", ".join(f"{a:05X}-{b:05X}" for a, b in runs[:16]))
+            problems.append("RAM: " + self.runs_text(diff))
         if int(r["vga_mode"], 16) != 3:
             planes = self.e.read(self.elf.sym("vga_planes"), 0x40000)
             vram = (snap / "vram.bin").read_bytes()
@@ -363,6 +424,7 @@ class Host:
         trig = triggers(milestone)
         if trig[0][0].endswith("-0") and milestone == "m01-boot":
             trig = trig[1:]                     # the run starts at the entry snapshot
+        loaded = self.elf.sym("host_loaded") if self.boot else None
         self.pending = list(trig)
         self.visits = 0
         sites = {self.leaders[t[1]]: t[1] for t in trig}
@@ -370,7 +432,14 @@ class Host:
         @U.CODE_CB
         def code(h, addr, size, user):
             try:
-                if addr in stubs:
+                if addr == loaded:
+                    problems = self.compare_entry()
+                    print(f"entry m01-boot-0 (the loader): "
+                          f"{'ok' if not problems else 'FAIL ' + '; '.join(problems)}", flush=True)
+                    if problems:
+                        self.fail("the loader's entry state differs from m01-boot-0")
+                    self.loaded = True
+                elif addr in stubs:
                     self.platform(stubs[addr])
                 elif addr == svc_hook:
                     self.service()
@@ -391,11 +460,38 @@ class Host:
             except Exception as x:       # a harness error is a failure, never a pass
                 self.fail(f"harness error: {x!r}")
 
-        for a in list(stubs) + [svc_hook] + list(sites):
+        for a in list(stubs) + [svc_hook] + list(sites) + ([loaded] if loaded else []):
             e.hook_range(U.HOOK_CODE, code, a, a)
+
+        if self.boot:
+            labels = sorted((v, k) for k, v in self.leaders.items())
+            import bisect
+
+            @U.MEM_CB
+            def own(h, kind, addr, size, value, user):
+                if not self.loaded:
+                    return True                 # the loader clearing guest RAM
+                lin = addr - GUEST
+                if kind == 17:                  # UC_MEM_WRITE
+                    self.own_written.update(range(lin, lin + size))
+                    return True
+                unwritten = [a for a in range(lin, lin + size) if a not in self.own_written]
+                if unwritten:
+                    pc = e.reg_read(U.M68K["pc"])
+                    k = bisect.bisect_right(labels, (pc, 1 << 30)) - 1
+                    where = f"leader {labels[k][1]:05X}" if k >= 0 and pc >= labels[0][0] else "the runtime"
+                    name = next(w for lo, hi, w in self.own if lo <= unwritten[0] <= hi)
+                    self.fail(f"a read of DOSBox-X's own byte {unwritten[0]:05X} ({name}), which the "
+                              f"loader leaves zero, by {where} (pc {pc:08x}, after service {self.svc_at})")
+                return True
+            for lo, hi, _ in self.own:
+                if lo != 0xA0000:               # the VGA window: any access fails below
+                    e.hook_range(U.HOOK_MEM_READ | U.HOOK_MEM_WRITE, own, GUEST + lo, GUEST + hi)
 
         @U.MEM_CB
         def vga(h, kind, addr, size, value, user):
+            if self.boot and not self.loaded:
+                return True                     # the loader clearing guest RAM
             self.vga_window_hits += 1
             self.fail(f"generated code reached the VGA window directly at linear "
                       f"{addr - GUEST:05X} (pc {e.reg_read(U.M68K['pc']):08x})")
@@ -450,9 +546,15 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--elf", type=Path, default=ELF, help="the image (a planted build)")
     ap.add_argument("--watch", action="append", default=[], help="LO-HI linear: report writes (hex)")
+    ap.add_argument("--boot", action="store_true",
+                    help="start from the runtime's DOS loader, checked against m01-boot-0")
+    ap.add_argument("--own-extra", action="append", default=[],
+                    help="LO-HI linear: also treat as DOSBox-X's own (a planted mask)")
     args = ap.parse_args()
     h = Host(Reference(args.milestone), args.verbose, args.elf)
     h.watch = [tuple(int(x, 16) for x in w.split("-")) for w in args.watch]
+    h.boot = args.boot
+    h.own += [(*(int(x, 16) for x in w.split("-")), "planted") for w in args.own_extra]
     return h.run(args.milestone, args.limit)
 
 

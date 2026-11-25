@@ -23,6 +23,7 @@ header; "adapted" in it points here.
 | `tools/comanche_model.py` | from X-Wing `tools/xwing_model.py`: the trace readers only |
 | `tools/hunk_relocs.py`, `tools/build_dosbox_x_debug.sh` | copied |
 | `tools/reference.py`, `tools/load_image.py`, `tools/snap_png.py` | adapted in P1 (changes below); `reference/milestones.csv` and `tools/root_model.py` written here |
+| `translator/emit.py` | an `annotations/hle.csv` row for a module that is not a translated unit is skipped | step 12: the LZEXE stub's loader row |
 | `tools/surface.py` | adapted in P2 (changes below) |
 | `tools/sweep.py`, `tools/code_writes.py` | written in P2 after X-Wing's, whose MS C, overlay and fixup rules do not apply; their byte classes and outputs follow X-Wing's |
 | `docs/phases.md`, `docs/translator-design.md` | rewritten from X-Wing's: each gate and decision marked kept or changed |
@@ -98,7 +99,8 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 `tests/host386_sabotage.py`, written after X-Wing's `src/runtime/`, `rt_entry.s` and
 `tests/host_run.py`; its 68030 replay (`src/platform/amiga/replay386.c`,
 `tests/amiga_replay386.py`, `tests/amiga_replay386_sabotage.py`), written after X-Wing's
-`src/platform/amiga/amiga_platform.c` and `tests/amiga_replay.py`.
+`src/platform/amiga/amiga_platform.c` and `tests/amiga_replay.py`; step 12's DOS loader
+(`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`.
 
 ## Deferred
 

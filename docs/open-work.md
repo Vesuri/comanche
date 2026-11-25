@@ -51,10 +51,8 @@ Steps 1–11 are done:
   at the poll points and the handler's measured footprint (`tests/irq_footprint386.py`).
 
 Step 12, the first target profile and CPU check, is next. It needs an image that runs
-the game without the reference (owner, 2026-11-21), so it starts with:
-- a DOS loader in the 386 runtime: the state at the unpacked entry built from
-  COMANCHE.EXE, checked against m01-boot-0 (masking only DOSBox-X's own bytes the game
-  never reads); AmigaXDev's `docs/reference/dos-runtime.md` (`fc4494b`) first;
+the game without the reference (owner, 2026-11-21). The DOS loader is in place (`make
+t-load386`, [translator design](translator-design.md#comanches-runtime-p5)); next:
 - live models of the ports the game reads (through m04, MEASURED: PIT counter 2, 61h,
   the gameport, the Sound Blaster DSP, the PIC mask, the OPL status), each answering as
   the reference does;

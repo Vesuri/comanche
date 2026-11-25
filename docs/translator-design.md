@@ -171,18 +171,35 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot
   to m04-attract-external; `tests/host386_sabotage.py` (`make t-sab-host386`) builds six
-  planted runtimes and needs each caught on its milestone.
+  planted runtimes and the loader's four, and plants the loader's read watch once, and
+  needs each caught on its milestone.
+- The DOS loader (`load386.c`, step 12): DOSBox-X's EXEC of COMANCHE.EXE from its shell
+  (the environment with the reference's `BLASTER=`, DOSBox-X's MCB chain from 0450h to the
+  program, the PSP, the module at 0824h), then the LZEXE 0.91 stub's work natively
+  (`annotations/hle.csv`, owner 2026-11-25): its copy of itself, the packed data moved up,
+  the unpack, the relocations, its registers (BP the bit buffer, DX the relocation walk's
+  segment), its three stack words and the bytes left above the image. The stub's code is
+  checked by its hash; another packer stops. `tests/host386.py --boot` checks the state at
+  the loader's end against m01-boot-0: the registers, the state block and all 4 MiB but
+  DOSBox-X's own areas (its DOS kernel and shell, the VGA window, the ROMs, the HMA),
+  which the loader leaves zero. A read watch then fails on any read of those areas'
+  bytes the run has not written: none through m01-boot to m04-attract-external
+  (MEASURED; `make t-load386`). The memory services start DOSBox-X's chain at its first
+  MCB, 0450h (MEASURED). Four loader plants and a planted mask (the BIOS data area) are
+  caught (`tests/host386_sabotage.py`). The 68030 replay starts from the loader too.
 - `tests/amiga_replay386.py`: the same replay on the 68030 model (FS-UAE, AmigaXDev's
   `a1200-030` preset: 50 MHz 68030, both caches, cycle-exact, 2 MB Chip and 8 MB Fast,
-  with a Zorro III board for the replay blob alone, as X-Wing's replay; `amiga/Makefile` `replay386`, the platform `src/platform/amiga/replay386.c`, a
-  Shell program that keeps the OS). The image loads m01-boot's entry state and the replay
-  blob written by the harness from `tests/host386.py`'s own setup; a gdb fixture stops at
+  with a Zorro III board for the replay blob alone, as X-Wing's replay; `amiga/Makefile`
+  `replay386`, the platform `src/platform/amiga/replay386.c`, a Shell program that keeps
+  the OS). The image starts from the DOS loader, with the replay blob written by the
+  harness; a gdb fixture stops at
   the milestone's last snapshot and dumps RAM, the state block, the planes and the DAC,
   with the live registers and the service count and hash (`rt_service_hash`, FNV-1a over
   every service event's registers). They are compared with `tests/host386.py`'s snapshot
-  check and the reference's service log. A runtime stop, no dump or no result within the
+  check and the reference's service log; DOSBox-X's own areas only where the run wrote
+  them. A runtime stop, no dump or no result within the
   limit fails. `make t-amiga386` runs m04-attract-external, gate 5's named point (MEASURED
-  623 s of harness time on the preset; m02-logo 77 s). `tests/amiga_replay386_sabotage.py`
+  578 s of harness time on the preset, from the loader; m02-logo 57 s). `tests/amiga_replay386_sabotage.py`
   (`make t-sab-amiga386`) builds five planted images, one per compared channel (the
   service log, RAM, VRAM, the DAC) and the interrupt replay, and needs each caught on
   m02-logo.
