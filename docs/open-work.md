@@ -54,15 +54,20 @@ Step 12, the first target profile and CPU check, is next. It needs an image that
 the game without the reference (owner, 2026-11-21), so it starts with:
 - a DOS loader in the 386 runtime: the state at the unpacked entry built from
   COMANCHE.EXE, checked against m01-boot-0 (masking only DOSBox-X's own bytes the game
-  never reads);
+  never reads); AmigaXDev's `docs/reference/dos-runtime.md` (`fc4494b`) first;
 - live models of the ports the game reads (through m04, MEASURED: PIT counter 2, 61h,
   the gameport, the Sound Blaster DSP, the PIC mask, the OPL status), each answering as
   the reference does;
 - IRQ0 from the CIA tick on the Amiga, posted for the next poll point (D8, owner
-  2026-11-20);
+  2026-11-20), with X-Wing's `2029582` (ticks behind a held one counted on one ring
+  entry) and Wing Commander 2's `377426a` (a tick never runs the guest's handler inside
+  the vertical blank's);
 - the A1200 image and `make smoke` on the 386 runtime, then X-Wing's back end, runtime
   and corpora retired ([upstream](upstream.md#deferred));
-- the profile itself ([port plan](port-plan.md#steps), step 12).
+- the profile itself ([port plan](port-plan.md#steps), step 12), with X-Wing's meter and
+  profile tools (`0d20bcd`, `2087d66`; Wing Commander 2's adaptation `1367440`), on the
+  cycle-exact `a1200-030` with its MMU off: FS-UAE's profiler records nothing on the
+  MMU core (X-Wing, MEASURED).
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
 that adapts it. The efficiency rules F1–F11

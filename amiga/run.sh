@@ -3,7 +3,9 @@
 # Boot the Amiga build on the A1200 chipset. Left mouse button quits.
 #   ./run.sh [path-to-kickstart-rom]
 # Run a different binary with $COM_EXE, arguments with $COM_ARGS; extra fs-uae args via $EXTRA_ARGS (they win);
-# AMIGA_CPU picks the CPU (68030: the minimum target model); DEBUG=1 adds the gdb stub.
+# The machine is AmigaXDev's shared preset, as in debug.sh: a1200-030 (the minimum target
+# model) for AMIGA_CPU unset or 68030, a1200-040 / a1200-060 for 68040 / 68060; AMIGA_SETUP
+# names another, AMIGA_SETUP=none or another AMIGA_CPU the bare A1200. DEBUG=1 adds the gdb stub.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./env.sh
@@ -32,6 +34,16 @@ rsync -a --delete "$GAME/" "$DH1/"
 cp -f "$EXE" "$DH0/c/Comanche"
 # A resumed .uss saved by a halted GDB session makes any build look frozen.
 rm -f "$RUN"/state/*.uss
+
+case "${AMIGA_SETUP:-}" in
+  none) unset AMIGA_SETUP ;;
+  "") case "${AMIGA_CPU:-68030}" in
+        68040) AMIGA_SETUP=a1200-040 ;;
+        68060) AMIGA_SETUP=a1200-060 ;;
+        68030) AMIGA_SETUP=a1200-030 ;;
+      esac
+      [ -n "${AMIGA_SETUP:-}" ] && export AMIGA_SETUP ;;
+esac
 
 fsuae_prepare
 # Model, memory, sound and window: fsuae_options in $FSUAE_COMMON.

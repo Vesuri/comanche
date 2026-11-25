@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Gate 5 on the target model: the generated root program and Comanche's runtime on the
-68030 model (FS-UAE, A1200 with a 68030), replaying a host reference, against that
+68030 model (FS-UAE, AmigaXDev's a1200-030 preset), replaying a host reference, against that
 reference at the milestone's last snapshot.
 
 Written for this project after X-Wing's tests/amiga_replay.py (pinned in
@@ -42,7 +42,10 @@ AMIGA = REPO / "amiga"
 ELF = AMIGA / "out/Comanche386.elf"
 DH0 = AMIGA / ".run/dh0"
 OUT = REPO / "tmp/amiga-replay386"
-EXTRA_MEMORY = "--zorro_iii_memory=65536"    # the diagnostic image's replay tables (64 MiB)
+# The replay blob (m04-attract-external's: 10.7 MB of interrupts and port reads) does not
+# fit the target's 8 MB Fast RAM beside the 4 MiB guest: a Zorro III board holds it, on
+# top of the preset (as X-Wing's replay). The game itself needs no more than the target.
+EXTRA_MEMORY = "--zorro_iii_memory=65536"
 
 
 def service_hash(ref: H.Reference, n: int) -> int:
@@ -107,7 +110,7 @@ def fixture(ms: str, h: H.Host, out: Path) -> Path:
 break replay386_done
 commands
   silent
-  printf "COM_REPLAY_STOP %d\\n", $d0
+  printf "COM_REPLAY_STOP %d %s\\n", *(int *)($sp + 4), replay386_log
   quit 1
 end
 break *R_{site:05X}
@@ -193,8 +196,11 @@ def main() -> int:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     gdb = fixture(ms, h, out)
-    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), EXTRA_ARGS=EXTRA_MEMORY,
-               FAST_KB=env.get("FAST_KB", "8192"))
+    # AmigaXDev's a1200-030 preset (amiga/debug.sh): 2 MB Chip, 8 MB Fast, and the replay's
+    # Zorro III board
+    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), EXTRA_ARGS=EXTRA_MEMORY)
+    for k in ("AMIGA_SETUP", "FAST_KB", "FAST_MEMORY"):
+        env.pop(k, None)
     t0 = time.monotonic()
     # gdb reads no terminal: a failing fixture command ends its script and gdb then
     # quits at end of input instead of waiting at a prompt.
@@ -215,9 +221,10 @@ def main() -> int:
     if timed_out:
         print(f"AMIGA386 FAIL {ms}: no result in {args.limit:.0f} s; {out / 'run.log'}")
         return 1
-    stop = re.search(r"^COM_REPLAY_STOP (-?\d+)", log, re.M)
+    stop = re.search(r"^COM_REPLAY_STOP (-?\d+) ?(.*)$", log, re.M)
     if stop:
-        print(f"AMIGA386 FAIL {ms}: the runtime stopped (exit {stop.group(1)}); {out / 'run.log'}")
+        print(f"AMIGA386 FAIL {ms}: the runtime stopped (exit {stop.group(1)}): {stop.group(2)}; "
+              f"{out / 'run.log'}")
         return 1
     problems = compare(ms, h, out, log)
     print(f"68030 model run: {dt:.0f} s")

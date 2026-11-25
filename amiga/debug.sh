@@ -2,7 +2,11 @@
 # Copied from X-Wing amiga/debug.sh at 7d52e3c and adapted (docs/upstream.md).
 # Source-level debug the Amiga build via FS-UAE's GDB stub.
 #   ./debug.sh [path-to-kickstart] [fixture.gdb] [executable]
-# AMIGA_CPU picks the CPU (68030: the minimum target model). COM_ARGS: the Shell
+# The machine is AmigaXDev's shared preset (X-Wing 74cdaae, Wing Commander 2 ee235d4):
+# a1200-030 (the minimum target model: 50 MHz 68030, both caches, cycle-exact) for
+# AMIGA_CPU unset or 68030, a1200-040 / a1200-060 for 68040 / 68060; AMIGA_SETUP names
+# another, and another AMIGA_CPU or AMIGA_SETUP=none boots the bare A1200 with that CPU.
+# EXTRA_ARGS beat the preset. COM_ARGS: the Shell
 # arguments. Without a fixture: interactive gdb; `continue` runs the program.
 # The stub serves memory reads but silently drops writes: inject inputs from C.
 # Copied from Secret Weapons of the Luftwaffe's (manifest/references.tsv) and
@@ -42,6 +46,16 @@ fi
 # count the entries).
 cp -f "${3:-out/Comanche.exe}" "$DH0/c/Comanche" || exit 1
 rm -f "$RUN"/state/*.uss
+
+case "${AMIGA_SETUP:-}" in
+  none) unset AMIGA_SETUP ;;
+  "") case "${AMIGA_CPU:-68030}" in
+        68040) AMIGA_SETUP=a1200-040 ;;
+        68060) AMIGA_SETUP=a1200-060 ;;
+        68030) AMIGA_SETUP=a1200-030 ;;
+      esac
+      [ -n "${AMIGA_SETUP:-}" ] && export AMIGA_SETUP ;;
+esac
 
 fsuae_claim_port || exit 1
 # Quiet debug run (no sound, window behind the others): fsuae_options in $FSUAE_COMMON.

@@ -63,6 +63,7 @@ Macintosh tools.
 | `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
 | `amiga/Makefile` | `replay386`: the 386 runtime's replay image, planted with `O386`, `OUT386` and `PLANT386` | gate 5 on the 68030 model |
 | `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
+| `amiga/run.sh`, `debug.sh` | `AMIGA_CPU` picks AmigaXDev's shared preset (68030: `a1200-030`), as X-Wing's `74cdaae` and Wing Commander 2's `ee235d4` | a bare `--cpu` emulated no data cache and booted the A600 ROM |
 | `tools/build_dosbox_x_debug.sh` | `COM_DOSBOX_X_*` and `~/.local/src/comanche-dosbox-x*` | the rename |
 | `tools/reference.py` | Comanche's sites (`entry`, `pm`, `frame`, `keys`); pins of all 4 MB of RAM, VRAM except in text mode, DAC and written files; split into `check` and `compare` for `tools/test_reference.py`; a passing run's directory is removed unless `--keep` | the 32-bit game uses XMS; the sabotage plants |
 | `tools/load_image.py` | the root's model is the LZEXE unpack (`tools/root_model.py`): the stub's writes must equal the model, system writers explain bytes, the GDT/IDT layout is checked; no overlays | Comanche has one module behind LZEXE |

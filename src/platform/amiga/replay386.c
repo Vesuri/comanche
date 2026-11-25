@@ -151,12 +151,19 @@ void plat_console(const void *buffer, uint32_t length)
     }
 }
 
+/* The last line logged (a runtime stop's reason), for the fixture. */
+char replay386_log[160];
+
 void plat_log(const char *line)
 {
     LONG n = 0;
     while (line[n]) {
+        if (n < (LONG)sizeof replay386_log - 1) {
+            replay386_log[n] = line[n];
+        }
         ++n;
     }
+    replay386_log[n < (LONG)sizeof replay386_log ? n : (LONG)sizeof replay386_log - 1] = 0;
     BPTR out = Output();
     if (out) {
         Write(out, (APTR)line, n);
