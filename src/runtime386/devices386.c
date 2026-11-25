@@ -100,7 +100,7 @@ static uint8_t dsp_out[16], dsp_out_n, dsp_last;
 static uint8_t dsp_cmd, dsp_need, dsp_got, dsp_arg[2];
 static uint8_t dsp_tc, dsp_speaker;
 static uint8_t sb_block, sb_halted, sb_pending;   /* a block in flight; IRQ 7 pending */
-static uint32_t sb_block_end;
+static uint32_t sb_block_end, sb_halt_at;
 static uint8_t dma_flip, dma_mask = 1, dma_mode, dma_page;
 static uint16_t dma_addr, dma_count;
 
@@ -161,9 +161,15 @@ static void dsp_command(uint8_t b, uint32_t now)
         dsp_need = 2;
         return;
     case 0xd0:                          /* halt DMA */
+        if (sb_block && !sb_halted) {
+            sb_halt_at = now;
+        }
         sb_halted = sb_block;
         return;
-    case 0xd4:                          /* continue DMA */
+    case 0xd4:                          /* continue DMA: the block's end moves by the halt */
+        if (sb_halted) {
+            sb_block_end += now - sb_halt_at;
+        }
         sb_halted = 0;
         return;
     case 0xd1:
@@ -220,11 +226,18 @@ void dev_sb_irq(void)
     sb_pending = 1;
 }
 
-/* Live builds: the time a playing block ends and IRQ 7 is due, or 0 for none. */
+/* Live builds: a playing block has ended (IRQ 7 is due); *end its end. */
 int dev_sb_due(uint32_t now, uint32_t *end)
 {
     *end = sb_block_end;
     return sb_block && !sb_halted && (int32_t)(now - sb_block_end) >= 0;
+}
+
+/* Live builds: a block is playing (*end when it ends, for the platform's alarm). */
+int dev_sb_alarm(uint32_t *end)
+{
+    *end = sb_block_end;
+    return sb_block && !sb_halted;
 }
 
 /* -- the OPL's timers (388h status) ---------------------------------------------- */

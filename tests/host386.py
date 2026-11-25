@@ -176,6 +176,7 @@ class Host:
         self.loaded = False
         self.own = list(DOSBOX_OWN)
         self.own_written: set[int] = set()
+        self.native: set[str] = set()           # platform calls the image implements itself
 
     def in_own(self, a: int) -> bool:
         return any(lo <= a <= hi for lo, hi, _ in self.own)
@@ -419,7 +420,8 @@ class Host:
     def run(self, milestone: str, limit_s: float) -> int:
         self.load_entry()
         e = self.e
-        stubs = {self.elf.sym(n): n for n in self.elf.symbols if n.startswith("plat_")}
+        stubs = {self.elf.sym(n): n for n in self.elf.symbols
+                 if n.startswith("plat_") and n not in self.native}
         svc_hook = self.elf.sym("rt_service_hook")
         trig = triggers(milestone)
         if trig[0][0].endswith("-0") and milestone == "m01-boot":

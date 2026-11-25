@@ -18,9 +18,63 @@ void __attribute__((noinline)) host_loaded(void)
     __asm__ volatile("" : : : "memory");
 }
 
+#ifdef RT_LIVE
+/* The live host build (tests/host386_live.py): a deterministic clock in place of the
+ * Amiga's CIA. It advances 2/3 of a PIT tick at each call, that is each poll visit (every
+ * poll point asks, rt_poll_every) and each port read: the reference's rate over
+ * m01-boot to m04-attract-external, 18,301 poll visits and 9,122 port reads per IRQ0
+ * period of 18,356 ticks (MEASURED on the host lockstep). Each period ended posts IRQ0;
+ * an alarm's time posts rt_irq_alarm. */
+static uint32_t clock3, tick_at, alarm_at;
+static uint8_t alarm_on;
+uint32_t host_irq0_posted;
+/* plat_timer_rate is host.s's stub: the harness writes the divisor here and sets
+ * host_rate_set, and the next tick counts from the write. */
+volatile uint32_t host_divisor = 0x10000u, host_rate_set;
+
+uint32_t plat_now(void)
+{
+    clock3 += 2;
+    uint32_t now = clock3 / 3;
+    uint32_t n = 0;
+    if (host_rate_set) {
+        host_rate_set = 0;
+        tick_at = now;
+    }
+    while (now - tick_at >= host_divisor) {
+        tick_at += host_divisor;
+        ++n;
+    }
+    if (n) {
+        host_irq0_posted += n;
+        rt_irq_tick(n);
+    }
+    if (alarm_on && (int32_t)(now - alarm_at) >= 0) {
+        alarm_on = 0;
+        rt_irq_alarm();
+    }
+    return now;
+}
+
+void plat_alarm(uint32_t when)
+{
+    alarm_at = when;
+    alarm_on = 1;
+}
+
+uint8_t plat_vga_status_at(uint32_t now)
+{
+    return vga_status_at(now);
+}
+#endif
+
 void host_main(void)
 {
+#ifdef RT_LIVE
+    rt_poll_every = 1;
+#else
     replay_init(HOST_REPLAY);
+#endif
     if (host_boot) {
         rt386_load(HOST_GUEST);
         host_loaded();

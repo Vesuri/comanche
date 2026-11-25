@@ -163,8 +163,33 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   reset's 20 µs. In sync builds every port read is checked against its model outside
   those bits, and PIT channel 2's latched pairs as mode-3 counts of the reload; each
   reference IRQ 7 needs a block playing in the model. All of m01-boot to
-  m04-attract-external pass (MEASURED, 2,333 port-read runs and 271 IRQ 7). The models'
-  clock (PIT ticks; a sync build passes 0) comes with the CIA tick.
+  m04-attract-external pass (MEASURED, 2,333 port-read runs and 271 IRQ 7). Their clock
+  is the platform's (PIT ticks; a sync build passes 0).
+- Live builds (`RT_LIVE`, step 12): nothing is replayed. Every port read is the models'
+  answer at the platform's clock (`plat_now`), 3DAh the platform's (`plat_vga_status_at`:
+  the beam on the Amiga; on the host the CRTC's timing, `vga386.c vga_status_at`, giving
+  04h, 05h and 0Dh as the reference reads them). The platform posts IRQ0 per PIT channel 0
+  period at the divisor the game programs (47B4h, 65.0 Hz, MEASURED) and the alarm for a
+  Sound Blaster block's end, whose DMA halt and continue move it; the next poll point
+  takes them (D8) through the PIC model (`machine386.c`): IRR, ISR, the mask, fixed
+  priority, non-specific and specific EOI (the IRQ0 handler sends 60h first, the IRQ 7
+  handler 20h; MEASURED). IRQ0 periods that end while one is held are counted, one delivery
+  each (X-Wing `2029582`). The BIOS's IRQ0 sends its EOI.
+- `tests/host386_live.py` (`make t-live386`): the live runtime on the host core from the
+  loader, with a deterministic clock (`src/platform/host/host386.c`): 2/3 of a PIT tick at
+  each poll visit and port read, the reference's rate over m01–m04 (18,301 poll visits and
+  9,122 port reads per IRQ0 period of 18,356 ticks, MEASURED on the lockstep). It passes at
+  the milestone's last snapshot site visit with no stop, every IRQ0 period and IRQ 7
+  request taken but those held at the end, no other IRQ, and the reference's PIT channel 0
+  divisor. To m04-attract-external (MEASURED): 1,327 IRQ0 and 97 IRQ 7, 90 s; at m02-logo
+  the VRAM and the DAC equal the reference's and 16–22 bytes of RAM differ (the BIOS tick,
+  the sound driver's tables, the calibrated delay); by m04 the attract flight has diverged
+  (52–67 KiB of VRAM), which the run reports and does not fail.
+  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches four plants: the IRQ 7
+  handler's EOI ignored (m03-title), the divisor never given to the platform, a block's
+  end never requesting IRQ 7 and the retrace bit never set. The PIC's mask, IF at a poll
+  point with an interrupt due and held IRQ0 periods are not exercised on the host and
+  have no plant there.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

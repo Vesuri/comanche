@@ -317,6 +317,113 @@ static uint32_t poll_index(uint32_t off)
     return a;
 }
 
+#ifdef RT_LIVE
+/* -- live interrupts (D8): the platform's clock posts them, the next poll point takes them.
+ * The PIC: IRR, ISR and the mask (ports386.c), fixed priority IRQ 0 first, a non-specific
+ * or specific EOI. IRQ0 periods that end while one is held are counted, one delivery
+ * each (X-Wing 2029582), so the game's tick count keeps the PIT's time. */
+static volatile uint32_t irq0_ticks;   /* periods ended and not taken (interrupt context adds) */
+static uint8_t pic_irr, pic_isr;
+uint8_t rt_poll_every;                  /* the host platform: every poll point asks (its clock) */
+uint32_t rt_irq_taken[8];               /* deliveries per IRQ (the harnesses check them) */
+uint32_t rt_irq_requested[8];           /* requests per IRQ: IRQ0 periods, IRQ 7 block ends */
+
+void rt_irq_tick(uint32_t n)
+{
+    irq0_ticks += n;
+    rt_irq_requested[0] += n;
+    ST8(G_IRQ) = 1;
+}
+
+void rt_irq_alarm(void)
+{
+    ST8(G_IRQ) = 1;
+}
+
+void pic_command(uint8_t b)
+{
+    if (b == 0x20) {                    /* non-specific EOI: the highest priority in service */
+#ifndef PLANT_EOI
+        pic_isr &= (uint8_t)(pic_isr - 1);  /* tests/host386_live_sabotage.py: ignored */
+#endif
+    } else if ((b & 0xf8) == 0x60) {    /* specific EOI */
+        pic_isr &= (uint8_t)~(1u << (b & 7));
+    } else if (b != 0x0a && b != 0x0b) {    /* OCW3: the next 20h read's register */
+        rt_stop("a PIC command the model does not know", 0x20, b);
+    }
+    ST8(G_IRQ) = 1;                     /* a held request may be due */
+}
+
+void pic_mask_changed(void)
+{
+    ST8(G_IRQ) = 1;
+}
+
+/* The IRQ the PIC would raise now, or -1. */
+static int pic_due(uint32_t now)
+{
+    uint32_t end;
+#ifndef PLANT_SB_END
+    if (dev_sb_due(now, &end)) {        /* tests/host386_live_sabotage.py: never */
+#else
+    (void)now;
+    (void)end;
+    if (0) {
+#endif
+        dev_sb_irq();                   /* the block ends: IRQ 7 requested */
+        pic_irr |= 0x80;
+        ++rt_irq_requested[7];
+    }
+    if (irq0_ticks) {
+        pic_irr |= 1;
+    }
+    for (int i = 0; i < 8; ++i) {
+        uint8_t bit = (uint8_t)(1u << i);
+        if (pic_isr & bit) {
+            return -1;                  /* in service: it and every lower priority wait */
+        }
+        if (pic_irr & bit & ~pic_mask) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void *rt_poll_c(uint32_t eip)
+{
+    uint32_t off = base_of(S_CS) + eip - LOAD_LIN;
+    (void)poll_index(off);
+    ST8(G_IRQ) = rt_poll_every;
+    uint32_t now = plat_now();
+    for (;;) {
+        int i = pic_due(now);
+        if (i < 0 || !ST8(G_IF)) {
+            if ((pic_irr & ~pic_mask) || irq0_ticks) {
+                ST8(G_IRQ) = 1;         /* held: ask again at the next poll point */
+            }
+            return 0;
+        }
+        uint8_t bit = (uint8_t)(1u << i);
+        pic_isr |= bit;
+        if (i == 0) {
+            __asm__ volatile("" : : : "memory");
+            if (--irq0_ticks == 0) {
+                pic_irr &= (uint8_t)~1u;
+            }
+        } else {
+            pic_irr &= (uint8_t)~bit;
+        }
+        ++rt_irq_taken[i];
+        void *c = deliver(8 + i, eip);
+        if (c) {
+            return c;
+        }
+        if (rt_return_eip != (eip & 0xFFFF)) {
+            rt_stop("a BIOS handler returned elsewhere", off, rt_return_eip);
+        }
+    }
+}
+#else
 void *rt_poll_c(uint32_t eip)
 {
     uint32_t off = base_of(S_CS) + eip - LOAD_LIN;
@@ -343,6 +450,7 @@ void *rt_poll_c(uint32_t eip)
         }
     }
 }
+#endif
 
 /* -- the service log (the reference's svc and svc_ret events) ------------------------ */
 /* The host harness breakpoints rt_service_hook to compare the registers with the
@@ -453,7 +561,11 @@ void rt386_start(uint8_t *guest)
     if (__polls[0] > MAX_POLLS) {
         rt_stop("more poll points than the runtime counts", __polls[0], MAX_POLLS);
     }
+#ifdef RT_LIVE
+    ST8(G_IRQ) = rt_poll_every;       /* live: the clock's interrupts raise it */
+#else
     ST8(G_IRQ) = 1;                   /* sync: every poll point asks rt_poll */
+#endif
     void *c = code_at(ST32(G_EIP));
     if (!c) {
         rt_stop("the entry is outside the image", ST32(G_EIP), 0);

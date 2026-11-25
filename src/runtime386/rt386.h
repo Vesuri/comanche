@@ -97,12 +97,29 @@ void dev_out(uint16_t port, uint8_t v, uint32_t now);
 void dev_pit2_reference(uint8_t v);
 void dev_sb_irq(void);
 int dev_sb_due(uint32_t now, uint32_t *end);
+int dev_sb_alarm(uint32_t *end);
+
+/* Live builds (RT_LIVE, machine386.c): the platform's clock posts the interrupts and the
+ * next poll point takes them (D8). The platform calls rt_irq_tick per PIT channel 0
+ * period (from its interrupt) and rt_irq_alarm at a plat_alarm time; rt_poll_every makes
+ * every poll point ask (the host's clock advances there). */
+void rt_irq_tick(uint32_t periods);
+void rt_irq_alarm(void);
+void pic_command(uint8_t b);
+void pic_mask_changed(void);
+extern uint8_t pic_mask;
+extern uint8_t rt_poll_every;
+extern uint32_t rt_irq_taken[8], rt_irq_requested[8];
+uint32_t plat_now(void);                    /* PIT input ticks (1,193,182 Hz), wrapping */
+void plat_alarm(uint32_t when);             /* rt_irq_alarm at or after when */
+uint8_t plat_vga_status_at(uint32_t now);   /* 3DAh: the beam, or vga_status_at */
 
 /* vga386.c */
 void vga_reset(int mode);
 uint8_t vga_rd(uint32_t linear);
 void vga_wr(uint32_t linear, uint8_t v);
 uint8_t vga_port_in(uint16_t port);
+uint8_t vga_status_at(uint32_t now);         /* 3DAh from the CRTC's timing at PIT time now */
 void vga_port_out(uint16_t port, uint8_t v);
 uint32_t rt_vga_ld_c(uint32_t w, uint32_t lin);
 void rt_vga_st_c(uint32_t w, uint32_t lin, uint32_t v);

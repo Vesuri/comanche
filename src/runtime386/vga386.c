@@ -259,6 +259,44 @@ uint32_t vga_start(void)
 
 /* -- the VGA memory sites (translator/lower386.py: load, store, vga_string) ---------- */
 static int in_window(uint32_t lin) { return lin >= 0xa0000 && lin < 0xc0000; }
+/* Input status 1 (3DAh) at PIT time now, live builds without a beam (the host): the
+ * position in the frame the CRTC's timing gives (the misc output's dot clock, 25.175 or
+ * 28.322 MHz; 8 or 9 dots a character), DERIVED as DOSBox-X's vga.cpp times it. Bit 2
+ * always reads set, bit 0 outside the active display, bit 3 in the vertical retrace (the
+ * values 04h, 05h and 0Dh the reference reads, MEASURED). The phase is kept between calls
+ * in 1/256 PIT ticks, so no product overflows. */
+static uint32_t status_last, status_phase;
+
+uint8_t vga_status_at(uint32_t now)
+{
+    uint32_t khz = (misc & 0x0c) == 0x04 ? 28322u : 25175u;
+    uint32_t dots = (seq[1] & 1) ? 8u : 9u;
+    uint32_t htotal = (crtc[0] + 5u) * dots;
+    uint32_t hdisp = (crtc[1] + 1u) * dots;
+    uint32_t vtotal = (crtc[6] | (crtc[7] & 1u) << 8 | (crtc[7] & 0x20u) << 4) + 2u;
+    uint32_t vdisp = (crtc[0x12] | (crtc[7] & 2u) << 7 | (crtc[7] & 0x40u) << 3) + 1u;
+    uint32_t vrs = crtc[0x10] | (crtc[7] & 4u) << 6 | (crtc[7] & 0x80u) << 2;
+    uint32_t vre = (vrs & ~0x0fu) | (crtc[0x11] & 0x0fu);
+    if (vre <= vrs) {
+        vre += 0x10;
+    }
+    uint32_t line_q8 = htotal * 1193182u / 1000u * 256u / khz;    /* PIT ticks x 256 */
+    uint32_t frame_q8 = line_q8 * vtotal;
+    status_phase = (status_phase + (now - status_last) % (frame_q8 >> 8 | 1) * 256u) % frame_q8;
+    status_last = now;
+    uint32_t line = status_phase / line_q8, x = status_phase % line_q8 * htotal / line_q8;
+    uint8_t v = 0x04;
+    if (line >= vdisp || x >= hdisp) {
+        v |= 0x01;
+    }
+#ifndef PLANT_RETRACE
+    if (line >= vrs && line < vre) {    /* tests/host386_live_sabotage.py: never */
+        v |= 0x08;
+    }
+#endif
+    return v;
+}
+
 static uint8_t mem_rd(uint32_t lin) { return in_window(lin) ? vga_rd(lin) : rd8(lin); }
 static void mem_wr(uint32_t lin, uint8_t v)
 {

@@ -480,6 +480,7 @@ void bios_int08(void)
     if ((v >> 16 << 4) + (v & 0xffff) != BIOS_INT1C) {
         rt_stop("INT 1Ch hooked (the BIOS timer would call it)", v, 0);
     }
+    port_out(0x20, 8, 0x20);            /* the BIOS's EOI (only the live PIC keeps it) */
 }
 
 /* A transfer into the BIOS area: the XMS entry (a far call: its retf) or a BIOS

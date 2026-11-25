@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 t-amiga386 t-sab-amiga386 amiga smoke smoke-sabotage install-data test-install-data affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 amiga smoke smoke-sabotage install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -35,6 +35,8 @@ help:
 	@echo 'make test-sabotage  every planted defect of make test must be caught'
 	@echo 'make host           the generated program and runtime for the host 68020 harness'
 	@echo 'make t-load386      the DOS loader: m01-m04 from COMANCHE.EXE, its entry against m01-boot-0'
+	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04, no replay'
+	@echo 'make t-sab-live386  its planted runtimes must each be caught'
 	@echo 'make t-amiga386     gate 5 on the 68030 model: the replay to m04-attract-external'
 	@echo 'make t-sab-amiga386 its planted runtimes must each be caught (m02-logo)'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
@@ -317,6 +319,16 @@ t-sab-host386: host386
 # the loader, its state checked against m01-boot-0 and DOSBox-X's own bytes watched.
 t-load386: host386
 	$(call RUN,load386,sh -c 'for m in m01-boot m02-logo m03-title m04-attract-external; do python3 tests/host386.py $$m --boot || exit 1; done',$(HOST386_IN))
+# Step 12's live runtime on the host (tests/host386_live.py): RT_LIVE, nothing replayed,
+# the deterministic clock of src/platform/host/host386.c; from the loader to
+# m04-attract-external, and its plants (tests/host386_live_sabotage.py).
+host386-live: gen386
+	@$(MAKE) -s H386=build/host386-live PLANT386=-DRT_LIVE build/host386-live/comanche386.elf
+LIVE386_IN = $(HOST386_IN) --input tests/host386_live.py
+t-live386: host386-live
+	$(call RUN,live386,python3 tests/host386_live.py m04-attract-external,$(LIVE386_IN))
+t-sab-live386: host386-live
+	$(call RUN,sabotage-live386,python3 tests/host386_live_sabotage.py,$(LIVE386_IN) --input tests/host386_live_sabotage.py)
 # Gate 5 on the 68030 model (tests/amiga_replay386.py): the replay image to
 # m04-attract-external, and its plants on m02-logo. One emulator run at a time.
 AMIGA386_IN = $(HOST386_IN) --input src/platform/amiga/replay386.c --input amiga/Makefile \

@@ -102,7 +102,10 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 `src/platform/amiga/amiga_platform.c` and `tests/amiga_replay.py`; step 12's DOS loader
 (`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`; step 12's
 device models (`src/runtime386/devices386.c`), written after Wing Commander 2's
-`src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status.
+`src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status;
+step 12's live runtime (`RT_LIVE` in `src/runtime386/`) with `tests/host386_live.py` and
+`tests/host386_live_sabotage.py`, written after X-Wing's `src/runtime/machine.c` interrupt
+ring (`2029582`) and `tests/host386.py`.
 Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`

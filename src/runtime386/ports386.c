@@ -2,9 +2,19 @@
  * that answers it in a live build is checked against it: the VGA registers (vga386.c),
  * the PIC's mask here, and the devices (devices386.c) outside the bits that depend on
  * the time. Writes go to the same models; the PIT's channel 0 rate is kept for IRQ0.
+ * Live builds (RT_LIVE) answer from the models at the platform's clock (plat_now, PIT
+ * ticks), 3DAh from the platform (plat_vga_status_at), and drive the PIC (machine386.c),
+ * the platform's PIT channel 0 rate and the alarm for a Sound Blaster block's end.
  * Written for this project after X-Wing's src/runtime/ports.c (pinned in
  * manifest/references.tsv). */
 #include "rt386.h"
+#include "platform.h"
+
+#ifdef RT_LIVE
+#define NOW() plat_now()
+#else
+#define NOW() 0u
+#endif
 
 uint8_t pic_mask = 0xf8;             /* MEASURED: the first 21h read (m02, service 110), no write before it */
 uint16_t pit0_divisor;
@@ -16,7 +26,7 @@ static int vga_port(uint16_t p)
 }
 
 /* The model's answer to a read and the bits of it that depend on the time. */
-static uint8_t model_in(uint16_t p, uint8_t *timing)
+static uint8_t model_in(uint16_t p, uint32_t now, uint8_t *timing)
 {
     *timing = 0;
     if (vga_port(p)) {
@@ -26,7 +36,7 @@ static uint8_t model_in(uint16_t p, uint8_t *timing)
         return pic_mask;
     }
     if (dev_port(p)) {
-        return dev_in(p, 0, timing);
+        return dev_in(p, now, timing);
     }
     rt_stop("a read of a port no model answers", p, 0);
 }
@@ -36,12 +46,21 @@ uint32_t port_in(uint16_t p, int width)
     if (width != 8) {
         rt_stop("a port read wider than a byte", p, (uint32_t)width);
     }
+#ifdef RT_LIVE
+    uint32_t now = plat_now();
+    if (p == 0x3da) {
+        (void)vga_port_in(p);           /* resets the attribute flip-flop */
+        return plat_vga_status_at(now);
+    }
+    uint8_t live_timing;
+    return model_in(p, now, &live_timing);
+#else
     if (p == 0x3da) {
         (void)vga_port_in(p);           /* resets the attribute flip-flop */
         return replay_retrace();
     }
     uint32_t v = replay_port(p, width);
-    uint8_t timing, m = model_in(p, &timing);
+    uint8_t timing, m = model_in(p, 0, &timing);
     if ((m ^ (uint8_t)v) & ~timing) {
         rt_stop("a port read differs from the model outside its timed bits "
                 "(port, reference's << 16 | model's << 8 | timed)", p, v << 16 | (uint32_t)m << 8 | timing);
@@ -50,6 +69,7 @@ uint32_t port_in(uint16_t p, int width)
         dev_pit2_reference((uint8_t)v);
     }
     return v;
+#endif
 }
 
 void port_out(uint16_t p, int width, uint32_t v)
@@ -68,14 +88,20 @@ void port_out(uint16_t p, int width, uint32_t v)
         return;
     }
     switch (p) {
-    case 0x20:                          /* PIC command: EOI and OCW3, nothing kept */
+    case 0x20:                          /* PIC command: EOI and OCW3 */
+#ifdef RT_LIVE
+        pic_command(b);
+#endif
         return;
     case 0x21:
         pic_mask = b;
+#ifdef RT_LIVE
+        pic_mask_changed();
+#endif
         return;
     case 0x43:
         if ((b & 0xc0) == 0x80) {
-            dev_out(p, b, 0);           /* channel 2 */
+            dev_out(p, b, NOW());       /* channel 2 */
             return;
         }
         if ((b & 0xc0) != 0 || (b & 0x30) != 0x30) {
@@ -89,12 +115,25 @@ void port_out(uint16_t p, int width, uint32_t v)
         } else {
             pit0_divisor = (uint16_t)(pit0_lo | b << 8);
             pit0_byte = 0;
+#if defined RT_LIVE && !defined PLANT_PIT0_RATE    /* tests/host386_live_sabotage.py: never */
+            plat_timer_rate(pit0_divisor ? pit0_divisor : 0x10000u);
+#endif
         }
         return;
     default:
         if (!dev_port(p)) {
             rt_stop("a write to a port the runtime does not know", p, b);
         }
+#ifdef RT_LIVE
+        {
+            uint32_t now = plat_now(), end;
+            dev_out(p, b, now);
+            if (dev_sb_alarm(&end)) {
+                plat_alarm(end);        /* the block's end: IRQ 7 */
+            }
+        }
+#else
         dev_out(p, b, 0);
+#endif
     }
 }
