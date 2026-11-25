@@ -90,6 +90,14 @@ extern uint32_t rt_return_eip;
 uint32_t port_in(uint16_t port, int width);
 void port_out(uint16_t port, int width, uint32_t value);
 
+/* devices386.c: the time is PIT input ticks; a sync build passes 0 */
+int dev_port(uint16_t port);
+uint8_t dev_in(uint16_t port, uint32_t now, uint8_t *timing);
+void dev_out(uint16_t port, uint8_t v, uint32_t now);
+void dev_pit2_reference(uint8_t v);
+void dev_sb_irq(void);
+int dev_sb_due(uint32_t now, uint32_t *end);
+
 /* vga386.c */
 void vga_reset(int mode);
 uint8_t vga_rd(uint32_t linear);

@@ -100,7 +100,9 @@ and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander
 `tests/host_run.py`; its 68030 replay (`src/platform/amiga/replay386.c`,
 `tests/amiga_replay386.py`, `tests/amiga_replay386_sabotage.py`), written after X-Wing's
 `src/platform/amiga/amiga_platform.c` and `tests/amiga_replay.py`; step 12's DOS loader
-(`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`.
+(`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`; step 12's
+device models (`src/runtime386/devices386.c`), written after Wing Commander 2's
+`src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status.
 
 ## Deferred
 

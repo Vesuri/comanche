@@ -51,17 +51,18 @@ Steps 1–11 are done:
   at the poll points and the handler's measured footprint (`tests/irq_footprint386.py`).
 
 Step 12, the first target profile and CPU check, is next. It needs an image that runs
-the game without the reference (owner, 2026-11-21). The DOS loader is in place (`make
-t-load386`, [translator design](translator-design.md#comanches-runtime-p5)); next:
-- live models of the ports the game reads (through m04, MEASURED: PIT counter 2, 61h,
-  the gameport, the Sound Blaster DSP, the PIC mask, the OPL status), each answering as
-  the reference does;
+the game without the reference (owner, 2026-11-21). The DOS loader and the device models
+are in place, checked against the reference in the host lockstep (`make t-load386`,
+`make t-host386`, [translator design](translator-design.md#comanches-runtime-p5)); next:
 - IRQ0 from the CIA tick on the Amiga, posted for the next poll point (D8, owner
   2026-11-20), with X-Wing's `2029582` (ticks behind a held one counted on one ring
   entry) and Wing Commander 2's `377426a` (a tick never runs the guest's handler inside
-  the vertical blank's);
-- the A1200 image and `make smoke` on the 386 runtime, then X-Wing's back end, runtime
-  and corpora retired ([upstream](upstream.md#deferred));
+  the vertical blank's). The same clock drives the device models' time
+  (`devices386.c`, PIT ticks): PIT channel 2's count, port 61h's timed bits and the end
+  of a Sound Blaster block, whose IRQ 7 (`dev_sb_due`) is posted the same way;
+- the A1200 image and `make smoke` on the 386 runtime, with 3DAh from the beam
+  (X-Wing's `amiga_platform.c`), then X-Wing's back end, runtime and corpora retired
+  ([upstream](upstream.md#deferred));
 - the profile itself ([port plan](port-plan.md#steps), step 12), with X-Wing's meter and
   profile tools (`0d20bcd`, `2087d66`; Wing Commander 2's adaptation `1367440`), on the
   cycle-exact `a1200-030` with its MMU off: FS-UAE's profiler records nothing on the

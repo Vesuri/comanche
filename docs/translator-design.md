@@ -153,6 +153,18 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   model.
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
+- The devices (`devices386.c`, step 12): live models of the ports the game reads
+  besides the VGA's: PIT channel 2 in mode 3 with port 61h, the gameport (no joystick),
+  the Sound Blaster Pro 2 DSP (reset, 40h, 14h, D0h, D1h, D3h, D4h) with DMA channel 1
+  and its IRQ 7, and the OPL's timer status; the PIC mask is `ports386.c`'s (F8h at the
+  entry, MEASURED). Each answer names the bits that depend on the time: PIT channel 2's
+  count, port 61h's refresh bit and OUT2 with the gate on, 22Ch's busy bit (DOSBox-X's
+  write and DMA busy timing; the model is never busy) and 22Eh's ready bit during the
+  reset's 20 µs. In sync builds every port read is checked against its model outside
+  those bits, and PIT channel 2's latched pairs as mode-3 counts of the reload; each
+  reference IRQ 7 needs a block playing in the model. All of m01-boot to
+  m04-attract-external pass (MEASURED, 2,333 port-read runs and 271 IRQ 7). The models'
+  clock (PIT ticks; a sync build passes 0) comes with the CIA tick.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll
@@ -171,8 +183,8 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot
   to m04-attract-external; `tests/host386_sabotage.py` (`make t-sab-host386`) builds six
-  planted runtimes and the loader's four, and plants the loader's read watch once, and
-  needs each caught on its milestone.
+  planted runtimes, the loader's four and the device models' five, and plants the
+  loader's read watch once, and needs each caught on its milestone.
 - The DOS loader (`load386.c`, step 12): DOSBox-X's EXEC of COMANCHE.EXE from its shell
   (the environment with the reference's `BLASTER=`, DOSBox-X's MCB chain from 0450h to the
   program, the PSP, the module at 0824h), then the LZEXE 0.91 stub's work natively

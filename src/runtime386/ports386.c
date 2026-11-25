@@ -1,18 +1,34 @@
-/* Ports (P5). In sync builds every port read is the reference's (replay386.c); the VGA
- * registers the game reads are checked against the VGA model too. Writes go to the
- * models the slice needs: the VGA registers and DAC (vga386.c), the PIC's mask and the
- * PIT's channel 0 rate. The Sound Blaster, OPL, DMA, gameport and speaker writes are P7's
- * (D10): they are accepted and not modelled. Written for this project after X-Wing's
- * src/runtime/ports.c (pinned in manifest/references.tsv). */
+/* Ports. In sync builds every port read is the reference's (replay386.c), and the model
+ * that answers it in a live build is checked against it: the VGA registers (vga386.c),
+ * the PIC's mask here, and the devices (devices386.c) outside the bits that depend on
+ * the time. Writes go to the same models; the PIT's channel 0 rate is kept for IRQ0.
+ * Written for this project after X-Wing's src/runtime/ports.c (pinned in
+ * manifest/references.tsv). */
 #include "rt386.h"
 
-uint8_t pic_mask = 0xb8;
+uint8_t pic_mask = 0xf8;             /* MEASURED: the first 21h read (m02, service 110), no write before it */
 uint16_t pit0_divisor;
 static uint8_t pit0_byte, pit0_lo;
 
 static int vga_port(uint16_t p)
 {
     return p >= 0x3c0 && p <= 0x3df;
+}
+
+/* The model's answer to a read and the bits of it that depend on the time. */
+static uint8_t model_in(uint16_t p, uint8_t *timing)
+{
+    *timing = 0;
+    if (vga_port(p)) {
+        return vga_port_in(p);
+    }
+    if (p == 0x21) {
+        return pic_mask;
+    }
+    if (dev_port(p)) {
+        return dev_in(p, 0, timing);
+    }
+    rt_stop("a read of a port no model answers", p, 0);
 }
 
 uint32_t port_in(uint16_t p, int width)
@@ -25,12 +41,13 @@ uint32_t port_in(uint16_t p, int width)
         return replay_retrace();
     }
     uint32_t v = replay_port(p, width);
-    if (vga_port(p)) {
-        uint8_t m = vga_port_in(p);
-        if (m != (uint8_t)v) {
-            rt_stop("a VGA register read differs from the model (port, reference's << 8 | model's)", p,
-                    v << 8 | m);
-        }
+    uint8_t timing, m = model_in(p, &timing);
+    if ((m ^ (uint8_t)v) & ~timing) {
+        rt_stop("a port read differs from the model outside its timed bits "
+                "(port, reference's << 16 | model's << 8 | timed)", p, v << 16 | (uint32_t)m << 8 | timing);
+    }
+    if (p == 0x42) {
+        dev_pit2_reference((uint8_t)v);
     }
     return v;
 }
@@ -57,9 +74,14 @@ void port_out(uint16_t p, int width, uint32_t v)
         pic_mask = b;
         return;
     case 0x43:
-        if ((b & 0xc0) == 0) {
-            pit0_byte = 0;
+        if ((b & 0xc0) == 0x80) {
+            dev_out(p, b, 0);           /* channel 2 */
+            return;
         }
+        if ((b & 0xc0) != 0 || (b & 0x30) != 0x30) {
+            rt_stop("a PIT control word for channel 1 or a read-back, or no lo/hi access", p, b);
+        }
+        pit0_byte = 0;
         return;
     case 0x40:
         if (pit0_byte++ == 0) {
@@ -69,13 +91,10 @@ void port_out(uint16_t p, int width, uint32_t v)
             pit0_byte = 0;
         }
         return;
-    case 0x42: case 0x61:               /* PIT channel 2, the speaker gate: timing */
-    case 0x226: case 0x22c:             /* Sound Blaster DSP (P7) */
-    case 0x388: case 0x389:             /* OPL (P7) */
-    case 0x02: case 0x03: case 0x0a: case 0x0b: case 0x0c: case 0x83:   /* DMA channel 1 */
-    case 0x201:
-        return;
     default:
-        rt_stop("a write to a port the runtime does not know", p, b);
+        if (!dev_port(p)) {
+            rt_stop("a write to a port the runtime does not know", p, b);
+        }
+        dev_out(p, b, 0);
     }
 }

@@ -330,6 +330,9 @@ void *rt_poll_c(uint32_t eip)
         if (!ST8(G_IF)) {
             rt_stop("an interrupt due at a poll point with IF clear", off, (uint32_t)v);
         }
+        if (v == 0x0f) {
+            dev_sb_irq();               /* the Sound Blaster's IRQ 7: the model's block */
+        }
         void *c = deliver(v, eip);
         if (c) {
             return c;

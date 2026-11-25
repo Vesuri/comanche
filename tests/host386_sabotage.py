@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 5's and the DOS loader's plants: each builds the host image with one runtime
+"""Gate 5's, the DOS loader's and the device models' plants: each builds the host image with one runtime
 defect (`-DPLANT_<name>`, the Makefile's H386 and PLANT386) and runs tests/host386.py on
 the milestone that must catch it (with --boot for the loader's). A plant in lower case
 plants the harness instead: own_bda treats the BIOS data area as DOSBox-X's own, and the
@@ -32,6 +32,12 @@ PLANTS = [
     ("LOAD_RELOC", "the first relocation not applied (load386.c exec_root)", "m01-boot", "RAM", BOOT),
     ("LOAD_STACK", "the stub's return offset not pushed (load386.c exec_root)", "m01-boot", "RAM", BOOT),
     ("LOAD_MCB", "the shell's second MCB not written (load386.c rt386_load)", "m01-boot", "RAM", BOOT),
+    ("PIT_BYTES", "the reference's PIT channel 2 pair read hi first (devices386.c dev_pit2_reference)",
+     "m02-logo", "mode-3 count", []),
+    ("P61_GATE", "port 61h's gate bit not kept (devices386.c dev_out)", "m02-logo", "timed bits", []),
+    ("DSP_RESET", "00h for the AAh after the DSP's reset (devices386.c dev_out)", "m02-logo", "timed bits", []),
+    ("SB_BLOCK", "the DSP's 14h block never started (devices386.c dsp_play)", "m02-logo", "IRQ 7", []),
+    ("OPL_TIMER", "the OPL's timer 1 never runs out (devices386.c opl_data)", "m02-logo", "timed bits", []),
     ("own_bda", "the BIOS data area treated as DOSBox-X's own (the --boot read watch)", "m01-boot",
      "own byte", BOOT + ["--own-extra", "400-4FF"]),
 ]
