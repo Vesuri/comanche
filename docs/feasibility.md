@@ -103,6 +103,50 @@ byte-register arithmetic (`inc ch`, `dec dh`) whose wrap is part of its addressi
 
 Addressing: 30.6% base+displacement, 4.3% indexed, 1.3% absolute.
 
+## The target profile (step 12)
+
+**Instrument.** `tools/perf_flight.py` on the A1200 image (`amiga/out/Comanche.exe`), on
+the cycle-exact `a1200-030` with its MMU off and the FS-UAE build pinned in
+`manifest/perf-tools.sha256`. It runs the attract loop with no input, marks the window
+at the first page flip after 1,400 IRQ0 periods, and takes 100-field profiles (FS-UAE's
+most per capture, MEASURED), each reported by `tools/profile_report.py` with the flips
+((root, 17487h), once a flip) per field. The fields are emulated fields, never wall
+time. All figures below are MEASURED on the image of 2026-11-27, before any change for
+speed.
+
+**Frames.** The attract scenes run for a fixed PIT time. Each one shows 2 to 3 flight
+frames at 1.8–2.9 s a frame (90–146 fields), then loads the next scene for 14–23 s
+(706–1,164 fields between flips).
+
+**Scene loads** (six consecutive captures in a load): generated code takes 91–94% of
+the cycles, the runtime 2–3%, at 113–245 cycle units (36 units a 68030 cycle) per guest
+instruction. The guest's time goes to two loops:
+- (root, 17CDBh), 10–91% of the capture: an RLE decoder (run bytes C0h and above) over
+  an 8 KB buffer at 2FDF4h–31DF4h, refilled by (root, 17BE5h);
+- (root, 2D2F0h) with (root, 2D419h), 15–80%: a nearest-colour search summing the
+  squared R, G and B differences through tables.
+
+Both are byte loops of compares and branches. In their generated code each compare
+before a branch also materialises PF, AF and the flags image, because every poll point
+may take an interrupt, which pushes the whole flags image ([translator
+design](translator-design.md) D6, D8), and each `lodsb`/`stosb` tests the
+direction flag: the lowering, not the work, sets their cost.
+
+**Flight frames** (the two captures after the first flip following a load, each holding
+one flip): the runtime takes 70–76%, generated code 20–26%:
+
+| Function | Capture 0 / 1 |
+|---|---|
+| `vga_wr` | 38.8% / 9.9% |
+| `rt_vga_string_c` | 24.1% / 23.6% |
+| `vga_rd` | 0% / 22.5% |
+| `window` | 4.9% / 6.9% |
+| `rt_vga_string` | 3.7% / below 0.1% |
+| `amiga386_field` (the planes to chunky, c2p) | 1.5% / 1.5% |
+
+The VGA model's general path (every write mode, the latches, the map mask and the bit
+mask per byte) carries the frame copy to VGA ((root, 0939Fh), (root, 09435h) above).
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |

@@ -59,15 +59,20 @@ on CIA-B's timers (`make t-amiga-live386`), and the A1200 image (`amiga/out/Coma
 `./run.sh`) shows the game from the takeover, a frame equal to the reference's m02-logo
 frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5));
 next:
-- the profile itself, first (owner, 2026-11-27: the A1200 image's attract flight shows
-  about 3 s a frame, observed, unmeasured; [port plan](port-plan.md#steps), step 12),
-  with X-Wing's meter and profile tools (`0d20bcd`, `2087d66`; Wing Commander 2's adaptation `1367440`), on the
-  cycle-exact `a1200-030` with its MMU off: FS-UAE's profiler records nothing on the
-  MMU core (X-Wing, MEASURED). The workload is the attract flight the A1200 image reaches
-  with no input, the one `docs/feasibility.md` measured on the PC; its scenes follow the
-  PIT clock, not frames, so the measure is the work per frame at the page flip ((root,
-  17411h)) or the game's frame counter `[19E70h]` over a window between two scene
-  changes, never frames in a fixed time.
+- the VGA model's fast path, first (owner, 2026-11-27; [feasibility](feasibility.md#the-target-profile-step-12)):
+  the attract flight's frames spend 70–76% in `vga_wr`, `vga_rd`, `rt_vga_string_c` and
+  `window`, the general path per byte. The game writes only the map mask, the read map,
+  the mode (40h, 41h for its latch copies) and the window, over the BIOS's mode 12h
+  (MEASURED, the m04 reference's port log): its write modes 0 and 1 with no set/reset,
+  rotate, ALU or bit mask take a direct path, the same semantics, guarded on each, with
+  plants and t-host386, t-live386, the 68030 checks and the smoke; then the profile again
+  on the same window (`tools/perf_flight.py`, the first flip after a scene load);
+- then the flags at the poll points (owner, 2026-11-27): the scene loads spend 91–94% in
+  generated code, whose compares before a branch materialise PF, AF and the flags image
+  because any poll point may take an interrupt that pushes FLAGS, and whose `lodsb` and
+  `stosb` test DF. A translator contract change: the evidence that no handler reads the
+  pushed flags beyond IF and what `iret` restores, DF known after `cld`, with the
+  differential and sabotage tests and the host and replay fixtures;
 - the A1200 image's keyboard: port 60h and IRQ1 through the PIC model, the Amiga's keys
   (Input.cpp's scan codes, now counted and dropped by `platform386.c`), checked against
   a scripted reference (`tools/dos/first-mission.script`); then the sound on Paula;
