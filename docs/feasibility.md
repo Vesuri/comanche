@@ -147,6 +147,20 @@ one flip): the runtime takes 70–76%, generated code 20–26%:
 The VGA model's general path (every write mode, the latches, the map mask and the bit
 mask per byte) carries the frame copy to VGA ((root, 0939Fh), (root, 09435h) above).
 
+**The VGA model's direct path** (`src/runtime386/vga386.c`: the window's bounds, and the
+game's write modes 0 and 1 and read mode 0 decided once per register write; a forward
+string op into the window from outside it as one loop). The live attract loop is no
+matched workload: its scenes follow the PIT clock, and tick 1,400 came at fields 1,254,
+1,562, 2,087 and 7,581 in four runs. The 68030 replay is one: the same guest
+instructions and the reference's interrupts at the same poll visits. `tools/perf_replay.py`
+times it in the guest's own field counter (`GfxBase->VBCounter`) from `rt386_start` to
+the snapshot, both revisions side by side (MEASURED):
+
+| Replay to | Before | Direct path | Change |
+|---|---|---|---|
+| m02-logo (twice) | 4,164 / 4,165 fields | 4,050 / 4,054 fields | −2.7% |
+| m04-attract-external | 47,298 fields | 34,503 fields | −27.1% |
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |

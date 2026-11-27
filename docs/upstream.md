@@ -115,6 +115,7 @@ Commander 2's `sb_load` and `sb_arm` (`amiga_platform.c` at `cbcc6b6`), with
 `tests/amiga_replay386.py`. Step 12's profile tools: `tools/profile_report.py` (its decoder
 and hunk attribution unchanged), `tools/perf_flight.py` and `amiga/perf_flight.gdb`, adapted from
 Wing Commander 2's at `1367440` (an ancestor of the pinned `cbcc6b6`; itself X-Wing's `0d20bcd`).
+`tools/perf_replay.py` (the replay timed in the guest's field counter) is new here.
 Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`

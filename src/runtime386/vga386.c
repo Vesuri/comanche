@@ -14,6 +14,47 @@ static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_ff, dac_w, dac_r, dac_sub, dac_
 static uint8_t latch[4];
 static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer 08h */
 
+/* The direct paths (step 12's profile, docs/feasibility.md): the window's bounds, and
+ * the write and read forms the game uses with their result per byte, recomputed on every
+ * sequencer and graphics controller write. FAST_PLAIN: write mode 0 with no set/reset,
+ * rotate, ALU or bit mask: each enabled plane gets the byte. FAST_LATCH: write mode 1:
+ * each enabled plane gets its latch. Read mode 0 unchained: the latches, then the read
+ * map's plane. Any other setting takes the general path. */
+enum { FAST_NONE, FAST_PLAIN, FAST_LATCH };
+static uint32_t win_base = 0xa0000, win_size = 0x20000;
+static uint8_t w_fast, w_mask, r_fast;
+
+#ifdef RT_LIVE
+static void shown_update(void);
+#endif
+
+static uint8_t map_mask(void)
+{
+#ifdef PLANT_MAP_MASK
+    return 0x0f;                        /* tests/host386_sabotage.py */
+#else
+    return seq[2] & 0x0f;
+#endif
+}
+
+static void fast_update(void)
+{
+    static const uint32_t base[4] = {0xa0000, 0xa0000, 0xb0000, 0xb8000};
+    static const uint32_t size[4] = {0x20000, 0x10000, 0x8000, 0x8000};
+    win_base = base[(gc[6] >> 2) & 3];
+    win_size = size[(gc[6] >> 2) & 3];
+    w_mask = map_mask();
+    w_fast = FAST_NONE;
+    if (!(seq[4] & 8)) {
+        if ((gc[5] & 3) == 1) {
+            w_fast = FAST_LATCH;
+        } else if ((gc[5] & 3) == 0 && !(gc[1] & 0x0f) && !(gc[3] & 0x1f) && gc[8] == 0xff) {
+            w_fast = FAST_PLAIN;
+        }
+    }
+    r_fast = !(seq[4] & 8) && !(gc[5] & 8);
+}
+
 static const uint8_t SEQ12[5] = {0x03, 0x01, 0x0f, 0x00, 0x06};
 static const uint8_t GC12[9] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0f, 0xff};
 static const uint8_t CRTC12[0x19] = {0x5f, 0x4f, 0x50, 0x82, 0x54, 0x80, 0x0b, 0x3e, 0x00, 0x40,
@@ -51,17 +92,17 @@ void vga_reset(int mode)
         }
     }
     attr_ff = 0;
+    fast_update();
+#ifdef RT_LIVE
+    shown_update();
+#endif
 }
 
 /* The window offset of a linear address, or -1 outside the mapped window. */
-static int32_t window(uint32_t lin)
+static inline int32_t window(uint32_t lin)
 {
-    switch ((gc[6] >> 2) & 3) {
-    case 0: return lin >= 0xa0000 && lin < 0xc0000 ? (int32_t)(lin - 0xa0000) : -1;
-    case 1: return lin >= 0xa0000 && lin < 0xb0000 ? (int32_t)(lin - 0xa0000) : -1;
-    case 2: return lin >= 0xb0000 && lin < 0xb8000 ? (int32_t)(lin - 0xb0000) : -1;
-    default: return lin >= 0xb8000 && lin < 0xc0000 ? (int32_t)(lin - 0xb8000) : -1;
-    }
+    uint32_t off = lin - win_base;
+    return off < win_size ? (int32_t)off : -1;
 }
 
 uint8_t vga_rd(uint32_t lin)
@@ -71,6 +112,14 @@ uint8_t vga_rd(uint32_t lin)
         rt_stop("a VGA read outside the mapped window", lin, gc[6]);
     }
     uint32_t off = (uint32_t)w;
+    if (r_fast) {
+        off &= 0xffff;
+        latch[0] = vga_planes[0][off];
+        latch[1] = vga_planes[1][off];
+        latch[2] = vga_planes[2][off];
+        latch[3] = vga_planes[3][off];
+        return latch[gc[4] & 3];
+    }
     if (seq[4] & 8) {
         uint32_t o = (off >> 2) & 0xffff;
         for (int p = 0; p < 4; ++p) {
@@ -111,11 +160,17 @@ static uint8_t alu(uint8_t d, uint8_t l)
  * builds compare the planes at the snapshots. */
 volatile uint32_t vga_shown_changes;
 #define SHOWN_LINES 200u
+static uint32_t shown_start, shown_bytes;   /* from the CRTC: shown_update */
 
-static void mark(uint32_t o)
+static void shown_update(void)
 {
-    uint32_t start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
-    if (((o - start) & 0xffff) < (uint32_t)crtc[0x13] * 2u * SHOWN_LINES) {
+    shown_start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+    shown_bytes = (uint32_t)crtc[0x13] * 2u * SHOWN_LINES;
+}
+
+static inline void mark(uint32_t o)
+{
+    if (((o - shown_start) & 0xffff) < shown_bytes) {
         ++vga_shown_changes;
     }
 }
@@ -132,6 +187,31 @@ int vga_view(uint32_t *start, uint32_t *stride)
 #define MARK(o) ((void)0)
 #endif
 
+/* A byte at plane offset off (below 64 KiB) in w_fast's form. */
+static inline void fast_wr(uint32_t off, uint8_t v)
+{
+    uint8_t m = w_mask;
+    MARK(off);
+    if (w_fast == FAST_PLAIN) {
+#ifdef PLANT_FAST_PLAIN
+        m &= 7;                         /* tests/host386_sabotage.py */
+#endif
+        if (m & 1) vga_planes[0][off] = v;
+        if (m & 2) vga_planes[1][off] = v;
+        if (m & 4) vga_planes[2][off] = v;
+        if (m & 8) vga_planes[3][off] = v;
+    } else {
+        if (m & 1) vga_planes[0][off] = latch[0];
+#ifdef PLANT_FAST_LATCH
+        if (m & 2) vga_planes[1][off] = v;  /* tests/host386_sabotage.py */
+#else
+        if (m & 2) vga_planes[1][off] = latch[1];
+#endif
+        if (m & 4) vga_planes[2][off] = latch[2];
+        if (m & 8) vga_planes[3][off] = latch[3];
+    }
+}
+
 void vga_wr(uint32_t lin, uint8_t v)
 {
     int32_t w = window(lin);
@@ -139,10 +219,11 @@ void vga_wr(uint32_t lin, uint8_t v)
         rt_stop("a VGA write outside the mapped window", lin, gc[6]);
     }
     uint32_t off = (uint32_t)w;
-    uint8_t mask = seq[2] & 0x0f;
-#ifdef PLANT_MAP_MASK
-    mask = 0x0f;                        /* tests/host386_sabotage.py */
-#endif
+    if (w_fast) {
+        fast_wr(off & 0xffff, v);
+        return;
+    }
+    uint8_t mask = map_mask();
     if (seq[4] & 8) {
         int p = (int)(off & 3);
         if (mask & (1 << p)) {
@@ -241,6 +322,7 @@ void vga_port_out(uint16_t p, uint8_t v)
     case 0x3c5:
         if (seq_i < 5) {
             seq[seq_i] = v;
+            fast_update();
         } else if (seq_i == 8) {
             s3_lock = v;
         } else if (seq_i > 8 && s3_lock == 6) {
@@ -262,7 +344,12 @@ void vga_port_out(uint16_t p, uint8_t v)
         }
         return;
     case 0x3ce: gc_i = v & 0x0f; return;
-    case 0x3cf: if (gc_i < 9) gc[gc_i] = v; return;
+    case 0x3cf:
+        if (gc_i < 9) {
+            gc[gc_i] = v;
+            fast_update();
+        }
+        return;
     case 0x3d4: crtc_i = v; return;         /* all 8 bits (vga_crtc.cpp) */
     case 0x3d5:
         if (crtc_i >= 0x19) {
@@ -273,6 +360,7 @@ void vga_port_out(uint16_t p, uint8_t v)
 #ifdef RT_LIVE
             if (crtc_i == 0x0c || crtc_i == 0x0d || crtc_i == 0x13) {
                 ++vga_shown_changes;
+                shown_update();
             }
 #endif
         } else if (crtc_i == 7 && (crtc[0x11] & 0x80)) {
@@ -363,6 +451,50 @@ static uint32_t index_step(uint32_t r, int32_t step, int a32)
     return a32 ? r + (uint32_t)step : (r & 0xffff0000u) | ((r + (uint32_t)step) & 0xffff);
 }
 
+/* The direct path of a whole string op forward (DF 0), n elements of k bytes: the
+ * destination inside the window and, for movs, the source outside the VGA's addresses,
+ * neither index wrapping at 64 KiB in 16-bit addressing. Its reads leave the latches as
+ * they were, so element order is byte order; the registers end as n steps leave them.
+ * Returns 0, nothing done, when the op is not of that form. */
+static int string_fast(int stos, int rep, int a32, int src, uint32_t k, uint32_t n)
+{
+    uint32_t bytes = n * k;
+    uint32_t di = a32 ? rt_r.edi : (rt_r.edi & 0xffff);
+    uint32_t si = a32 ? rt_r.esi : (rt_r.esi & 0xffff);
+    if (!a32 && (di + bytes > 0x10000u || (!stos && si + bytes > 0x10000u))) {
+        return 0;
+    }
+    uint32_t off = base_of(S_ES) + di - win_base;
+    if (off >= win_size || bytes > win_size - off) {
+        return 0;
+    }
+    if (stos) {
+        for (uint32_t j = 0; j < bytes; ++j) {
+            fast_wr((off + j) & 0xffff, (uint8_t)(rt_r.eax >> (8 * (j % k))));
+        }
+    } else {
+        uint32_t from = base_of(src) + si;
+        if (from + bytes > 0xa0000u && from < 0xc0000u) {
+            return 0;
+        }
+        if (from + bytes < from) {
+            return 0;
+        }
+        for (uint32_t j = 0; j < bytes; ++j) {
+            fast_wr((off + j) & 0xffff, rd8(from + j));
+        }
+        rt_r.esi = index_step(rt_r.esi, (int32_t)bytes, a32);
+    }
+#ifdef PLANT_FAST_STRING
+    bytes -= k;                         /* tests/host386_sabotage.py */
+#endif
+    rt_r.edi = index_step(rt_r.edi, (int32_t)bytes, a32);
+    if (rep) {
+        rt_r.ecx = a32 ? rt_r.ecx - n : (rt_r.ecx & 0xffff0000u) | ((rt_r.ecx - n) & 0xffff);
+    }
+    return 1;
+}
+
 /* movs or stos at a VGA site, whole: d = op (0 movs, 1 stos) | bytes << 4 | rep << 8 |
  * 32-bit addresses << 9 | the source segment << 12. A movs element is read whole, then
  * written (DOSBox-X's readd before writed: the latches hold the last byte read). */
@@ -372,6 +504,9 @@ void rt_vga_string_c(uint32_t d)
     uint32_t k = (d >> 4) & 0xf;
     int32_t step = ST8(G_DF) ? -(int32_t)k : (int32_t)k;
     uint32_t n = !rep ? 1 : a32 ? rt_r.ecx : (rt_r.ecx & 0xffff);
+    if (w_fast && step > 0 && n && n <= 0x20000u / k && string_fast(stos, rep, a32, src, k, n)) {
+        return;
+    }
     while (n--) {
         uint32_t to = base_of(S_ES) + (a32 ? rt_r.edi : (rt_r.edi & 0xffff));
         uint8_t b[4];

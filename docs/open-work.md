@@ -59,20 +59,26 @@ on CIA-B's timers (`make t-amiga-live386`), and the A1200 image (`amiga/out/Coma
 `./run.sh`) shows the game from the takeover, a frame equal to the reference's m02-logo
 frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5));
 next:
-- the VGA model's fast path, first (owner, 2026-11-27; [feasibility](feasibility.md#the-target-profile-step-12)):
-  the attract flight's frames spend 70–76% in `vga_wr`, `vga_rd`, `rt_vga_string_c` and
-  `window`, the general path per byte. The game writes only the map mask, the read map,
-  the mode (40h, 41h for its latch copies) and the window, over the BIOS's mode 12h
-  (MEASURED, the m04 reference's port log): its write modes 0 and 1 with no set/reset,
-  rotate, ALU or bit mask take a direct path, the same semantics, guarded on each, with
-  plants and t-host386, t-live386, the 68030 checks and the smoke; then the profile again
-  on the same window (`tools/perf_flight.py`, the first flip after a scene load);
-- then the flags at the poll points (owner, 2026-11-27): the scene loads spend 91–94% in
-  generated code, whose compares before a branch materialise PF, AF and the flags image
-  because any poll point may take an interrupt that pushes FLAGS, and whose `lodsb` and
-  `stosb` test DF. A translator contract change: the evidence that no handler reads the
-  pushed flags beyond IF and what `iret` restores, DF known after `cld`, with the
-  differential and sabotage tests and the host and replay fixtures;
+- the flags at the poll points, first (owner, 2026-11-27; the VGA model's direct path is
+  in, [feasibility](feasibility.md#the-target-profile-step-12)): the scene loads spend
+  91–94% in generated code. `translator/prog386.py` makes every flag live at a poll point,
+  so each compare before a branch into a loop head materialises PF, AF and the flags
+  image; each `lodsb` and `stosb` tests DF; each block ends in a `bra` to the next. In
+  order:
+  - the fall-through `bra` dropped, and DF known where a `cld` reaches it through blocks
+    and callees that never change DF (an interrupt's `iret` restores it);
+  - X-Wing's rule (`translator/emit.py` liveness, its host-run masks): a poll point
+    needs only the flags live there; the interrupt frame's FLAGS image then holds the
+    dead flags' stale values, which the comparisons mask in that image alone (the
+    runtime records each frame's address and the poll point's dead flags in sync
+    builds), with a static mask for the guest's own pushes of FLAGS that a handler entry
+    reaches before writing them (the `int 40h` at (root, 3098h)). The evidence, read so
+    far (Capstone over the root image, the m04 snapshot's IDT): the handlers at (root,
+    3530h), (root, 3390h), (root, 38A0h) never read their frames; gate 40h at (root,
+    0DA0h) writes every status flag before its real-mode `int 8`. Still to read: the
+    callee at `[2C76Ch]`, the real-mode handlers at (root, 1620h) and (root, 16B0h), the
+    default entry (root, 2CA1h). Plants: a live flag dropped at a poll point, the mask
+    too wide;
 - the A1200 image's keyboard: port 60h and IRQ1 through the PIC model, the Amiga's keys
   (Input.cpp's scan codes, now counted and dropped by `platform386.c`), checked against
   a scripted reference (`tools/dos/first-mission.script`); then the sound on Paula;
