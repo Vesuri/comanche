@@ -53,6 +53,14 @@ static uint8_t scriptButtons = 0;
 
 // Sync builds post IRQ1 for each event; production has no keyboard interrupt,
 // the runtime drains the events at service entry (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8).
+#ifdef COM_386
+extern "C" void amiga386_scan(uint16_t scan);   // platform386.c
+
+static void post(uint16_t scan)
+{
+    amiga386_scan(scan);
+}
+#else
 static void post(uint16_t scan)
 {
     Disable();                      // the rings are shared with the PIT interrupt
@@ -65,6 +73,7 @@ static void post(uint16_t scan)
 #endif
     Enable();
 }
+#endif
 
 void Input::key(uint8_t raw, bool up)
 {

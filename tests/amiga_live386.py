@@ -8,8 +8,14 @@ Nothing is replayed. The runtime's DOS loader starts the game from COMANCHE.EXE;
 CIA-B timers are the clock (PIT channel 0 at the divisor the game programs, the Sound
 Blaster block's end as a one-shot), and the next poll point takes their interrupts
 through the PIC model (machine386.c). A gdb fixture breaks at the milestone's snapshot
-site on its last visit and dumps what tests/host386.py compares. The run passes when it
-reaches that visit with:
+site on its first visit once the runtime has taken as many IRQ0 periods and IRQ 7 block
+ends as the reference had at its last snapshot (m02-logo-1: 142 and 10): the sound
+driver's progress fixes the stage. The site's Nth visit, the replay's stop, came at a
+different moment of the game under a real-time clock (790 to 5,553 periods by it in two
+runs), and the IRQ0 count alone comes before the first block's end (157 periods, no IRQ
+7: the 68030 loads in more PIT time; MEASURED). Without the block ends it stops at 8
+times the IRQ0 count, so that a run whose sound never ends a block fails on it. The fixture
+dumps what tests/host386.py compares. The run passes when it reaches that visit with:
 - no runtime stop (live386_done from plat_exit) and no fixture failure;
 - every IRQ0 period the CIA posted counted by the runtime, and taken but those still
   held (at most 2);
@@ -43,14 +49,33 @@ REPO = H.REPO
 AMIGA = REPO / "amiga"
 IMAGE = AMIGA / "out/Comanche386-live"
 OUT = REPO / "tmp/amiga-live386"
+# The stop without the reference's block ends, at this many times its IRQ0 count: a run
+# whose sound never ends a block still reaches the site and fails on it, not on time.
+FALLBACK = 8
+
+
+def reference_irqs(ref: H.Reference, name: str) -> tuple[int, int]:
+    """The IRQ0 and IRQ 7 deliveries (vectors 08h, 0Fh) the reference logged before its
+    snapshot `name`."""
+    import csv
+    import gzip
+    n = {"08": 0, "0f": 0}
+    with gzip.open(ref.trace / "events.csv.gz", "rt") as f:
+        for row in csv.DictReader(f):
+            v = row["detail"].split()[:1]
+            if row["kind"] == "irq" and v and v[0] in n:
+                n[v[0]] += 1
+            elif row["kind"] == "snapshot" and row["detail"].split()[0] == name:
+                return n["08"], n["0f"]
+    raise SystemExit(f"AMIGA-LIVE386 FAIL: no snapshot {name} in the reference")
 
 
 def fixture(ms: str, h: H.Host, out: Path) -> Path:
     trig = H.triggers(ms)
     if len({t[1] for t in trig}) != 1:
         raise SystemExit(f"AMIGA-LIVE386 FAIL {ms}: snapshots at more than one site")
-    visits = sum(t[2] for t in trig)
     site = trig[-1][1]
+    ticks, blocks = reference_irqs(h.ref, trig[-1][0])
     sb = R.state_bytes(h.st)
     counters = "\n".join(
         f'  printf "COM_{name.upper()} ' + " ".join(["%u"] * 8) + '\\n", '
@@ -63,8 +88,7 @@ commands
   printf "COM_LIVE_STOP %d %s\\n", *(int *)($sp + 4), live386_log
   quit 1
 end
-break *R_{site:05X}
-ignore 2 {visits - 1}
+break *R_{site:05X} if rt_irq_taken[0] >= {ticks} && (rt_irq_taken[7] >= {blocks} || rt_irq_taken[0] >= {ticks * FALLBACK})
 commands
   silent
   set $guest = (unsigned int)live386_guest

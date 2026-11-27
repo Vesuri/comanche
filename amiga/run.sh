@@ -9,6 +9,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./env.sh
+# INSTANCE=name (default: default) runs another emulator beside the first (Downwell's
+# amiga/run.sh at dbce8104). Each instance has its own pidfile, disks, state and gdb
+# port, so a run.sh stops only its own instance's previous emulator, never the
+# harnesses' (debug.sh and the tests use .run itself).
+INSTANCE="${INSTANCE:-default}"
+case "$INSTANCE" in ""|*[!a-zA-Z0-9_-]*) echo "INSTANCE must be a plain name"; exit 1 ;; esac
+export FSUAE_RUN=".run/instances/$INSTANCE"
+# Default gdb port: per instance, outside the range the harnesses derive from this
+# directory. An explicit $DEBUG_PORT still wins.
+[ -n "${DEBUG_PORT:-}" ] || { export DEBUG_PORT=$(( 2745 + $(printf '%s' "$PWD/$INSTANCE" | cksum | cut -d' ' -f1) % 400 )); export FSUAE_PORT_PINNED=0; }
 . "$FSUAE_COMMON"
 
 ROM="${1:-$KICKSTART}"

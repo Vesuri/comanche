@@ -47,34 +47,15 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/amiga_platform.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o obj/rt_entry.o \
-	$(patsubst $(RUNTIME)/%.c,obj/rt_%.o,$(wildcard $(RUNTIME)/*.c)) obj/program.o
+	obj/platform386.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
+	$(O386I)/entry386.o $(patsubst $(RT386)/%.c,$(O386I)/rt386_%.o,$(wildcard $(RT386)/*.c)) \
+	$(O386I)/root386.o
 
-# Sync image (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8): the
-# generated sync-point checks and the runtime's sync mode (no tick at the CIA
-# interrupt, keys as IRQ1), for make amiga-sync and every replay image.
-# Production has neither.
-ifneq ($(SYNC)$(REPLAY),)
-CCFLAGS += -DCOM_SYNC
-VASMGEN += -DCOM_SYNC=1
-VASMFLAGS += -DCOM_SYNC=1
-endif
-
-# Diagnostic replay image (tests/amiga_replay.py), built in its own working
-# directory from the reference's recorded inputs in $(REPLAY); never a release.
-ifneq ($(REPLAY),)
-CCFLAGS += -DCOM_REPLAY -I"$(REPLAY)"
-VASMFLAGS += -DCOM_REPLAY=1
-# --screen: the copy-protection hook declines, so the translated screen runs
-ifneq ($(REPLAY_SCREEN),)
-VASMFLAGS += -DCOM_REPLAY_SCREEN=1
-endif
-OBJECTS += obj/replay_c.o obj/replay_s.o
-obj/replay_c.o: $(REPO)/tests/amiga_replay.c $(REPLAY)/replay_data.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -c -o $@ $<
-obj/replay_s.o: $(REPO)/tests/amiga_replay.s | obj
-	$(VASM) $(VASMFLAGS) -o $@ $<
-endif
+# The game on Comanche's 386 runtime, built live (RT_LIVE: the CIA clock, no replay;
+# src/platform/amiga/platform386.c), its objects apart from the diagnostic images'.
+RT386    = $(REPO)/src/runtime386
+O386I    = obj/386image
+CPPFLAGS += -DCOM_386
 
 # Release image: no diagnostic arguments or tool types (amiga_platform.c), and no
 # disassembly listing.
@@ -136,8 +117,19 @@ obj/gcc8_a_support.o: $(SUPPORT)/gcc8_a_support.s | obj
 obj/memory.o: $(AMIGA_SRC)/memory.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
-obj/amiga_platform.o: $(AMIGA_SRC)/amiga_platform.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -I"$(AMIGA_SRC)" -c -o $@ $<
+CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(RUNTIME)" -I"$(GEN)" -I"$(AMIGA_SRC)"
+obj/platform386.o: $(AMIGA_SRC)/platform386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
+	$(CC386I) -c -o $@ $<
+obj/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
+	$(CC386I) -c -o $@ $<
+$(O386I):
+	mkdir -p $@
+$(O386I)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386I)
+	$(CC386I) -c -o $@ $<
+$(O386I)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386I)
+	$(VASM) $(VASMGEN) -I"$(GEN)" -o $@ $<
+$(O386I)/root386.o: $(GEN)/root386.s | $(O386I)
+	$(VASM) $(VASMGEN) -o $@ $<
 
 obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
@@ -145,14 +137,6 @@ obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 obj/c2p1x1_8_c5_bm.o: $(AMIGA_SRC)/c2p1x1_8_c5_bm.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
-obj/rt_%.o: $(RUNTIME)/%.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -I"$(RUNTIME)" -c -o $@ $<
-
-obj/rt_entry.o: $(RUNTIME)/rt_entry.s | obj
-	$(VASM) $(VASMFLAGS) -I"$(RUNTIME)" -o $@ $<
-
-obj/program.o: $(GEN)/program.s $(wildcard $(GEN)/*.s) | obj
-	$(VASM) $(VASMGEN) -I"$(GEN)" -o $@ $<
 
 obj/version.o: $(AMIGA_SRC)/version.s | obj
 	$(AS) $(ASFLAGS) -o $@ $<
@@ -206,7 +190,7 @@ $(OUT386).exe: $(OUT386).elf
 O386L    ?= obj/386live
 OUT386L  ?= out/Comanche386-live
 OBJ386L  = obj/start.o obj/GCCRuntime.o obj/gcc8_c_support.o obj/gcc8_a_support.o \
-	$(O386L)/live386.o $(O386L)/entry386.o \
+	$(O386L)/live386.o $(O386L)/clock386.o $(O386L)/entry386.o \
 	$(patsubst $(RT386)/%.c,$(O386L)/rt386_%.o,$(wildcard $(RT386)/*.c)) $(O386L)/root386.o
 CC386L   = $(CC386) -DRT_LIVE
 .PHONY: live386
@@ -214,7 +198,9 @@ live386: $(OUT386L).exe
 $(O386L):
 	mkdir -p $@ $(dir $(OUT386L))
 $(O386L)/live386.o: $(AMIGA_SRC)/live386.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
-	$(CC386L) -c -o $@ $<
+	$(CC386L) -I"$(AMIGA_SRC)" -c -o $@ $<
+$(O386L)/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
+	$(CC386L) -I"$(AMIGA_SRC)" -c -o $@ $<
 $(O386L)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
 	$(CC386L) -c -o $@ $<
 $(O386L)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386L)

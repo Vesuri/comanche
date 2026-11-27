@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""The A1200 image's smoke plants: each builds the image (amiga/Makefile, in
+build/amiga-plant/<name>, EXTRA_CCFLAGS=-DPLANT_<name>) with one defect and runs
+tests/amiga_smoke386.py on it, which must fail carrying the expected words; a pass, a
+build failure or another failure is a miss.
+
+Written for this project after the empty image's smoke plant (an early hand-back).
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+LIMIT = "1800"              # seconds for one model run
+
+# name, what it breaks, words the verdict must carry
+PLANTS = [
+    ("STRIDE", "the CRTC's line stride ignored (platform386.c amiga386_field)", "pixels"),
+    ("PALETTE", "the DAC cut to 5 bits in the copper's colours (Comanche.cpp buildPalette)",
+     "colours differ"),
+    ("EXIT", "the guest returns at once (platform386.c rt_run_guest)", "EARLY_EXIT"),
+]
+
+
+def main() -> int:
+    missed = []
+    for name, what, word in PLANTS:
+        d = REPO / "build/amiga-plant" / name.lower()
+        d.mkdir(parents=True, exist_ok=True)
+        link = d / "Makefile"
+        if not link.exists():
+            link.symlink_to(REPO / "amiga/Makefile")
+        b = subprocess.run(["bash", "-c", '. amiga/env.sh >/dev/null && make -s -C "$1" REPO=../../.. '
+                            '"EXTRA_CCFLAGS=$2"', "make", str(d), f"-DPLANT_{name}"],
+                           cwd=REPO, capture_output=True, text=True)
+        if b.returncode:
+            print(b.stdout[-2000:] + b.stderr[-2000:])
+            print(f"plant {name}: the build failed")
+            missed.append(name)
+            continue
+        r = subprocess.run([sys.executable, str(REPO / "tests/amiga_smoke386.py"), "--image",
+                            str(d / "out/Comanche"), "--limit", LIMIT], capture_output=True, text=True)
+        last = [x for x in r.stdout.splitlines() if x.startswith("SMOKE386 ")]
+        verdict = last[-1] if last else "(no verdict)"
+        caught = verdict.startswith("SMOKE386 FAIL") and word in verdict
+        print(f"plant {name} ({what}): {'caught' if caught else 'MISSED'}: {verdict[:200]}", flush=True)
+        if not caught:
+            missed.append(name)
+    print(f"smoke386 sabotage: {len(PLANTS) - len(missed)} of {len(PLANTS)} caught")
+    if missed:
+        print("SABOTAGE FAIL smoke386: missed " + ", ".join(missed))
+        return 1
+    print("SABOTAGE PASS smoke386")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

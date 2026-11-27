@@ -199,13 +199,27 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   backwards; 3DAh from `vga_status_at` at that time, since the image has no beam to stand
   in. The runtime takes an IRQ0 period with one `subq.l` on the count the interrupt adds
   to. The checks are the host run's, and the CIA's posted periods equal to those the
-  runtime counted. The milestone's snapshot site visit comes at a different moment of
-  the game than the reference's, since the clock is real time (790 to 5,553 IRQ0 periods
-  by m02-logo's in two runs, MEASURED), and its differences are reported.
+  runtime counted. It stops at the milestone's snapshot site once the runtime has taken
+  the reference's IRQ0 and IRQ 7 counts there (142 and 10 at m02-logo): the site's Nth
+  visit came at a different moment of the game under the real-time clock (790 to 5,553
+  periods in two runs), and the IRQ0 count alone before the first block's end (the 68030
+  loads in more PIT time; MEASURED). The state's differences there are reported.
   `tests/amiga_live386_sabotage.py` (`make t-sab-amiga-live386`) catches five plants on
   m02-logo: the host's four (the ignored EOI and the missing retrace hang the game there)
   and held IRQ0 periods collapsed into one, which real time exercises (367 periods lost
   by m02-logo).
+- The A1200 image (`amiga/Makefile`, `make smoke`): Comanche.cpp's takeover with
+  `src/platform/amiga/platform386.c` and the runtime built live. The clock is
+  `clock386.c` (the live image's, shared). The field task shows the VGA model's displayed
+  page (`vga_view`: the CRTC start and stride) when its pixels, start or stride changed
+  (`vga_shown_changes`, live builds only) or the DAC did, at most every second field: the
+  four planes interleave to a chunky frame that `Comanche::present` converts (c2p) and
+  queues. The game's flips write start 0001h or 7D01h (MEASURED). `tests/amiga_smoke386.py`
+  captures each shown frame and passes on 100 live fields with no stop or exit and one
+  frame equal to the reference's m02-logo frame, every pixel and colour (MEASURED: frames
+  1–9 of the first run, from field 61). `tests/amiga_smoke386_sabotage.py` plants the
+  stride ignored, the DAC cut to 5 bits and the guest returning at once. Keys are
+  counted and dropped and nothing plays yet.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

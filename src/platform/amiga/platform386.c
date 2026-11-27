@@ -1,0 +1,268 @@
+/* File services adapted from X-Wing's src/platform/amiga/amiga_platform.c at 7d52e3c (docs/upstream.md). */
+/* The A1200 image's platform for Comanche's 386 runtime (step 12; make smoke): the
+ * translated root program (build/gen/root386.s) and src/runtime386 built live (RT_LIVE)
+ * inside Comanche.cpp's takeover. The runtime's DOS loader builds the state at the
+ * unpacked entry from COMANCHE.EXE; the game's files are read from the current
+ * directory, the guest's C:\COMANCHE (from Workbench, the icon's drawer), each DOS call
+ * in an I/O window (amiga_io_begin). The clock is CIA-B's timers (clock386.c).
+ *
+ * The display: the field task (Comanche::field, each vertical blank) shows the VGA
+ * model's displayed page (vga_view: the CRTC start address and line stride) when its
+ * pixels, its start or the DAC changed, at most every second field. The page's four
+ * planes interleave into a 320x200 chunky frame, which Comanche::present converts to
+ * the back bitplanes (c2p) and queues for the next vertical blank. The guest may draw
+ * while the field task reads the page: that tears, as a PC display does, and changes
+ * nothing the guest reads.
+ *
+ * Not yet here: the keyboard (port 60h and IRQ1; key events are counted and dropped,
+ * amiga386_scan) and the sound (the Sound Blaster model's blocks end on time, and
+ * nothing plays). */
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <exec/memory.h>
+#include <dos/dos.h>
+#include <workbench/startup.h>
+#include "rt386.h"
+#include "platform.h"
+#include "amiga_platform.h"
+#include "clock386.h"
+
+struct DosLibrary *DOSBase = 0;
+
+#define MAX_FILES 16
+#define GUEST_STACK_BYTES 0x10000u
+#define GUEST_SLACK 0x10000u
+#define STATE_BYTES ((STATE_SIZE + 15u) & ~15u)
+#define BLOCK_BYTES (STATE_BYTES + GUEST_BYTES + GUEST_SLACK)
+
+static BPTR files[MAX_FILES];
+static uint8_t *guest_block = 0, *guest_stack = 0;
+static BPTR wb_old_dir = 0;
+static int clock_open = 0;
+
+/* Guest RAM, for the fixtures. */
+uint8_t *amiga386_guest = 0;
+
+int32_t amiga_guest_call(void *stack_top);  /* amiga_run.s */
+
+/* -- the game's files ---------------------------------------------------------------- */
+int32_t plat_open(const char *path, int32_t mode)
+{
+    if (mode != 0) {
+        return -1;                      /* the 386 runtime opens for reading only */
+    }
+    int32_t handle = -1;
+    amiga_io_begin();
+    for (int32_t h = 1; h < MAX_FILES; ++h) {
+        if (!files[h]) {
+            files[h] = Open((CONST_STRPTR)path, MODE_OLDFILE);
+            handle = files[h] ? h : -1;
+            break;
+        }
+    }
+    amiga_io_end();
+    return handle;
+}
+
+int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
+{
+    if (handle <= 0 || handle >= MAX_FILES || !files[handle]) {
+        return -1;
+    }
+    amiga_io_begin();
+    int32_t n = Read(files[handle], buffer, (LONG)length);
+    amiga_io_end();
+    return n;
+}
+
+int32_t plat_seek(int32_t handle, int32_t offset, int32_t whence)
+{
+    static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
+    if (handle <= 0 || handle >= MAX_FILES || !files[handle] || whence < 0 || whence > 2) {
+        return -1;
+    }
+    int32_t position = -1;
+    amiga_io_begin();
+    if (Seek(files[handle], offset, mode[whence]) >= 0) {
+        position = Seek(files[handle], 0, OFFSET_CURRENT);  /* Seek returns the old position */
+    }
+    amiga_io_end();
+    return position;
+}
+
+void plat_close(int32_t handle)
+{
+    if (handle > 0 && handle < MAX_FILES && files[handle]) {
+        amiga_io_begin();
+        Close(files[handle]);
+        amiga_io_end();
+        files[handle] = 0;
+    }
+}
+
+void plat_console(const void *buffer, uint32_t length)
+{
+    amiga_io_begin();
+    BPTR out = Output();
+    if (out && length) {
+        Write(out, (APTR)buffer, (LONG)length);
+    }
+    amiga_io_end();
+}
+
+/* The last line logged (a runtime stop's reason), for the fixtures. */
+char amiga386_log[160];
+
+void plat_log(const char *line)
+{
+    LONG n = 0;
+    while (line[n]) {
+        if (n < (LONG)sizeof amiga386_log - 1) {
+            amiga386_log[n] = line[n];
+        }
+        ++n;
+    }
+    amiga386_log[n < (LONG)sizeof amiga386_log ? n : (LONG)sizeof amiga386_log - 1] = 0;
+    amiga_io_begin();
+    BPTR out = Output();
+    if (out) {
+        Write(out, (APTR)line, n);
+        Write(out, (APTR)"\n", 1);
+    }
+    amiga_io_end();
+}
+
+/* -- the display ------------------------------------------------------------------- */
+static uint8_t chunky[320 * 200];
+static uint8_t shown_dac[768];
+static uint32_t shown_changes = 0xffffffffu;
+static uint8_t field_phase;
+/* Frames converted and palettes shown (the fixtures read them). */
+volatile uint32_t amiga386_frames, amiga386_palettes;
+
+static int dac_changed(void)
+{
+    int changed = 0;
+    for (uint32_t k = 0; k < 768; ++k) {
+        if (shown_dac[k] != vga_dac[k]) {
+            shown_dac[k] = vga_dac[k];
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
+void amiga386_field(void)
+{
+    if (!amiga386_guest || (++field_phase & 1)) {
+        return;
+    }
+    uint32_t start, stride;
+    if (!vga_view(&start, &stride)) {
+        return;
+    }
+    if (dac_changed()) {
+        ++amiga386_palettes;
+        plat_palette(shown_dac);
+    }
+    uint32_t changes = vga_shown_changes;
+    if (changes == shown_changes) {
+        return;
+    }
+    shown_changes = changes;
+#ifdef PLANT_STRIDE
+    stride = 80;                        /* tests/amiga_smoke386_sabotage.py: the CRTC's stride ignored */
+#endif
+    uint8_t *d = chunky;
+    for (uint32_t y = 0; y < 200; ++y) {
+        uint32_t row = start + y * stride;
+        for (uint32_t x = 0; x < 80; ++x) {
+            uint32_t o = (row + x) & 0xffff;
+            d[0] = vga_planes[0][o];
+            d[1] = vga_planes[1][o];
+            d[2] = vga_planes[2][o];
+            d[3] = vga_planes[3][o];
+            d += 4;
+        }
+    }
+    static const struct plat_rect all = {0, 0, 320, 200};
+    ++amiga386_frames;
+    plat_present(chunky, &all, 1);
+}
+
+/* The keyboard is not modelled yet (port 60h, IRQ1): a key event is counted. */
+volatile uint32_t amiga386_keys;
+
+void amiga386_scan(uint16_t scan)
+{
+    (void)scan;
+    ++amiga386_keys;
+}
+
+/* -- the run ------------------------------------------------------------------------- */
+int amiga_guest_open(void)
+{
+    DOSBase = (struct DosLibrary *)OpenLibrary((CONST_STRPTR)"dos.library", 39);
+    if (!DOSBase) {
+        return 0;
+    }
+    if (amiga_wb_startup) {             /* the icon's drawer is the game's directory */
+        wb_old_dir = CurrentDir(amiga_wb_startup->sm_ArgList->wa_Lock);
+    }
+    guest_block = (uint8_t *)AllocMem(BLOCK_BYTES, MEMF_ANY | MEMF_CLEAR);
+    guest_stack = (uint8_t *)AllocMem(GUEST_STACK_BYTES, MEMF_ANY);
+    if (!guest_block || !guest_stack) {
+        plat_log("Comanche: not enough memory");
+        return 0;
+    }
+    if (!(clock_open = clock386_open())) {
+        plat_log("Comanche: CIA-B's timers are in use");
+        return 0;
+    }
+    amiga386_guest = guest_block + STATE_BYTES;
+    for (uint32_t k = 0; k < 768; ++k) {
+        shown_dac[k] = 0;
+    }
+    rt386_load(amiga386_guest);         /* reads COMANCHE.EXE; a failure stops loudly */
+    return 1;
+}
+
+/* amiga_run.s's entry on the private stack; plat_exit unwinds to amiga_guest_call. */
+void rt_run_guest(void)
+{
+#ifndef PLANT_EXIT
+    rt386_start(amiga386_guest);        /* tests/amiga_smoke386_sabotage.py: returns at once */
+#endif
+}
+
+long amiga_guest_run(void)
+{
+    return amiga_guest_call(guest_stack + GUEST_STACK_BYTES);
+}
+
+void amiga_guest_close(void)
+{
+    if (clock_open) {
+        clock386_close();
+        clock_open = 0;
+    }
+    for (int32_t k = 1; k < MAX_FILES; ++k) {
+        plat_close(k);
+    }
+    amiga386_guest = 0;
+    if (guest_stack) {
+        FreeMem(guest_stack, GUEST_STACK_BYTES);
+        guest_stack = 0;
+    }
+    if (guest_block) {
+        FreeMem(guest_block, BLOCK_BYTES);
+        guest_block = 0;
+    }
+    if (DOSBase && amiga_wb_startup) {
+        CurrentDir(wb_old_dir);
+    }
+    if (DOSBase) {
+        CloseLibrary((struct Library *)DOSBase);
+        DOSBase = 0;
+    }
+}

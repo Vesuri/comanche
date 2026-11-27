@@ -9,8 +9,7 @@ runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
 measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
 68030/AGA/8 MB target. P0 imported X-Wing's code with an empty scope: `make test` and
-`make test-sabotage` pass on the synthetic corpora, and the empty image boots and hands
-back on the 68030 model (`make smoke`). P1's reference loop reaches eleven milestones from
+`make test-sabotage` pass on the synthetic corpora. P1's reference loop reaches eleven milestones from
 boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
 static map agrees with their traces, maps the extender and the surface, and freezes the
 sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode
@@ -20,9 +19,11 @@ little-endian contract and generates the root as one program whose blocks match 
 oracle on the host 68k core, with its audit (`make gen386`, `make test`). P5's runtime on
 the 386 contract replays the host references from boot to the attract flight, in lockstep
 on the host 68k core and on the 68030 model, where RAM and the frame match at
-m04-attract-external (`make t-host386`, `make t-amiga386`). Next is step 12: an image that
-runs without the reference, then the first target profile. Read `docs/open-work.md`
-first.
+m04-attract-external (`make t-host386`, `make t-amiga386`). Step 12's live runtime runs
+the game without the reference, on the host and on the 68030 model (`make t-live386`,
+`make t-amiga-live386`); the A1200 image shows it from the takeover, a frame equal to the
+reference's logo (`make smoke`). Next are the keyboard and the first target profile.
+Read `docs/open-work.md` first.
 
 ## Rules
 

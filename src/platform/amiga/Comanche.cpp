@@ -132,9 +132,17 @@ static uint32_t ioKeyboardServer()
     return 0;
 }
 
+#ifdef COM_386
+extern "C" void amiga386_field(void);   // platform386.c: the VGA model's shown page
+#endif
+
 void Comanche::field()
 {
+#ifdef COM_386
+    amiga386_field();
+#else
     rt_video_refresh();
+#endif
 }
 
 static bool sameVector(const struct IntVector& a, const struct IntVector& b)
@@ -405,7 +413,9 @@ void Comanche::verticalBlank()
         Enable();
     }
     ++amiga_frames;
+#ifndef COM_386
     ++rt_fields;
+#endif
     Input::verticalBlank();
     if (shown) {
         amiga_display_shown(display->queuedSerial);
@@ -452,7 +462,9 @@ void Comanche::endIO()
     takeVectors();
     uint32_t fields = GfxBase->VBCounter - ioFrames;
     amiga_frames += fields;
+#ifndef COM_386
     rt_fields += fields;
+#endif
     amiga_io_frames += fields;
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
@@ -466,7 +478,11 @@ uint32_t Comanche::buildPalette(uint16_t back)
     uint32_t* table = display->colours[back];
     table[0] = 256u << 16;
     for (uint16_t k = 0; k < 256 * 3; ++k) {
+#ifdef PLANT_PALETTE
+        table[1 + k] = (display->dac[k] & 0x1f) * 0x04104104u;   // tests/amiga_smoke386_sabotage.py
+#else
         table[1 + k] = (display->dac[k] & 0x3f) * 0x04104104u;
+#endif
     }
     table[1 + 256 * 3] = 0;
     for (uint16_t k = 0; k < 256; ++k) {

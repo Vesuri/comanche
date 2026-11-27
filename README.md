@@ -38,7 +38,7 @@ make test           # decoder, x86 and 68020 differentials, blocks, guards, unit
 make gen386         # gate 4: the root as one 68020 program (build/gen/root386.s) and its audit
 make test-sabotage  # every planted defect of make test must be caught
 make amiga          # the A1200 image: amiga/out/Comanche.exe
-make smoke          # it boots on the 68030 model and hands back; COM_SMOKE_OK
+make smoke          # it runs the game on the 68030 model; a shown frame equals the reference logo
 make affected       # the recorded checks whose inputs changed since their pass
 ```
 

@@ -59,10 +59,13 @@ Macintosh tools.
 | `src/runtime/rt_entry.s` | the EMS guards, the effect-capture and effect-start HLE entries, the copy-protection HLE entry and the OPL capture path removed | modules not imported |
 | `src/runtime/snapshot.c`, `platform.h` | the EMS and effect fields and `plat_sfx_*` removed | modules not imported |
 | `src/platform/amiga/Comanche.cpp` | the Audio calls removed | audio arrives in P7 |
-| `src/platform/amiga/amiga_platform.c` | the effect capture removed; the guest block without the EMS store; the empty image: with no dispatch row the takeover stays live `EMPTY_FIELDS` (200) fields and hands back | as Wing Commander 2's P0 empty-image smoke |
+| `src/platform/amiga/amiga_platform.c` | the effect capture removed; the guest block without the EMS store; the empty image: with no dispatch row the takeover stays live `EMPTY_FIELDS` (200) fields and hands back; no image links it since step 12's A1200 image | as Wing Commander 2's P0 empty-image smoke |
 | `src/platform/host/host.{c,s}` | `plat_sfx_*` stubs removed; no EMS store | modules not imported |
 | `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
 | `amiga/Makefile` | `replay386`: the 386 runtime's replay image, planted with `O386`, `OUT386` and `PLANT386` | gate 5 on the 68030 model |
+| `amiga/Makefile` | `live386`; the main image on the 386 runtime (`platform386.c`, `clock386.c`, `src/runtime386` with `RT_LIVE`, `root386.s`, `COM_386`), the sync and replay variants removed | step 12 |
+| `src/platform/amiga/Comanche.cpp`, `Input.cpp` | `COM_386`: the field task calls `amiga386_field`, keys go to `amiga386_scan`; `PLANT_PALETTE` | step 12, `make smoke-sabotage` |
+| `amiga/run.sh` | `INSTANCE`: its own run directory, pidfile and gdb port, as Downwell's `amiga/run.sh` at `dbce8104` | an interactive run stopped the harness's emulator |
 | `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
 | `amiga/run.sh`, `debug.sh` | `AMIGA_CPU` picks AmigaXDev's shared preset (68030: `a1200-030`), as X-Wing's `74cdaae` and Wing Commander 2's `ee235d4` | a bare `--cpu` emulated no data cache and booted the A600 ROM |
 | `tools/build_dosbox_x_debug.sh` | `COM_DOSBOX_X_*` and `~/.local/src/comanche-dosbox-x*` | the rename |
@@ -87,8 +90,8 @@ Macintosh tools.
 | `tools/surface.py` | `tmp/map/vga-sites.csv`, a VGA site not a decoded instruction fails | gate 5: the VGA sites' lowering |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
-and bounded runner, port plan F4 and F5), `amiga/smoke.gdb` (from Wing Commander 2's
-`amiga/diag_smoke.gdb` at `14e2623`), and gate 3's `tests/test_decode386.py`,
+and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
+`amiga/diag_smoke.gdb` and `tests/display_audit.py`), and gate 3's `tests/test_decode386.py`,
 `tests/x86_386.py` and `tests/x86_386_sabotage.py`, written after X-Wing's
 `test_decode.py`, `x86_diff.py` and `x86_sabotage.py`; gate 4's
 `translator/lower386.py`, `support386.py` and `prog386.py`, `tests/m68k_386.py`,

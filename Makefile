@@ -42,8 +42,8 @@ help:
 	@echo 'make t-amiga-live386 the live image, its CIA clock, on the 68030 model (m02-logo)'
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
-	@echo 'make smoke          the image boots on the 68030 model, runs 200 fields, hands back'
-	@echo 'make smoke-sabotage a planted early hand-back must fail the smoke'
+	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo'
+	@echo 'make smoke-sabotage its planted images (stride, palette, exit) must each fail it'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
@@ -349,25 +349,18 @@ t-amiga-live386: gen386
 t-sab-amiga-live386: gen386
 	$(call RUN,sabotage-amiga-live386,python3 tests/amiga_live386_sabotage.py,$(AMIGA_LIVE386_IN) --input tests/amiga_live386_sabotage.py)
 
-# The A1200 image (amiga/Makefile) and its smoke on the 68030 model (amiga/smoke.gdb):
-# COM_SMOKE_OK only at a hand-back after 100 live fields. The plant hands back after 50.
-amiga: gen-fresh
+# The A1200 image (amiga/Makefile: the game on the 386 runtime, live) and its smoke on
+# the 68030 model (tests/amiga_smoke386.py): the takeover live, no stop or exit, and a
+# shown frame equal to the reference's m02-logo frame; and its plants. One emulator run
+# at a time.
+amiga: gen386
 	@$(ENV) $(MAKE) -s -C amiga > /dev/null
-smoke: amiga
-	@mkdir -p tmp/test
-	@$(ENV) AMIGA_CPU=68030 amiga/debug.sh "" "$$PWD/amiga/smoke.gdb" > tmp/test/smoke.log 2>&1; \
-	if grep -q '^COM_SMOKE_OK' tmp/test/smoke.log; then \
-		echo "ok    smoke: $$(grep '^COM_SMOKE_OK' tmp/test/smoke.log)"; \
-	else echo "FAIL  smoke (tmp/test/smoke.log)"; tail -n 5 tmp/test/smoke.log; exit 1; fi
-smoke-sabotage: gen-fresh
-	@mkdir -p build/amiga-plant tmp/test
-	@ln -sf ../../amiga/Makefile build/amiga-plant/Makefile
-	@$(ENV) $(MAKE) -s -C build/amiga-plant REPO=../.. EXTRA_CCFLAGS=-DEMPTY_FIELDS=50 > /dev/null
-	@$(ENV) AMIGA_CPU=68030 COM_ELF="$$PWD/build/amiga-plant/out/Comanche.elf" amiga/debug.sh "" \
-		"$$PWD/amiga/smoke.gdb" "$$PWD/build/amiga-plant/out/Comanche.exe" > tmp/test/smoke-plant.log 2>&1; \
-	if grep -q '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log; then \
-		echo "ok    smoke plant caught: $$(grep '^COM_SMOKE_EARLY_EXIT' tmp/test/smoke-plant.log)"; \
-	else echo "FAIL  smoke plant not caught (tmp/test/smoke-plant.log)"; tail -n 5 tmp/test/smoke-plant.log; exit 1; fi
+SMOKE386_IN = $(HOST386_IN) --input src/platform/amiga --input amiga/Makefile \
+	--input amiga/debug.sh --input tests/amiga_smoke386.py
+smoke: gen386
+	$(call RUN,smoke386,python3 tests/amiga_smoke386.py,$(SMOKE386_IN))
+smoke-sabotage: gen386
+	$(call RUN,sabotage-smoke386,python3 tests/amiga_smoke386_sabotage.py,$(SMOKE386_IN) --input tests/amiga_smoke386_sabotage.py)
 
 # The release's install helper (tools/install-data/README.md): the user's three floppies
 # (images or the OVERKILL volumes) to the game files, checked against the original

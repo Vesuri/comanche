@@ -55,15 +55,24 @@ the game without the reference (owner, 2026-11-21). The DOS loader and the devic
 are in place, checked against the reference in the host lockstep (`make t-load386`,
 `make t-host386`), and the live runtime runs from the loader with nothing replayed: on
 the host to m04-attract-external (`make t-live386`), and on the 68030 model to m02-logo
-on CIA-B's timers (`make t-amiga-live386`, [translator
-design](translator-design.md#comanches-runtime-p5)); next:
-- the A1200 image and `make smoke` on the 386 runtime, with 3DAh from the beam
-  (X-Wing's `amiga_platform.c`), then X-Wing's back end, runtime and corpora retired
-  ([upstream](upstream.md#deferred));
-- the profile itself ([port plan](port-plan.md#steps), step 12), with X-Wing's meter and
-  profile tools (`0d20bcd`, `2087d66`; Wing Commander 2's adaptation `1367440`), on the
+on CIA-B's timers (`make t-amiga-live386`), and the A1200 image (`amiga/out/Comanche.exe`,
+`./run.sh`) shows the game from the takeover, a frame equal to the reference's m02-logo
+frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5));
+next:
+- the profile itself, first (owner, 2026-11-27: the A1200 image's attract flight shows
+  about 3 s a frame, observed, unmeasured; [port plan](port-plan.md#steps), step 12),
+  with X-Wing's meter and profile tools (`0d20bcd`, `2087d66`; Wing Commander 2's adaptation `1367440`), on the
   cycle-exact `a1200-030` with its MMU off: FS-UAE's profiler records nothing on the
-  MMU core (X-Wing, MEASURED).
+  MMU core (X-Wing, MEASURED). The workload is the attract flight the A1200 image reaches
+  with no input, the one `docs/feasibility.md` measured on the PC; its scenes follow the
+  PIT clock, not frames, so the measure is the work per frame at the page flip ((root,
+  17411h)) or the game's frame counter `[19E70h]` over a window between two scene
+  changes, never frames in a fixed time.
+- the A1200 image's keyboard: port 60h and IRQ1 through the PIC model, the Amiga's keys
+  (Input.cpp's scan codes, now counted and dropped by `platform386.c`), checked against
+  a scripted reference (`tools/dos/first-mission.script`); then the sound on Paula;
+- X-Wing's back end, runtime and corpora retired ([upstream](upstream.md#deferred)): no
+  image links them now (`src/platform/amiga/amiga_platform.c` neither);
 
 [Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
 that adapts it. The efficiency rules F1–F11
