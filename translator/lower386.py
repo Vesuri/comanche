@@ -178,6 +178,7 @@ class Ctx:
     stats: Counter = field(default_factory=Counter)
     vga: bool = False                          # a VGA site: memory through the VGA model
     smc: tuple | None = None                   # a self-modified field: (kind, its EIP, bytes)
+    df0: bool = False                          # the program's DF-0 contract (prog386): DF is 0
 
 
 class TestExits:
@@ -807,6 +808,10 @@ class Lowering:
         go = self.cold_exit(self.trap("TF set by POPF"))
         self.e("btst #8,d7")
         self.e(f"bne {go}")
+        if self.c.df0:
+            df = self.cold_exit(self.trap("DF set by POPF"))
+            self.e("btst #10,d7")
+            self.e(f"bne {df}")
         self.e("jsr __set_flags_word")
 
     # -- arithmetic and logic -----------------------------------------------------------
@@ -1572,11 +1577,14 @@ class Lowering:
             else:
                 self.e(f"bra {end}")
 
-        self.e("tst.b G_DF(a6)")
-        self.e(f"bne {back_}")
-        loop(k, fwd)
-        self.at(back_)
-        loop(-k, self.local())
+        if self.c.df0:                  # forward only (prog386: the DF-0 contract)
+            loop(k, fwd)
+        else:
+            self.e("tst.b G_DF(a6)")
+            self.e(f"bne {back_}")
+            loop(k, fwd)
+            self.at(back_)
+            loop(-k, self.local())
         self.at(end)
         self.ccr = set()
         self.stats[f"string {op}{' rep' if i.rep else ''}"] += 1
@@ -1773,6 +1781,10 @@ class Lowering:
             vm = self.cold_exit(["addq.l #8,a7"] + self.trap("IRETD to virtual-8086 mode"))
             self.e("btst #17,d7")
             self.e(f"bne {vm}")
+        if self.c.df0:
+            df = self.cold_exit(["addq.l #8,a7"] + self.trap("DF set by IRET"))
+            self.e("btst #10,d7")
+            self.e(f"bne {df}")
         self.e("jsr __set_flags_word")
         self.e("move.l (a7)+,d6")
         self.e("move.l (a7)+,d7")
@@ -1828,6 +1840,8 @@ class Lowering:
         self.e("clr.b G_DF(a6)")
 
     def op_std(self) -> None:
+        if self.c.df0:
+            raise LowerError(f"{self.i.ip:05X}: std in a program under the DF-0 contract")
         self.e("move.b #1,G_DF(a6)")
 
     def op_clts(self) -> None:
@@ -1895,7 +1909,8 @@ FUSE_READERS = ("jcc", "setcc")
 
 
 def lower_run(insns, tag: str, stack: int, live_end=ALL, exits=None,
-              stats: Counter | None = None, vga=frozenset(), fields=None) -> tuple[list[str], list[str]]:
+              stats: Counter | None = None, vga=frozenset(), fields=None,
+              df0: bool = False) -> tuple[list[str], list[str]]:
     """A straight-line run (each instruction's fall-through is the next): (lines, cold).
     Flags live at the end: live_end; a setter followed by a fusing reader leaves the
     reader's flags in the CCR when its lowering keeps them there."""
@@ -1917,14 +1932,14 @@ def lower_run(insns, tag: str, stack: int, live_end=ALL, exits=None,
             r, _, _ = flag_effects(nxt, stack)
             if r and r <= CC4:
                 trial = lower(i, Ctx(lab, stack, frozenset(lives[k + 1]), ccr, x, exits, Counter(),
-                                     i.ip in vga, (fields or {}).get(i.ip)))
+                                     i.ip in vga, (fields or {}).get(i.ip), df0))
                 if r <= trial.ccr:
                     lw = trial
                     stats.update(trial.stats)
                     stats["fused setter"] += 1
         if lw is None:
             lw = lower(i, Ctx(lab, stack, frozenset(lives[k]), ccr, x, exits, stats, i.ip in vga,
-                              (fields or {}).get(i.ip)))
+                              (fields or {}).get(i.ip), df0))
         lines.append(f"{lab}:")
         lines += lw.out
         cold += lw.cold

@@ -37,6 +37,9 @@ uint16_t flags_word(void)
 
 void set_flags_word(uint16_t f)
 {
+    if (f & 0x400) {                  /* translator/prog386.py: the DF-0 contract */
+        rt_stop("a FLAGS image with DF set (the program's DF-0 contract)", f, 0);
+    }
     ST16(G_FL) = (f & 1) | (f >> 10 & 2) | (f >> 4 & 4) | (f >> 4 & 8);
     ST8(G_PF) = !(f & 4);
     ST8(G_AF) = f & 0x10;

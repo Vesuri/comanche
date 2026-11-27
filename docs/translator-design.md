@@ -30,7 +30,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 | D8 | Interrupts | Asynchronous IRQ0 at the CIA-B tick when IF is set, proved disjoint by `translator/irq.py`; sync points in sync builds only | Changed (owner, 2026-11-20): every build takes interrupts at the frozen poll points only, as the reference is recorded; the CIA tick posts IRQ0. The handlers are the protected-mode IDT gates and the real-mode reflector mapped in P2. Asynchronous delivery is step 16's, if priced ([below](#comanches-runtime-p5)) |
 | D9 | Display | The code that writes A000h and the per-frame call found in P2; Kalms c2p into two Chip bitmaps | Changed: the frame boundary is the page flip at (root, 17411h–174A3h) (MEASURED); the game copies a finished system-memory frame to unchained VGA at (root, 0939Fh) and (root, 09435h), which c2p replaces ([feasibility](feasibility.md#where-the-time-goes-open-work-4a-4e)). Settled in P2 |
 | D10 | Sound | `ADLIB.IMS` translated for music and FM effects; additive channels re-hosted; Sound Blaster PCM through a DSP/DMA/IRQ model | Changed: the game's own OPL code (388h) re-hosted to Paula with SWOTL's re-hoster, and Sound Blaster digital effects through Wing Commander 2's DSP/DMA/IRQ 7 model (owner, 2026-11-19). Neither is imported in P0: X-Wing's audio is left out until P7 |
-| D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; the IR's count and index registers follow the address size (CX or ECX, SI/DI or ESI/EDI; P3), the fast paths wait for the performance phase (step 16) |
+| D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; the IR's count and index registers follow the address size (CX or ECX, SI/DI or ESI/EDI; P3), the fast paths wait for the performance phase (step 16). Program mode (step 12): DF is 0 (MEASURED: no `std` in the program), so string ops run forward with no DF test; a `std` fails the build, a POPF or IRET image with DF set is a trap site and the runtime stops on any other (`translator/prog386.py`) |
 | D12 | Translator language | Python | Kept |
 | D13 | Decoder | Own, cross-checked with Capstone; the 80186 forms decoded, 186+ others raise | Changed (P3): a 386 decoder beside X-Wing's, by code size (16 or 32): 66h/67h, FS/GS, SIB and the 0Fh forms the map holds; the 386 forms the map does not hold raise ([below](#comanches-front-end-p3)) |
 | D14 | 68k oracle | Unicorn 68020 | Kept |
@@ -102,7 +102,9 @@ below are Comanche's.
   points. 16-bit code runs in two versions (16- and 32-bit stack), chosen at the
   leader's entry. 32-bit code entered from outside stops on a 16-bit stack. Flags
   liveness runs over the blocks, with every flag live at an unknown successor and at
-  a poll point. The audit (`tests/audit386.csv`, X-Wing's rule: a count above its
+  a poll point. A block whose last line branches to the next block's entry falls
+  through. DF is 0 under the DF-0 contract (D11): `tests/m68k_prog386.py` starts every
+  case with DF 0 and requires the trap where the oracle's POPF or IRET sets it. The audit (`tests/audit386.csv`, X-Wing's rule: a count above its
   expectation fails) counts spills by guest operation, full-flag materializations,
   dispatcher exits, live operands, VGA sites and trace entries. Its exact checks: a poll
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's

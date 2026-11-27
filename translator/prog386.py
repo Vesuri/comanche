@@ -33,6 +33,13 @@ code entered from outside (an entry, a far target, after an SS load) stops when 
 VGA model: loads and stores through rt_vga_ld<w> and rt_vga_st<w>, a string op through
 rt_vga_string.
 
+DF is 0 (the DF-0 contract, MEASURED: the program holds no std): string ops run forward
+with no DF test, a std fails the build, and a POPF or IRET whose image sets DF is a trap
+site (lower386 df0); the runtime stops on any other FLAGS image with DF set.
+
+Blocks are laid out in offset order; a block whose last line branches to the next
+block's entry falls through instead (the audit's `fall-through`).
+
 Flags: liveness over the program's blocks (lower386.transfer per instruction); every flag
 is live where a successor is unknown (an indirect or far transfer, a return, the runtime)
 and at a poll point.
@@ -333,7 +340,7 @@ class Program:
         vga = frozenset(i.ip for o, i in zip(b.offs, insns) if o in self.vga)
         live = {i.ip: (self.fields[o][0], i.ip + self.fields[o][1], self.fields[o][2])
                 for o, i in zip(b.offs, insns) if o in self.fields}
-        lines, cold = L.lower_run(insns, tag, stack, b.live_out, ex, stats, vga, live)
+        lines, cold = L.lower_run(insns, tag, stack, b.live_out, ex, stats, vga, live, df0=True)
         if b.insns[-1].op not in NO_FALL:
             lines += ex.goto(b.offs[-1] + b.insns[-1].size)
         return lines, cold
@@ -385,6 +392,10 @@ class Program:
             audit_lines(t, b, stats)
             if any("rt_dispatch" in y for y in t):
                 self.dispatch_sites.append(b.offs[-1])
+            # the previous block's last line a branch to this one's entry: it falls through
+            if text and text[-1] == f"\tbra.l {label(x)}":
+                text.pop()
+                stats["fall-through"] += 1
             text += t
             stats["guest instructions"] += len(b.insns)
             stats["blocks"] += 1

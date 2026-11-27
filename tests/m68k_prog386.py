@@ -13,7 +13,9 @@ T_FAULT, T_HALT and T_JUMP; rt_trap as itself; rt_ret_mismatch, rt_ret_stop, rt_
 rt_unmapped would be mismatches). The oracle (tests/x86_386.py) runs the block's
 instructions from the same state. Registers, EIP, memory, port writes and interrupts
 must match; flags must match where the leader reached reads them, by the test's own
-liveness (Liveness), and all of them at any other exit.
+liveness (Liveness), and all of them at any other exit. DF is 0 at entry (the program's
+DF-0 contract, translator/prog386.py): a block whose POPF or IRET sets DF must stop at
+that instruction (rt_trap), and one the oracle leaves with DF set must not run on.
 32-bit code runs on a 32-bit stack, except at the leaders the stack size guard covers,
 which also run on a 16-bit stack and must stop there. 16-bit code runs on both, through
 its entry's stack size test. A self-modified instruction's written field (code-writes.csv)
@@ -243,7 +245,8 @@ class Harness(M.Harness):
                 for k in range(n):
                     code[o - off + at + k] = self.rng.randrange(256)
         code = bytes(code)
-        over = {"ip": b.insns[0].ip}
+        # the DF-0 contract's precondition (translator/prog386.py): DF is 0 at every leader
+        over = {"ip": b.insns[0].ip, "flags": {"DF": 0}}
         if ss is not None:
             over["regs"] = {"ss": ss}
         self.at = (b, guard)
@@ -286,7 +289,8 @@ class Harness(M.Harness):
                   "data_loads": {i.ip for i in b.insns if any(
                       op.op == "sload" and op.args[0] in ("ds", "es", "fs", "gs")
                       for op in L.lift(i, 32 if self.cache(st)["ss"][1] else 16))},
-                  "guard": guard, "ip": b.insns[0].ip}
+                  "guard": guard, "ip": b.insns[0].ip,
+                  "df_sets": {i.ip for i in b.insns if i.op in ("popf", "iret")}}
         self.pending.append((label, code, mode, st, self.cache(st), body, expect))
         if len(self.pending) >= M.BATCH:
             self.flush()
@@ -300,6 +304,13 @@ class Harness(M.Harness):
             return [f"the stack size guard did not stop ({stop})"]
         if stop in LOUD:
             return [f"68k reached {stop}"]
+        # the DF-0 contract: a POPF or IRET whose image sets DF stops there (a trap site)
+        df = ex["fl"] >> 10 & 1 and ex["trap"] is None and not ex["err"]
+        if stop == "rt_trap" and info["eip_trap"] in ex["df_sets"] and df:
+            self.counts["a POPF or IRET that sets DF stops (the DF-0 contract)"] += 1
+            return []
+        if df:
+            return [f"uc sets DF, the 68k does not stop ({stop})"]
         if stop == "T_LEADER":
             # flags the reached leader does not read before writing (Liveness)
             dead = ALL - self.live.live[info["a0"]]

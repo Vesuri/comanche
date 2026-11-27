@@ -6,9 +6,10 @@ timed in emulated fields, for one or more revisions of src/runtime386 (step 12's
 
 The replay (tests/amiga_replay386.py's image: amiga/Makefile replay386) runs the same
 guest instructions and takes the reference's interrupts at the same poll visits in every
-build, so the fields it takes to reach the snapshot's last visit compare the runtime's
-cost alone. Each revision's src/runtime386 (git's, or WORK: the working tree) is built
-into OUT/<rev>/ with the generated program as it is (build/gen; make gen386 first), and
+build, so the fields it takes to reach the snapshot's last visit compare the cost of the
+generated program and the runtime alone. Each revision (git's, or WORK: the working tree
+and build/gen as they are; make gen386 first) is built into OUT/<rev>/: its translator
+generates its program there and its src/runtime386 is compiled with it, and
 runs on its own run directory and gdb port, side by side. A gdb fixture reads the guest's
 own field counter, GfxBase->VBCounter (graphics.library V39+, found through ExecBase's
 library list as AmigaXDev's scripts/test_fsuae_repeat.py does; the stub cannot read the
@@ -49,30 +50,36 @@ FIND = """  set $node = *(unsigned int *)(*(unsigned int *)4 + 0x17a)
 TOD = """  printf "COM_FIELDS {tag} %u\\n", *(unsigned int *)$vbc
 """
 
-def sources(rev: str, dest: Path) -> Path:
-    """src/runtime386 at rev (WORK: the working tree) under dest/rt386."""
-    rt = dest / "rt386"
-    if rt.exists():
-        shutil.rmtree(rt)
+def sources(rev: str, dest: Path) -> tuple[Path, Path]:
+    """src/runtime386 and the generated program at rev (WORK: the working tree and
+    build/gen as they are): rev's translator generates it in dest/tree, beside links to
+    the repository's tools, tmp (the map) and ref."""
     if rev == "WORK":
-        shutil.copytree(ROOT / "src/runtime386", rt)
-        return rt
-    data = subprocess.run(["git", "archive", rev, "src/runtime386"], cwd=ROOT, check=True,
-                          capture_output=True).stdout
+        return ROOT / "src/runtime386", ROOT / "build/gen"
+    tree = dest / "tree"
+    if tree.exists():
+        shutil.rmtree(tree)
+    tree.mkdir(parents=True)
+    data = subprocess.run(["git", "archive", rev, "src/runtime386", "translator", "annotations",
+                           "tests/audit386.csv"], cwd=ROOT, check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
-        t.extractall(dest / "tree", filter="data")
-    shutil.move(dest / "tree/src/runtime386", rt)
-    shutil.rmtree(dest / "tree")
-    return rt
+        t.extractall(tree, filter="data")
+    for name in ("tools", "tmp", "ref"):
+        (tree / name).symlink_to(ROOT / name)
+    r = subprocess.run([sys.executable, "-m", "translator.prog386"], cwd=tree, capture_output=True,
+                       text=True)
+    if r.returncode or not (tree / "build/gen/root386.s").exists():
+        sys.exit(r.stdout[-2000:] + r.stderr[-2000:] + f"\nperf_replay: {rev}: no program")
+    return tree / "src/runtime386", tree / "build/gen"
 
 
 def build(rev: str, dest: Path) -> Path:
-    rt = sources(rev, dest)
+    rt, gen = sources(rev, dest)
     rel = lambda p: os.path.relpath(p, ROOT / "amiga")  # noqa: E731
     img = dest / "Comanche386"
     r = subprocess.run(["bash", "-c", '. ./env.sh >/dev/null && make -s replay386 '
-                        '"RT386=$1" "O386=$2" "OUT386=$3"', "make", rel(rt), rel(dest / "obj"),
-                        rel(img)], cwd=ROOT / "amiga", capture_output=True, text=True)
+                        '"RT386=$1" "O386=$2" "OUT386=$3" "GEN=$4"', "make", rel(rt), rel(dest / "obj"),
+                        rel(img), rel(gen)], cwd=ROOT / "amiga", capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stdout[-2000:] + r.stderr[-2000:] + f"\nperf_replay: {rev}: the build failed")
     return img

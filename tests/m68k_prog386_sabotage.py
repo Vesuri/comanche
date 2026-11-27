@@ -114,9 +114,19 @@ def fused_flags_not_stored():
     L.Lowering.store_ccr = store_ccr
 
 
+def df_trap_dropped():
+    """A POPF or IRET whose image sets DF runs on (the DF-0 contract's trap site)."""
+    real = L.Lowering.e
+
+    def e(self, line):
+        if line != "btst #10,d7":
+            real(self, line)
+    L.Lowering.e = e
+
+
 PLANTS = [unknown_reads_nothing, first_successor_only, poll_reads_nothing, chain_inverted,
           stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
-          fused_flags_not_stored]
+          fused_flags_not_stored, df_trap_dropped]
 
 
 # -- the audit's plants (translator/prog386.audit must fail) -------------------------------

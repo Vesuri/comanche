@@ -63,22 +63,23 @@ next:
   in, [feasibility](feasibility.md#the-target-profile-step-12)): the scene loads spend
   91–94% in generated code. `translator/prog386.py` makes every flag live at a poll point,
   so each compare before a branch into a loop head materialises PF, AF and the flags
-  image; each `lodsb` and `stosb` tests DF; each block ends in a `bra` to the next. In
-  order:
-  - the fall-through `bra` dropped, and DF known where a `cld` reaches it through blocks
-    and callees that never change DF (an interrupt's `iret` restores it);
-  - X-Wing's rule (`translator/emit.py` liveness, its host-run masks): a poll point
-    needs only the flags live there; the interrupt frame's FLAGS image then holds the
-    dead flags' stale values, which the comparisons mask in that image alone (the
-    runtime records each frame's address and the poll point's dead flags in sync
-    builds), with a static mask for the guest's own pushes of FLAGS that a handler entry
-    reaches before writing them (the `int 40h` at (root, 3098h)). The evidence, read so
-    far (Capstone over the root image, the m04 snapshot's IDT): the handlers at (root,
-    3530h), (root, 3390h), (root, 38A0h) never read their frames; gate 40h at (root,
-    0DA0h) writes every status flag before its real-mode `int 8`. Still to read: the
-    callee at `[2C76Ch]`, the real-mode handlers at (root, 1620h) and (root, 16B0h), the
-    default entry (root, 2CA1h). Plants: a live flag dropped at a poll point, the mask
-    too wide;
+  image (the fall-through `bra` between blocks and the DF tests are gone: the DF-0
+  contract, [translator design](translator-design.md#decisions-for-comanche) D11). Next,
+  X-Wing's rule (`translator/emit.py` liveness, its host-run masks): a poll point needs
+  only the flags live there. The interrupt frame's FLAGS image then holds the dead
+  flags' stale values; the comparisons mask those bits in that image alone (the runtime
+  records each frame's address and the poll point's dead flags in sync builds), in the
+  service log's FLAGS of a hardware interrupt served in the BIOS area, and in the
+  guest's own pushes of FLAGS a handler entry reaches before writing them (a static
+  mask; a `pushf` with one fails the build). The evidence (Capstone over the root
+  image, the m04 snapshot's IDT; read, MEASURED): the handlers at (root, 3530h) and its
+  callee (root, 2D6C2h), (root, 3390h) and (root, 38A0h) never read their frames; the
+  real-mode handlers at (root, 1620h) and (root, 16B0h) write every status flag
+  (`or eax, 1`) before their `pushfd`, and gate 40h at (root, 0DA0h) (`and eax`) before
+  its real-mode `int 8`; the default entry (root, 2CA1h) is the game's unexpected
+  interrupt report, which the PIC model never reaches. The only push before a write is
+  the `int 40h` at (root, 3098h), the early IRQ0 gate's first instruction. Plants: a
+  live flag dropped at a poll point, the mask too wide;
 - the A1200 image's keyboard: port 60h and IRQ1 through the PIC model, the Amiga's keys
   (Input.cpp's scan codes, now counted and dropped by `platform386.c`), checked against
   a scripted reference (`tools/dos/first-mission.script`); then the sound on Paula;
