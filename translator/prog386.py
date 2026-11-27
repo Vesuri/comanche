@@ -41,8 +41,11 @@ Blocks are laid out in offset order; a block whose last line branches to the nex
 block's entry falls through instead (the audit's `fall-through`).
 
 Flags: liveness over the program's blocks (lower386.transfer per instruction); every flag
-is live where a successor is unknown (an indirect or far transfer, a return, the runtime)
-and at a poll point.
+is live where a successor is unknown (an indirect or far transfer, a return, the runtime).
+A poll point needs only its own live flags (X-Wing's rule): an interrupt taken there
+pushes stale values in the dead ones (__poll_dead), and its handler's iret restores them
+dead; the runtime records each such FLAGS image for the comparisons (machine386.c
+rt_flag_masks).
 """
 
 from __future__ import annotations
@@ -66,6 +69,7 @@ MODES = {1: "real", 2: "pm16", 4: "pm32"}
 START = (1, 3)                      # sweep classes of a decoded start (tools/sweep.py)
 XSTART = 3                          # ... that the traces executed
 ALL = L.ALL
+FLAG_BITS = {"CF": 0x1, "PF": 0x4, "AF": 0x10, "ZF": 0x40, "SF": 0x80, "OF": 0x800}
 TRANSFERS = ("jmp", "jmpf", "jcc", "call", "callf", "ret", "retf", "iret", "int", "loop",
              "loope", "loopne", "hlt")
 CODE_SEL = {"real": None, "pm16": 0x10, "pm32": 0x20}
@@ -326,7 +330,7 @@ class Program:
             for s in b.succ:
                 out |= self.blocks[s].live_in
             b.live_out = out
-            new = set(ALL) if x in self.polls else self.block_live_in(b, out)
+            new = self.block_live_in(b, out)   # a poll point: its own live flags (X-Wing)
             if new != b.live_in:
                 b.live_in = new
                 work += preds[x]
@@ -413,10 +417,15 @@ class Program:
 
 
     def poll_table(self) -> list[str]:
-        """The poll points' offsets in order, for the runtime's visit counts (sync builds)."""
+        """The poll points' offsets in order, for the runtime's visit counts (sync builds),
+        and each one's dead status flags as FLAGS bits (__poll_dead): an interrupt taken
+        there pushes stale values in those bits, which the comparisons mask."""
         out = ["__polls:", f"\tdc.l\t{len(self.polls)}"]
         out += [f"\tdc.l\t${x:x}" for x in sorted(self.polls)]
-        return out
+        out += ["__poll_dead:"]
+        out += [f"\tdc.w\t${sum(FLAG_BITS[f] for f in ALL - self.blocks[x].live_in):x}"
+                for x in sorted(self.polls)]
+        return out + ["\teven"]
 
 
 BRANCH = re.compile(r"^\t(b(?:ra|sr|eq|ne|cs|cc|vs|vc|mi|pl|lt|ge|le|gt|hi|ls))\s+(\S+)$")
@@ -650,7 +659,7 @@ def main() -> int:
         h.update((MAP / f).read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
-                      "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls",
+                      "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",
                       "\txdef\t__code", "\txdef\t__code_end",
                       f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
                       "__code:", *text, "__code_end:", *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"

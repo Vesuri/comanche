@@ -15,8 +15,9 @@ first difference. Checked:
   ES, SS and FLAGS against the reference's service log;
 - at each of the milestone's snapshots (its visit counts of the snapshot site): the
   registers and EIP, RAM (all 4 MiB but the VGA window, which DOSBox-X's RAM image does
-  not hold as VGA memory), and in graphics modes the VGA planes and the DAC, against the
-  reference's snapshot;
+  not hold as VGA memory; in the FLAGS images the runtime records stale, rt_flag_masks,
+  only the bits not recorded), and in graphics modes the VGA planes and the DAC, against
+  the reference's snapshot;
 - no direct access to the VGA window by generated code (only the runtime's VGA routines
   reach the planes), and the run ends at the last snapshot (a stop or the end of the
   reference's events fails).
@@ -378,6 +379,23 @@ class Host:
         elif self.verbose:
             print(f"service {k} {mine} {vec:02x} ok", flush=True)
 
+    def stale_bits(self) -> dict[int, int]:
+        """Per guest byte, the FLAGS bits the runtime recorded stale (machine386.c
+        rt_flag_masks: a frame pushed at a poll point with those status flags dead, X-Wing's
+        rule): only those bits of those images may differ from the reference. A live build
+        keeps none (its snapshot differences are reported, not failed: host386_live.py)."""
+        try:
+            at = self.elf.sym("rt_flag_masks")
+        except KeyError:
+            return {}
+        raw = self.e.read(at, 64 * 8)
+        out = {}
+        for k in range(64):
+            lin, bits = struct.unpack(">II", raw[k * 8:k * 8 + 8])
+            if bits:
+                out[lin], out[lin + 1] = bits & 0xFF, bits >> 8
+        return out
+
     def compare_snapshot(self, name: str) -> list[str]:
         snap = self.ref.snap(name)
         problems = []
@@ -397,8 +415,10 @@ class Host:
                 problems.append(f"{s} {v:04x} (reference {r[s]})")
         ram = self.e.read(GUEST, GUEST_BYTES)
         want = (snap / "ram.bin").read_bytes()
+        stale = self.stale_bits()
         diff = [a for a in range(GUEST_BYTES) if ram[a] != want[a] and not 0xA0000 <= a < 0xC0000
-                and not (self.boot and self.in_own(a) and a not in self.own_written)] \
+                and not (self.boot and self.in_own(a) and a not in self.own_written)
+                and (ram[a] ^ want[a]) & ~stale.get(a, 0)] \
             if ram != want else []
         if diff:
             problems.append("RAM: " + self.runs_text(diff))

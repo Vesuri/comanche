@@ -101,8 +101,21 @@ below are Comanche's.
   docstring has the rules for leaders, blocks, labels, D1, the dispatcher and the poll
   points. 16-bit code runs in two versions (16- and 32-bit stack), chosen at the
   leader's entry. 32-bit code entered from outside stops on a 16-bit stack. Flags
-  liveness runs over the blocks, with every flag live at an unknown successor and at
-  a poll point. A block whose last line branches to the next block's entry falls
+  liveness runs over the blocks, with every flag live at an unknown successor. A poll
+  point needs only its own live flags (X-Wing's rule, step 12): an interrupt taken there
+  pushes stale values in the dead ones (`__poll_dead`), which its handler's `iret`
+  restores dead. Sync builds record each such FLAGS image, and the int a handler starts
+  with ((root, 3098h)'s `int 40h`), in `rt_flag_masks`; the snapshot comparison
+  (`tests/host386.py`, `tests/amiga_replay386.py`) lets only those bits of those images
+  differ (MEASURED: one byte at m04-attract-external-0 without them). No handler reads
+  its frame (read with Capstone over the root image and the m04 snapshot's IDT,
+  MEASURED): (root, 3530h) with its callee (root, 2D6C2h), (root, 3390h) and (root, 38A0h)
+  only push, pop and `iretd`; the real-mode handlers (root, 1620h) and (root, 16B0h)
+  write every status flag (`or eax, 1`) before their `pushfd`, gate 40h (root, 0DA0h)
+  (`and eax`) before its real-mode `int 8`; the default entry (root, 2CA1h) is the
+  game's unexpected-interrupt report, which the PIC model never reaches. The only push
+  before a write is (root, 3098h)'s `int 40h`, the early IRQ0 gate's first instruction.
+  Any other would show as a RAM difference, never a silent pass. A block whose last line branches to the next block's entry falls
   through. DF is 0 under the DF-0 contract (D11): `tests/m68k_prog386.py` starts every
   case with DF 0 and requires the trap where the oracle's POPF or IRET sets it. The audit (`tests/audit386.csv`, X-Wing's rule: a count above its
   expectation fails) counts spills by guest operation, full-flag materializations,

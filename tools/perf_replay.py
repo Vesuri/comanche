@@ -17,7 +17,14 @@ CIAs), at rt386_start and at the snapshot's last visit; a runtime stop fails the
 the cycle-exact a1200-030 without its MMU, the FS-UAE build pinned in
 manifest/perf-tools.sha256, with the replay's Zorro III board. Correctness is
 tests/amiga_replay386.py's; this only times. Output OUT/<rev>/ (image, fixture.gdb,
-gdb.log) and OUT/fields.json. Written for this project.
+gdb.log) and OUT/fields.json.
+
+The replay asks rt_poll at every poll visit (it counts them), which hides the generated
+code's own cost in loops. --live CALLS times generated code: the live image
+(amiga/Makefile live386, the CIA-B clock, the OS kept), the fields of each of the first
+CALLS calls from --enter to --leave (default the RLE decoder's call, (root, 17784h) to its
+return site (root, 17794h)): call k decodes the same file in every run, whatever the
+timing. Written for this project.
 """
 import argparse
 import json
@@ -73,12 +80,13 @@ def sources(rev: str, dest: Path) -> tuple[Path, Path]:
     return tree / "src/runtime386", tree / "build/gen"
 
 
-def build(rev: str, dest: Path) -> Path:
+def build(rev: str, dest: Path, live: bool) -> Path:
     rt, gen = sources(rev, dest)
     rel = lambda p: os.path.relpath(p, ROOT / "amiga")  # noqa: E731
     img = dest / "Comanche386"
-    r = subprocess.run(["bash", "-c", '. ./env.sh >/dev/null && make -s replay386 '
-                        '"RT386=$1" "O386=$2" "OUT386=$3" "GEN=$4"', "make", rel(rt), rel(dest / "obj"),
+    target, o, out = ("live386", "O386L", "OUT386L") if live else ("replay386", "O386", "OUT386")
+    r = subprocess.run(["bash", "-c", f'. ./env.sh >/dev/null && make -s {target} '
+                        f'"RT386=$1" "{o}=$2" "{out}=$3" "GEN=$4"', "make", rel(rt), rel(dest / "obj"),
                         rel(img), rel(gen)], cwd=ROOT / "amiga", capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stdout[-2000:] + r.stderr[-2000:] + f"\nperf_replay: {rev}: the build failed")
@@ -115,24 +123,63 @@ continue
     return path
 
 
-def start(ms: str, rev: str, dest: Path, img: Path, blob: bytes) -> subprocess.Popen:
+def fixture_live(dest: Path, enter: str, leave: str, calls: int) -> Path:
+    """The live image: the field counter at each of the first `calls` entries to `enter`
+    and returns at `leave` (a call's block and its return site)."""
+    text = f"""set $n = 0
+break live386_done
+commands
+  silent
+  printf "COM_REPLAY_STOP %d %s\\n", *(int *)($sp + 4), live386_log
+  quit 1
+end
+break rt386_start
+commands
+  silent
+{FIND}{TOD.format(tag="start")}  continue
+end
+break *{enter}
+commands
+  silent
+{TOD.format(tag="enter")}  continue
+end
+break *{leave}
+commands
+  silent
+{TOD.format(tag="leave")}  set $n = $n + 1
+  if $n >= {calls}
+    printf "COM_PERF_OK\\n"
+    quit 0
+  end
+  continue
+end
+continue
+"""
+    path = dest / "fixture.gdb"
+    path.write_text(text)
+    return path
+
+
+def start(ms: str, rev: str, dest: Path, img: Path, blob: bytes | None, live=None) -> subprocess.Popen:
     run = dest / "run"
     if run.exists():
         shutil.rmtree(run)
     (run / "dh0/replay").mkdir(parents=True)
-    (run / "dh0/replay/replay.bin").write_bytes(blob)
+    if blob is not None:
+        (run / "dh0/replay/replay.bin").write_bytes(blob)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = dict(os.environ, DEBUG_PORT=str(port), FSUAE_PORT_PINNED="1",
                FSUAE_RUN=os.path.relpath(run, ROOT / "amiga"), FSUAE_CLAIM_STRICT="1",
                AMIGA_CPU="68030", AMIGA_SETUP="a1200-030", COM_ELF=str(img.with_suffix(".elf")),
-               EXTRA_ARGS="--uae_mmu_model=0 --zorro_iii_memory=65536")
+               EXTRA_ARGS="--uae_mmu_model=0" + ("" if live else " --zorro_iii_memory=65536"))
     for k in ("CPU", "FAST_KB", "FAST_MEMORY"):
         env.pop(k, None)
     log = (dest / "gdb.log").open("w")
     return subprocess.Popen(["nice", "-n", "10", "bash", str(ROOT / "amiga/debug.sh"), "",
-                             str(fixture(ms, dest)), str(img.with_suffix(".exe"))], env=env,
+                             str(fixture_live(dest, *live) if live else fixture(ms, dest)),
+                             str(img.with_suffix(".exe"))], env=env,
                             stdout=log, stderr=subprocess.STDOUT, cwd=ROOT / "amiga",
                             stdin=subprocess.DEVNULL)
 
@@ -150,18 +197,25 @@ def main() -> int:
     ap.add_argument("--milestone", default="m04-attract-external")
     ap.add_argument("--rev", action="append", required=True, help="a git revision, or WORK")
     ap.add_argument("--timeout", type=int, default=7200)
+    ap.add_argument("--live", type=int, metavar="CALLS",
+                    help="the live image instead: the fields of each of the first CALLS calls "
+                         "from --enter to --leave")
+    ap.add_argument("--enter", default="R_17784", help="the call's block (the RLE decoder's caller)")
+    ap.add_argument("--leave", default="R_17794", help="its return site")
     args = ap.parse_args()
     emulator = P.check_emulator()
     out = args.out.resolve()
     if (out / "fields.json").exists():
         sys.exit(f"{out} already measured; never overwrite a measurement")
-    blob = H.Host(H.Reference(args.milestone), False).replay_blob()
+    live = (args.enter, args.leave, args.live) if args.live else None
+    blob = None if live else H.Host(H.Reference(args.milestone), False).replay_blob()
     runs = {}
     for rev in args.rev:
         dest = out / re.sub(r"[^\w.-]", "_", rev)
         dest.mkdir(parents=True, exist_ok=True)
-        runs[rev] = (dest, start(args.milestone, rev, dest, build(rev, dest), blob))
-    res = {"milestone": args.milestone, "fs-uae": emulator, "fields": {}}
+        runs[rev] = (dest, start(args.milestone, rev, dest, build(rev, dest, bool(live)), blob, live))
+    res = {"milestone": None if live else args.milestone, "live": live, "fs-uae": emulator,
+           "fields": {}, "calls": {}}
     failed = []
     for rev, (dest, p) in runs.items():
         try:
@@ -170,13 +224,23 @@ def main() -> int:
             stop(dest)
             p.wait()
         log = (dest / "gdb.log").read_text()
-        tod = dict(re.findall(r"^COM_FIELDS (\w+) (\d+)$", log, re.M))
-        if "COM_PERF_OK" not in log or set(tod) != {"start", "end"}:
+        rows = re.findall(r"^COM_FIELDS (\w+) (\d+)$", log, re.M)
+        tod = dict(rows)
+        if "COM_PERF_OK" not in log or not ({"start", "end"} <= set(tod) or live and "leave" in tod):
             stop(dest)
             failed.append(rev)
             print(f"{rev}: no result; {dest / 'gdb.log'}")
             continue
         shutil.rmtree(dest / "run", ignore_errors=True)
+        if live:
+            enters = [int(v) for t, v in rows if t == "enter"]
+            leaves = [int(v) for t, v in rows if t == "leave"]
+            calls = [b - a for a, b in zip(enters, leaves)]
+            res["calls"][rev] = calls
+            res["fields"][rev] = sum(calls)
+            print(f"{rev}: {sum(calls)} fields in the first {len(calls)} calls {args.enter} to "
+                  f"{args.leave}: {calls}")
+            continue
         fields = (int(tod["end"]) - int(tod["start"])) & 0xffffffff
         res["fields"][rev] = fields
         print(f"{rev}: {fields} fields from rt386_start to {args.milestone}'s snapshot")

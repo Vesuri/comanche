@@ -161,7 +161,8 @@ class Liveness:
     translator/prog386.py (only its decoded instructions and map tables are shared):
     every flag is live at a successor outside the instructions' own direct transfers (an
     indirect, a return, an interrupt, a self-modified far jump, a start outside the map;
-    another self-modified instruction falls through, its written field an operand) and at a poll point; a call's live-out is its callee's live-in, a static far
+    another self-modified instruction falls through, its written field an operand); a poll
+point needs only its own (X-Wing's rule); a call's live-out is its callee's live-in, a static far
     transfer's its far reference's."""
 
     def __init__(self, prog: P.Program):
@@ -183,7 +184,7 @@ class Liveness:
                 out = set(ALL)
             else:
                 out = set().union(*(self.live[t] for t in ss))
-            new = set(ALL) if off in prog.polls else self.reads[off] | (out - self.kills[off])
+            new = self.reads[off] | (out - self.kills[off])
             if new != self.live[off]:
                 self.live[off] = new
                 work += preds[off]

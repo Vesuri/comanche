@@ -41,15 +41,13 @@ def first_successor_only():
     P.Program.successors = successors
 
 
-def poll_reads_nothing():
-    """A poll point's interrupt reads no flag (liveness)."""
-    real = P.Program.liveness
+def poll_live_dropped():
+    """A poll point's own live flags dropped (liveness)."""
+    real = P.Program.block_live_in
 
-    def liveness(self):
-        polls, self.polls = self.polls, set()
-        real(self)
-        self.polls = polls
-    P.Program.liveness = liveness
+    def block_live_in(self, b, live_out):
+        return set() if b.off in self.polls else real(self, b, live_out)
+    P.Program.block_live_in = block_live_in
 
 
 def chain_inverted():
@@ -124,7 +122,7 @@ def df_trap_dropped():
     L.Lowering.e = e
 
 
-PLANTS = [unknown_reads_nothing, first_successor_only, poll_reads_nothing, chain_inverted,
+PLANTS = [unknown_reads_nothing, first_successor_only, poll_live_dropped, chain_inverted,
           stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
           fused_flags_not_stored, df_trap_dropped]
 

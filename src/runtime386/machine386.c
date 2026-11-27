@@ -10,6 +10,40 @@ uint8_t *rt_guest;
 extern uint32_t rt_return_eip;
 extern char rt_return_stub[];
 extern const uint32_t __leaders[], __leaders_end[], __polls[];
+extern const uint16_t __poll_dead[];
+
+#ifndef RT_LIVE
+/* The FLAGS images holding stale status bits (translator/prog386.py: a poll point keeps
+ * only its own live flags, X-Wing's rule): each delivered frame's image, its linear
+ * address and the poll point's dead bits, and the push of the instruction a handler
+ * starts with when it is an int (it pushes the same flags: (root, 3098h)'s int 40h,
+ * docs/open-work.md). The comparisons mask those bits there (tests/host386.py
+ * compare_snapshot, tests/amiga_replay386.py). The latest per address; sync builds. */
+#define FLAG_MASKS 64
+uint32_t __attribute__((used)) rt_flag_masks[FLAG_MASKS][2];
+static uint32_t flag_mask_next, frame_flags, handler_eip, entry_eip = 0xFFFFFFFFu;
+static uint16_t entry_cs, entry_dead;
+
+static void flag_mask(uint32_t lin, uint16_t dead)
+{
+#ifdef PLANT_NO_FLAG_MASK
+    dead = 0;                           /* tests/host386_sabotage.py */
+#endif
+    uint32_t k;
+    for (k = 0; k < FLAG_MASKS && rt_flag_masks[k][1] && rt_flag_masks[k][0] != lin; ++k) {
+    }
+    if (k == FLAG_MASKS) {
+        k = flag_mask_next++ % FLAG_MASKS;
+    }
+    rt_flag_masks[k][0] = lin;
+    rt_flag_masks[k][1] = dead;
+}
+#define FRAME_FLAGS(k) (frame_flags = stack_lin(k))
+#define HANDLER(eip) (handler_eip = (eip))
+#else
+#define FRAME_FLAGS(k) ((void)0)
+#define HANDLER(eip) ((void)0)
+#endif
 void rt_enter(void *code, uint8_t *guest) __attribute__((noreturn));
 
 #define MAX_POLLS 1024
@@ -179,6 +213,8 @@ static void *deliver(int vector, uint32_t ret_eip)
         push16(f);
         push16(sel_of(S_CS));
         push16(ret_ip_of(ret_eip));
+        FRAME_FLAGS(4);
+        HANDLER(v & 0xFFFF);
         ST8(G_IF) = 0;
         ST8(G_TF) = 0;
         seg_load(S_CS, (uint16_t)(v >> 16));
@@ -205,12 +241,15 @@ static void *deliver(int vector, uint32_t ret_eip)
         push32(f);
         push32(sel_of(S_CS));
         push32(ret_eip);
+        FRAME_FLAGS(8);
     } else {
         push16(f);
         push16(sel_of(S_CS));
         push16((uint16_t)ret_eip);
+        FRAME_FLAGS(4);
         off &= 0xFFFF;
     }
+    HANDLER(off);
     if (!(type & 1)) {
         ST8(G_IF) = 0;
     }
@@ -254,9 +293,19 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     if (svc_depth >= 64) {
         rt_stop("interrupts nested too deep", vector, next);
     }
+#ifndef RT_LIVE
+    /* int imm8 (2 bytes) as the delivered handler's first instruction */
+    int first = next - 2 == entry_eip && sel_of(S_CS) == entry_cs;
+    entry_eip = 0xFFFFFFFFu;
+#define FIRST_INT() do { if (first && entry_dead) flag_mask(frame_flags, entry_dead); } while (0)
+#else
+#define FIRST_INT() ((void)0)
+#endif
     if (pmode()) {
         svc_kind[svc_depth++] = 0;
-        return deliver((int)vector, next);
+        void *c = deliver((int)vector, next);
+        FIRST_INT();
+        return c;
     }
     /* real mode: a service (the reference logs it) */
     rt_service(0, (int)vector);
@@ -264,7 +313,9 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     uint32_t target = (v >> 16 << 4) + (v & 0xFFFF);
     if (in_image(target)) {
         svc_kind[svc_depth++] = (uint8_t)(0x80 | vector);
-        return deliver((int)vector, next);
+        void *c = deliver((int)vector, next);
+        FIRST_INT();
+        return c;
     }
     if (v != ivt0[vector]) {
         rt_stop("a real-mode vector moved outside the image", vector, v);
@@ -449,6 +500,21 @@ void *rt_poll_c(uint32_t eip)
             dev_sb_irq();               /* the Sound Blaster's IRQ 7: the model's block */
         }
         void *c = deliver(v, eip);
+        uint16_t dead = __poll_dead[k];
+#ifdef PLANT_LIVE_FLAG_PUSHED
+        {                               /* tests/host386_sabotage.py: a live status flag inverted */
+            uint16_t live = (uint16_t)(0x8d5u & ~dead);
+            if (live) {
+                wr16(frame_flags, rd16(frame_flags) ^ (live & -live));
+            }
+        }
+#endif
+        if (dead) {
+            flag_mask(frame_flags, dead);
+        }
+        entry_eip = handler_eip;
+        entry_cs = sel_of(S_CS);
+        entry_dead = dead;
         if (c) {
             return c;
         }

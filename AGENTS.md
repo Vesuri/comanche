@@ -22,8 +22,8 @@ on the host 68k core and on the 68030 model, where RAM and the frame match at
 m04-attract-external (`make t-host386`, `make t-amiga386`). Step 12's live runtime runs
 the game without the reference, on the host and on the 68030 model (`make t-live386`,
 `make t-amiga-live386`); the A1200 image shows it from the takeover, a frame equal to the
-reference's logo (`make smoke`). The first target profile is measured and the VGA model has its direct path
-(`docs/feasibility.md`); next are the flags at the poll points, then the keyboard.
+reference's logo (`make smoke`). The first target profile is measured, and the VGA model's direct path and the flags at
+the poll points cut its costs (`docs/feasibility.md`); next is the keyboard.
 Read `docs/open-work.md` first.
 
 ## Rules

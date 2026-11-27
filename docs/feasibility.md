@@ -161,6 +161,21 @@ the snapshot, both revisions side by side (MEASURED):
 | m02-logo (twice) | 4,164 / 4,165 fields | 4,050 / 4,054 fields | −2.7% |
 | m04-attract-external | 47,298 fields | 34,503 fields | −27.1% |
 
+**The generated code's loops** (the fall-through, the DF-0 contract, a poll point's own
+live flags; [translator design](translator-design.md#comanches-back-end-p4)). The replay
+is no gauge for them: it asks `rt_poll` at every poll visit to count it, which swamps a
+loop's own cost (m04-attract-external: 34,384 fields, then 33,736 with the fall-through
+and DF-0, then 33,634 with the poll rule; the same build's two runs differ by 0.35%).
+`tools/perf_replay.py --live` times the live image instead: the fields of each of the
+first calls of the RLE decoder ((root, 17784h) to its return site (root, 17794h)), the
+same files in every run (MEASURED, 20 calls, whole fields):
+
+| Revision | Fields | Longest call |
+|---|---|---|
+| the VGA model's direct path (`065ac9d`) | 105 | 30 |
+| with the fall-through and DF-0 (`e46a19b`) | 93 (−11%) | 26 |
+| with a poll point's own live flags | 79 (−25% in all) | 21 |
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |

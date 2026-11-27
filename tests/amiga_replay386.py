@@ -118,6 +118,7 @@ commands
   dump binary memory {out}/state.bin $guest-{sb:#x} $guest
   dump binary memory {out}/planes.bin $planes $planes+0x40000
   dump binary memory {out}/dac.bin $dac $dac+768
+  dump binary memory {out}/flag-masks.bin &rt_flag_masks ((char *)&rt_flag_masks)+512
   printf "COM_REPLAY_SNAP\\n"
   quit 0
 end
@@ -161,6 +162,8 @@ def compare(ms: str, h: H.Host, out: Path, log: str) -> list[str]:
     h.own_written = {a for lo, hi, _ in h.own for a in range(lo, hi + 1) if ram[a]}
     e.write(h.elf.sym("vga_planes"), (out / "planes.bin").read_bytes())
     e.write(h.elf.sym("vga_dac"), (out / "dac.bin").read_bytes())
+    if (out / "flag-masks.bin").exists():   # sync images; a live one keeps none
+        e.write(h.elf.sym("rt_flag_masks"), (out / "flag-masks.bin").read_bytes())
     for reg, v in zip(("d0", "d1", "d2", "d3", "d4", "d5", "a4", "a5"), regs.group(1).split()):
         e.reg_write(U.M68K[reg], int(v, 16))
     return problems + h.compare_snapshot(name)
