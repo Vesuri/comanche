@@ -18,7 +18,9 @@ snapshot site visit with:
   IRQ0 handler's specific, 60h, MEASURED);
 - no other IRQ taken;
 - the PIT channel 0 divisor the platform was given equal to the one the game programs in
-  the reference (its port 40h writes, the reference's ports.csv).
+  the reference (its port 40h writes, the reference's ports.csv);
+- set_flags_word re-arming G_IRQ when it sets IF, checked on a fresh image first: with IF
+  clear rt_poll_c asks nothing (rearm_problems).
 
 At the milestone's snapshots the state is compared with the reference's and the
 differences are reported, not failed: the live timing need not reproduce the reference's
@@ -69,6 +71,27 @@ class LiveHost(H.Host):
         return taken, asked, self.u32(self.elf.sym("host_irq0_posted"))
 
 
+def rearm_problems(h: H.Host) -> list[str]:
+    """machine386.c's poll contract on a C path no run is sure to reach: with IF clear
+    rt_poll_c asks nothing, so set_flags_word with IF set re-arms G_IRQ (X-Wing's
+    tests/host_run.py rearm_problems). On a fresh image, before any run."""
+    e, problems = h.e, []
+    ret = h.elf.sym("plat_exit")                # the stop address, never executed
+    e.write(h.elf.sym("rt_guest"), struct.pack(">I", H.GUEST))
+    irq = H.GUEST + h.st["G_IRQ"]
+    for flags in (0x0002, 0x0202):
+        e.write(irq, b"\0")
+        e.write(H.STACK_TOP - 8, struct.pack(">II", ret, flags))
+        e.reg_write(H.U.M68K["sr"], 0x2700)    # first: it selects which a7
+        e.reg_write(H.U.M68K["a7"], H.STACK_TOP - 8)
+        e.start(h.elf.sym("set_flags_word"), ret, timeout_us=1_000_000)
+        got, want = e.read(irq, 1)[0], int(bool(flags & 0x200))
+        pc = e.reg_read(H.U.M68K["pc"])
+        if pc != ret or got != want:
+            problems.append(f"set_flags_word({flags:04x}): G_IRQ {got}, want {want} (pc {pc:x})")
+    return problems
+
+
 def reference_divisor(ref) -> int:
     """PIT channel 0's divisor from the reference's port 40h writes (low byte, high byte)."""
     import csv
@@ -88,6 +111,8 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--elf", type=Path, default=ELF, help="the image (a planted build)")
     args = ap.parse_args()
+    rearm = rearm_problems(LiveHost(H.Reference(args.milestone), False, args.elf))
+    print(f"set_flags_word re-arms G_IRQ: {'; '.join(rearm) or 'yes'}")
     h = LiveHost(H.Reference(args.milestone), args.verbose, args.elf)
     rc = h.run(args.milestone, args.limit)
     taken, asked, posted = h.counters()
@@ -95,7 +120,7 @@ def main() -> int:
           f"services {h.svc_at} (the reference's {len(h.ref.services)})")
     for name, diffs in h.differences.items():
         print(f"snapshot {name} against the reference: {'; '.join(diffs) or 'equal'}")
-    problems = []
+    problems = list(rearm)
     if rc:
         problems.append("the run did not reach its last snapshot site visit")
     if not 0 <= posted - taken[0] <= 2:

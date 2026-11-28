@@ -189,7 +189,16 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   takes them (D8) through the PIC model (`machine386.c`): IRR, ISR, the mask, fixed
   priority, non-specific and specific EOI (the IRQ0 handler sends 60h first, the IRQ 7
   handler 20h; MEASURED). IRQ0 periods that end while one is held are counted, one delivery
-  each (X-Wing `2029582`). The BIOS's IRQ0 sends its EOI.
+  each (X-Wing `2029582`). The BIOS's IRQ0 sends its EOI. With IF clear a poll point asks
+  nothing (`rt_poll_c` returns before reading the clock and leaves `G_IRQ` down), and
+  STI (`op_sti`), POPF and IRET (`__set_flags_word`) and `set_flags_word` raise `G_IRQ`
+  when they set IF, as the PIC raises a held request then (X-Wing's re-arm; checked in
+  `tests/m68k_386.py` and `tests/host386_live.py rearm_problems`, with plants). Asking
+  at every poll point of a CLI stretch cost a CIA read each: the AdLib write routine's
+  delay loop at (root, 2DCB2h), counted from the game's own calibration [1C9Eh] and run
+  from the IRQ0 handler with IF clear, then outlasted the PIT period, the held IRQ0
+  periods grew without end and starved IRQ 7, and the A1200 image froze in the attract
+  flight (MEASURED on the 68030 model at `0559e06`).
 - `tests/host386_live.py` (`make t-live386`): the live runtime on the host core from the
   loader, with a deterministic clock (`src/platform/host/host386.c`): 2/3 of a PIT tick at
   each poll visit and port read, the reference's rate over m01–m04 (18,301 poll visits and

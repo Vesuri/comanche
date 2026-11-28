@@ -33,6 +33,8 @@ PLANTS = [
      "IRQ 7"),
     ("RETRACE", "3DAh's vertical retrace bit never set (vga386.c vga_status_at)", "m02-logo",
      "did not reach"),
+    ("NO_REARM", "set_flags_word with IF set does not re-arm G_IRQ (machine386.c)", "m02-logo",
+     "set_flags_word(0202)"),
 ]
 
 

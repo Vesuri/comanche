@@ -79,6 +79,11 @@ void set_flags_word(uint16_t f)
     ST8(G_AF) = f & 0x10;
     ST8(G_TF) = (f >> 8) & 1;
     ST8(G_IF) = (f >> 9) & 1;
+#ifndef PLANT_NO_REARM
+    if (f & 0x200) {
+        ST8(G_IRQ) = 1;                 /* a held request may be due: rt_poll_c */
+    }                                   /* tests/host386_live_sabotage.py: never */
+#endif
     ST8(G_DF) = (f >> 10) & 1;
     ST16(G_FX) = f & 0x7000;
 }
@@ -452,6 +457,14 @@ void *rt_poll_c(uint32_t eip)
     uint32_t off = base_of(S_CS) + eip - LOAD_LIN;
     (void)poll_index(off);
     ST8(G_IRQ) = rt_poll_every;
+    if (!ST8(G_IF)) {
+        /* Nothing is taken with IF clear: STI, POPF and IRET ask again when they set it
+         * (lower386.py op_sti, __set_flags_word, set_flags_word), as the PIC raises a held
+         * request then. Re-asking at every poll point in a CLI stretch cost a CIA read
+         * each, and a backlog of IRQ0 periods made the handlers slower than the PIT and
+         * starved IRQ 7 (the attract flight froze on the 68030, MEASURED). */
+        return 0;
+    }
     uint32_t now = plat_now();
     for (;;) {
         int i = pic_due(now);

@@ -249,7 +249,8 @@ class M68k:
              "DF": get("G_DF", 1), "IF": get("G_IF", 1), "TF": get("G_TF", 1)}
         info = {"stop": self.stop, "err": err, "d7": self.r("d7") & 0xFFFFFFFF, "a0": self.r("a0"),
                 "d6": self.r("d6") & 0xFFFFFFFF, "eip_trap": get("G_EIP", 4),
-                "fx": get("G_FX", 2), "timeout": e.timed_out()}
+                "fx": get("G_FX", 2), "timeout": e.timed_out(),
+                "if0": flags["IF"], "irq": get("G_IRQ", 1)}
         return out, f, info
 
     def restore(self, addrs) -> None:
@@ -385,6 +386,10 @@ class Harness(X.Harness):
                     diffs.append(f"{x} 68k={f[x]} reference={ex['ref'][x]}")
             elif x not in ex["undef"] and f[x] != fl >> FLAG_BIT[x] & 1:
                 diffs.append(f"{x} 68k={f[x]} uc={fl >> FLAG_BIT[x] & 1}")
+        if not info["if0"] and f["IF"] and info["irq"] != 1:
+            # machine386.c rt_poll_c: with IF clear a poll asks nothing, so whatever sets
+            # IF asks again (X-Wing's re-arm, tests/m68k_diff.py irq_diffs)
+            diffs.append(f"IF set, G_IRQ not re-armed (G_IRQ {info['irq']})")
         if (info["fx"] >> 12) & 7 != (fl >> 12) & 7:
             diffs.append(f"flags[14:12] 68k={info['fx'] >> 12 & 7} uc={fl >> 12 & 7}")
         vec = info["d6"] & 0xFF if stop in ("T_INT", "T_FAULT") else None

@@ -1835,6 +1835,7 @@ class Lowering:
 
     def op_sti(self) -> None:
         self.e("move.b #1,G_IF(a6)")
+        self.e("move.b #1,G_IRQ(a6)")   # a held request may be due (rt_poll_c)
 
     def op_cld(self) -> None:
         self.e("clr.b G_DF(a6)")
