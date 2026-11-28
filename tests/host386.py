@@ -437,13 +437,35 @@ class Host:
         return problems
 
     # -- the run -------------------------------------------------------------------------
+    def schedule(self, milestone: str) -> list[tuple]:
+        """The run's site events, in order: (name, site offset, visits after the previous)."""
+        return triggers(milestone)
+
+    def at_site(self, off: int) -> None:
+        """A visit of a schedule site: the next snapshot at its count."""
+        if not self.pending or self.pending[0][1] != off:
+            return
+        self.visits += 1
+        name, _, n = self.pending[0][:3]
+        if self.visits == n:
+            self.visits = 0
+            self.pending.pop(0)
+            problems = self.compare_snapshot(name)
+            status = "ok" if not problems else "FAIL " + "; ".join(problems)
+            print(f"snapshot {name}: {status}", flush=True)
+            if problems:
+                self.fail(f"snapshot {name} differs")
+            elif not self.pending:
+                self.done = True
+                self.e.stop()
+
     def run(self, milestone: str, limit_s: float) -> int:
         self.load_entry()
         e = self.e
         stubs = {self.elf.sym(n): n for n in self.elf.symbols
                  if n.startswith("plat_") and n not in self.native}
         svc_hook = self.elf.sym("rt_service_hook")
-        trig = triggers(milestone)
+        trig = self.schedule(milestone)
         if trig[0][0].endswith("-0") and milestone == "m01-boot":
             trig = trig[1:]                     # the run starts at the entry snapshot
         loaded = self.elf.sym("host_loaded") if self.boot else None
@@ -465,20 +487,8 @@ class Host:
                     self.platform(stubs[addr])
                 elif addr == svc_hook:
                     self.service()
-                elif addr in sites and self.pending and sites[addr] == self.pending[0][1]:
-                    self.visits += 1
-                    name, _, n = self.pending[0]
-                    if self.visits == n:
-                        self.visits = 0
-                        self.pending.pop(0)
-                        problems = self.compare_snapshot(name)
-                        status = "ok" if not problems else "FAIL " + "; ".join(problems)
-                        print(f"snapshot {name}: {status}", flush=True)
-                        if problems:
-                            self.fail(f"snapshot {name} differs")
-                        elif not self.pending:
-                            self.done = True
-                            e.stop()
+                elif addr in sites:
+                    self.at_site(sites[addr])
             except Exception as x:       # a harness error is a failure, never a pass
                 self.fail(f"harness error: {x!r}")
 

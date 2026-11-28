@@ -24,7 +24,7 @@ void __attribute__((noinline)) host_loaded(void)
  * poll point asks, rt_poll_every) and each port read: the reference's rate over
  * m01-boot to m04-attract-external, 18,301 poll visits and 9,122 port reads per IRQ0
  * period of 18,356 ticks (MEASURED on the host lockstep). Each period ended posts IRQ0;
- * an alarm's time posts rt_irq_alarm. */
+ * an alarm's time posts rt_irq_alarm. With IF clear a poll point does not call it. */
 static uint32_t clock3, tick_at, alarm_at;
 static uint8_t alarm_on;
 uint32_t host_irq0_posted;
@@ -32,8 +32,20 @@ uint32_t host_irq0_posted;
  * host_rate_set, and the next tick counts from the write. */
 volatile uint32_t host_divisor = 0x10000u, host_rate_set;
 
+/* Scripted keys (tests/host386_live.py): the harness writes set 1 scan codes (100h: the E0
+ * prefix) and their count, and the next clock call posts them, as the Amiga's vertical
+ * blank does (rt_key). */
+volatile uint16_t host_keys[8];
+volatile uint32_t host_key_n;
+
 uint32_t plat_now(void)
 {
+    if (host_key_n) {
+        for (uint32_t k = 0; k < host_key_n && k < 8; ++k) {
+            rt_key((uint8_t)host_keys[k], (host_keys[k] & 0x100) != 0);
+        }
+        host_key_n = 0;
+    }
     clock3 += 2;
     uint32_t now = clock3 / 3;
     uint32_t n = 0;

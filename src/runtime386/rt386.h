@@ -99,12 +99,21 @@ void dev_sb_irq(void);
 int dev_sb_due(uint32_t now, uint32_t *end);
 int dev_sb_alarm(uint32_t *end);
 
+/* keyboard386.c: the keyboard controller (60h, 64h, IRQ1) and the BIOS's INT 09h */
+int dev_kbd_due(void);                      /* a byte came into port 60h: IRQ1 */
+uint8_t kbd_in(uint16_t port);
+void kbd_out_port(uint16_t port, uint8_t v);
+void bios_int09(void);
+
 /* Live builds (RT_LIVE, machine386.c): the platform's clock posts the interrupts and the
  * next poll point takes them (D8). The platform calls rt_irq_tick per PIT channel 0
  * period (from its interrupt) and rt_irq_alarm at a plat_alarm time; rt_poll_every makes
  * every poll point ask (the host's clock advances there). */
 void rt_irq_tick(uint32_t periods);
 void rt_irq_alarm(void);
+void rt_key(uint8_t code, int e0);          /* a set 1 scan code, from the platform's interrupt */
+extern volatile uint32_t rt_kbd_head;
+extern uint32_t rt_kbd_dropped;
 void pic_command(uint8_t b);
 void pic_mask_changed(void);
 extern uint8_t pic_mask;

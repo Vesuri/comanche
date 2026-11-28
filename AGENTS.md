@@ -23,7 +23,8 @@ m04-attract-external (`make t-host386`, `make t-amiga386`). Step 12's live runti
 the game without the reference, on the host and on the 68030 model (`make t-live386`,
 `make t-amiga-live386`); the A1200 image shows it from the takeover, a frame equal to the
 reference's logo (`make smoke`). The first target profile is measured, and the VGA model's direct path and the flags at
-the poll points cut its costs (`docs/feasibility.md`); next is the keyboard.
+the poll points cut its costs (`docs/feasibility.md`). The keyboard reaches the game
+through port 60h and IRQ1; next is the sound on Paula.
 Read `docs/open-work.md` first.
 
 ## Rules

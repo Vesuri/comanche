@@ -9,7 +9,8 @@ image relocated at load segment `load` (the reference's 0824h by default; reloca
 become constants, as X-Wing's LOADSEG).
 
 Blocks: a leader is an entry (the unpacked entry, each IDT gate of the map's snapshot,
-an executed start that nothing in the program reaches: build), a poll point, a
+each annotations/entries.csv row, an executed start that nothing in the program reaches:
+build), a poll point, a
 direct, far or traced indirect target, or the instruction after a transfer, a mode switch
 (mov cr0), an SS load, an interrupt or a self-modified instruction. A block runs from its
 leader to its first transfer or the next leader. Labels: R_<offset> (the image offset, 5
@@ -174,6 +175,14 @@ class Program:
         self.gates = {int(r["offset"], 16) for r in rows("poll-points.csv")
                       if r["module"] == ROOT and r["kind"] == "gate"}
         self.entries = {RM.ENTRY[1], RM.PM_ENTRY} | self.gates
+        # annotations/entries.csv: code no trace and no gate of the map's snapshot reaches
+        with (REPO / "annotations/entries.csv").open() as f:
+            for r in csv.DictReader(f):
+                off = int(r["offset"], 16)
+                if r["module"] == ROOT:
+                    if self.mode.get(off) != r["mode"]:
+                        raise ValueError(f"annotations/entries.csv {off:05X}: no decoded {r['mode']} start")
+                    self.entries.add(off)
         self.build()
 
     # -- addresses ---------------------------------------------------------------------

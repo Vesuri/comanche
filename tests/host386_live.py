@@ -24,7 +24,20 @@ snapshot site visit with:
 
 At the milestone's snapshots the state is compared with the reference's and the
 differences are reported, not failed: the live timing need not reproduce the reference's
-interrupts at the same instructions. Written for this project after tests/host386.py.
+interrupts at the same instructions.
+
+A milestone with keys (m07-pilots to m09-briefing, reference/milestones.csv) presses them
+as tools/reference.py does: each key's make code at its site visit count, counted from
+the previous key's release, its break KEY_HOLD IRQ0 periods later, the snapshots counted
+from the last release. The keys reach the game as the Amiga's do: the host platform posts
+their set 1 scan codes (host386.c host_keys, rt_key), the keyboard controller's model
+requests IRQ1 per byte, and the game's own handler reads port 60h. Its reference is the
+map corpus's run of the milestone (`make map-corpus`, ref/dosbox/runs/map-<milestone>),
+whose menu screens are static. Such a run also passes only with:
+- every scan code byte posted requested and taken as IRQ1, none dropped;
+- the last snapshot's VRAM and DAC equal to the reference's: the keys took the menus to
+  the reference's screen (its RAM differs in the timers and is reported).
+A milestone without keys takes no IRQ1. Written for this project after tests/host386.py.
 """
 
 from __future__ import annotations
@@ -38,6 +51,64 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host386 as H  # noqa: E402
 
 ELF = H.REPO / "build/host386-live/comanche386.elf"
+# The reference holds a key 600,000 instructions (DOSBox-X's COM_KEY_HOLD default); at
+# m07-pilots' 83,619 instructions per IRQ0 period (68,065,915 instructions, 814 IRQ0, its
+# map run) that is 7 periods (DERIVED). The menus act on the make codes.
+KEY_HOLD = 7
+# The BIOS's INT 09h words for --boot-key (DOSBox-X scan_to_scanascii, no shift; the grey
+# arrows E0h in the low byte)
+BIOS_WORD = {"enter": 0x1C0D, "space": 0x3920, "esc": 0x011B, "e": 0x1265, "up": 0x48E0}
+PAGES, PAGE_BYTES = (0x0000, 0x7D00), 82 * 200     # the game's two display pages
+SCAN = {"enter": 0x1C, "space": 0x39, "esc": 0x01, "e": 0x12,
+        "up": 0x148, "down": 0x150, "left": 0x14B, "right": 0x14D}    # 100h: E0-prefixed
+
+
+class MapReference(H.Reference):
+    """A map corpus run (tools/reference.py --name map --keep): its snapshots, its port
+    log and its service count; nothing is replayed from it."""
+
+    def __init__(self, milestone: str):
+        self.name = milestone
+        self.run = H.RUNS / f"map-{milestone}"
+        self.trace = self.run / "trace"
+        if not self.trace.exists():
+            raise SystemExit(f"LIVE386 FAIL: no map run {self.run} (make map-corpus)")
+        import gzip
+        with gzip.open(self.trace / "events.csv.gz", "rt") as f:
+            rows = (line.split(",", 3) for line in f)
+            self.services = [0 for r in rows if r[1] in ("svc", "svc_ret") and r[2] != "-"]
+        self.irqs, self.ports, self.retrace, self.snaps = [], [], [], []
+
+
+def key_schedule(milestone: str) -> list[tuple]:
+    """tools/reference.py's keys and snapshots for a milestone with keys: (name, site
+    offset, visits, scan codes) per key (those of `after` first), then (name, site offset,
+    visits) per snapshot; None for a milestone without keys."""
+    import csv
+    rows = {r["name"]: r for r in csv.DictReader(H.MILESTONES.open())}
+
+    def site(tok: str) -> tuple[int, int]:
+        s, _, n = tok.partition("#")
+        return H.SITES[s], int(n or 1)
+
+    def keys(name: str) -> list[tuple]:
+        r = rows[name]
+        out = keys(r["after"]) if r["after"] else []
+        for tok in r["keys"].split():
+            trigger, key = tok.rsplit("=", 1)
+            key, _, hold = key.partition("/")
+            if hold or key not in SCAN:
+                raise SystemExit(f"LIVE386 FAIL: a key the live run does not press: {tok}")
+            off, n = site(trigger)
+            out.append((f"key {key}", off, n, SCAN[key]))
+        return out
+    sched = keys(milestone)
+    if not sched:
+        return None
+    for k, tok in enumerate(rows[milestone]["snapshots"].split()):
+        off, n = site(tok)
+        sched.append((f"{milestone}-{k}", off, n))
+    return sched
 
 
 class LiveHost(H.Host):
@@ -47,6 +118,11 @@ class LiveHost(H.Host):
         self.native = {"plat_now", "plat_alarm", "plat_vga_status_at"}     # host386.c's clock
         self.differences: dict[str, list[str]] = {}
         self.divisor = 0x10000
+        self.keyed = key_schedule(ref.name)
+        self.release = None                     # (IRQ0 periods posted at the release, scan code)
+        self.posted_bytes = 0
+        self.dump: Path | None = None
+        self.boot_key: str | None = None
 
     def platform(self, name: str) -> None:
         if name == "plat_timer_rate":
@@ -61,9 +137,105 @@ class LiveHost(H.Host):
     def service(self) -> None:
         self.svc_at += 1                        # counted, not compared: nothing is replayed
 
+    def schedule(self, milestone: str) -> list[tuple]:
+        if self.boot_key:                       # in real mode, before the game's vectors
+            return [(f"key {self.boot_key}", H.SITES["entry"], 1, SCAN[self.boot_key])] + \
+                H.triggers(milestone)
+        return self.keyed or H.triggers(milestone)
+
+    def bios_buffer(self) -> list[int]:
+        """The words in the BDA's keyboard buffer, head to tail."""
+        bda = self.e.read(H.GUEST + 0x400, 0x100)
+        head, tail, start, end = (struct.unpack_from("<H", bda, o)[0] for o in (0x1A, 0x1C, 0x80, 0x82))
+        out = []
+        while head != tail and len(out) < 16:
+            out.append(struct.unpack_from("<H", bda, head)[0])
+            head = start if head + 2 == end else head + 2
+        return out
+
+    def post_key(self, scan: int) -> None:
+        if self.u32(self.elf.sym("host_key_n")):
+            raise RuntimeError("the previous key is not posted yet")
+        self.e.write(self.elf.sym("host_keys"), struct.pack(">H", scan))
+        self.e.write(self.elf.sym("host_key_n"), struct.pack(">I", 1))
+        self.posted_bytes += 2 if scan & 0x100 else 1
+        if self.verbose:
+            print(f"key {scan:03x} at IRQ0 period {self.u32(self.elf.sym('host_irq0_posted'))}", flush=True)
+
+    def tick(self) -> None:
+        """An IRQ0 period posted (host386.c calls rt_irq_tick): a held key's release."""
+        if not self.release:
+            return
+        at, scan = self.release
+        if self.u32(self.elf.sym("host_irq0_posted")) + 1 >= at:
+            taken = self.u32(self.elf.sym("rt_irq_taken") + 4)
+            if taken != self.posted_bytes:      # fail fast: the game would wait for it
+                self.fail(f"IRQ1: {self.posted_bytes} bytes posted, {taken} taken by the key's release")
+                return
+            self.post_key(scan | 0x80)          # the break; the next count starts here
+            self.release = None
+            self.visits = 0
+
+    def run(self, milestone: str, limit_s: float) -> int:
+        @H.U.CODE_CB
+        def tick(h, addr, size, user):
+            try:
+                self.tick()
+            except Exception as x:              # a harness error is a failure, never a pass
+                self.fail(f"harness error: {x!r}")
+        self._tick = tick                       # kept alive while the engine runs
+        at = self.elf.sym("rt_irq_tick")
+        self.e.hook_range(H.U.HOOK_CODE, tick, at, at)
+        return super().run(milestone, limit_s)
+
+    def at_site(self, off: int) -> None:
+        if self.release:
+            return
+        if self.pending and len(self.pending[0]) == 4 and self.pending[0][1] == off:
+            self.visits += 1
+            name, _, n, scan = self.pending[0]
+            if self.visits == n:
+                self.visits = 0
+                self.pending.pop(0)
+                self.post_key(scan)
+                self.release = (self.u32(self.elf.sym("host_irq0_posted")) + KEY_HOLD, scan)
+            return
+        super().at_site(off)
+
+    def screen_problems(self, name: str) -> list[str]:
+        """The two display pages (VGA bytes 0 and 7D00h, 200 lines of 82: tools/snap_png.py)
+        in all four planes, and the DAC, against the reference's snapshot. The rest of the
+        VRAM is off screen: at m07-pilots 94 bytes there keep the attract flight's
+        divergence (MEASURED), reported with the snapshot."""
+        snap = self.ref.snap(name)
+        planes = self.e.read(self.elf.sym("vga_planes"), 0x40000)
+        vram = (snap / "vram.bin").read_bytes()
+        out = []
+        for start in PAGES:
+            n = sum(1 for p in range(4) for a in range(start, start + PAGE_BYTES)
+                    if planes[p * 0x10000 + a] != vram[a * 4 + p])
+            if n:
+                out.append(f"page {start:04X}h: {n} bytes differ")
+        if self.e.read(self.elf.sym("vga_dac"), 768) != (snap / "dac.bin").read_bytes():
+            out.append("DAC differs")
+        return out
+
     def compare_snapshot(self, name: str) -> list[str]:
+        if self.dump:                           # --dump: the frame as tools/snap_png.py reads it
+            d = self.dump / f"snap-{name}"
+            d.mkdir(parents=True, exist_ok=True)
+            planes = self.e.read(self.elf.sym("vga_planes"), 0x40000)
+            vram = bytearray(0x40000)
+            for k in range(4):
+                vram[k::4] = planes[k * 0x10000:(k + 1) * 0x10000]
+            (d / "vram.bin").write_bytes(bytes(vram))
+            (d / "dac.bin").write_bytes(self.e.read(self.elf.sym("vga_dac"), 768))
         self.differences[name] = super().compare_snapshot(name)
         return []                               # reported below, never failed
+
+    def keyboard(self) -> tuple[int, int]:
+        """Scan code bytes the runtime took in (rt_kbd_head) and dropped."""
+        return self.u32(self.elf.sym("rt_kbd_head")), self.u32(self.elf.sym("rt_kbd_dropped"))
 
     def counters(self) -> tuple[list[int], list[int], int]:
         taken = list(struct.unpack(">8I", self.e.read(self.elf.sym("rt_irq_taken"), 32)))
@@ -110,10 +282,18 @@ def main() -> int:
     ap.add_argument("--limit", type=float, default=3600, help="host seconds")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--elf", type=Path, default=ELF, help="the image (a planted build)")
+    ap.add_argument("--dump", type=Path, help="write each snapshot's VRAM and DAC under DIR")
+    ap.add_argument("--boot-key", choices=sorted(BIOS_WORD),
+                    help="press a key at the entry, in real mode: the BIOS's INT 09h takes it")
     args = ap.parse_args()
-    rearm = rearm_problems(LiveHost(H.Reference(args.milestone), False, args.elf))
+    ref = (MapReference if key_schedule(args.milestone) else H.Reference)(args.milestone)
+    rearm = rearm_problems(LiveHost(ref, False, args.elf))
     print(f"set_flags_word re-arms G_IRQ: {'; '.join(rearm) or 'yes'}")
-    h = LiveHost(H.Reference(args.milestone), args.verbose, args.elf)
+    h = LiveHost(ref, args.verbose, args.elf)
+    h.dump = args.dump
+    h.boot_key = args.boot_key
+    if args.boot_key and h.keyed:
+        raise SystemExit("LIVE386 FAIL: --boot-key is for a milestone without keys")
     rc = h.run(args.milestone, args.limit)
     taken, asked, posted = h.counters()
     print(f"IRQ0 posted {posted}, taken {taken[0]}; IRQ 7 requested {asked[7]}, taken {taken[7]}; "
@@ -135,7 +315,23 @@ def main() -> int:
         problems.append("no IRQ 7 taken")
     if not 0 <= asked[7] - taken[7] <= 1:
         problems.append(f"IRQ 7: {asked[7] - taken[7]} block ends requested and not taken")
-    if any(taken[i] for i in range(1, 7)):
+    took, dropped = h.keyboard()
+    print(f"keyboard: {h.posted_bytes} scan code bytes posted, {took} taken in, {dropped} dropped; "
+          f"IRQ1 requested {asked[1]}, taken {taken[1]}")
+    if took != h.posted_bytes or dropped or asked[1] != took or taken[1] != asked[1]:
+        problems.append(f"IRQ1: {h.posted_bytes} bytes posted, {took} taken in, {dropped} dropped, "
+                        f"{asked[1]} requested, {taken[1]} taken")
+    if args.boot_key:
+        words = h.bios_buffer()
+        print(f"the BIOS's keyboard buffer: {' '.join(f'{w:04X}' for w in words) or 'empty'}")
+        if words != [BIOS_WORD[args.boot_key]]:
+            problems.append(f"the BIOS's buffer holds {words}, not the key's {BIOS_WORD[args.boot_key]:04X}")
+    if h.keyed and not rc:
+        screen = h.screen_problems(h.keyed[-1][0])
+        print(f"the keys' screen {h.keyed[-1][0]} against the reference: {'; '.join(screen) or 'equal'}")
+        if screen:
+            problems.append(f"the keys' screen {h.keyed[-1][0]}: {'; '.join(screen)}")
+    if any(taken[i] for i in range(2, 7)):
         problems.append(f"an IRQ the PIC model should never raise: {taken}")
     if problems:
         print(f"LIVE386 FAIL {args.milestone}: {'; '.join(problems)}")

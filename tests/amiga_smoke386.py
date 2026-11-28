@@ -4,14 +4,19 @@ Comanche.cpp's takeover, src/platform/amiga/platform386.c, src/runtime386 built 
 build/gen/root386.s) boots from the Shell, takes the machine over and runs the game
 with nothing replayed. A gdb fixture captures each frame the display shows (at
 amiga_display_shown: the bitplanes and the colour table the copper loads) until
---captures frames or --fields fields. The run passes when:
+--captures frames or --fields fields (by default 150 after the key). The run passes when:
 - the takeover ran at least 100 fields, with no runtime stop and no hand-back (the game
   never exits by itself);
 - one shown frame equals the reference's m02-logo frame (the NovaLogic logo): every
   pixel of the snapshot's displayed page (tools/snap_png.py's unchained layout, at the
   start addresses the game's page flips write: 0001h and 7D01h, both pages holding the
   logo there, MEASURED) and every colour of its DAC, at the copper's 8 bits
-  (Comanche.cpp buildPalette).
+  (Comanche.cpp buildPalette);
+- a key reaches the game: at field KEY_AT the image presses Enter through Input.cpp's
+  path (the Shell argument KEYAT, platform386.c test_key; released 5 fields later; the
+  debugger's writes do not reach the model), and by the end both
+  events are in the keyboard controller's model (rt_kbd_head, none dropped) and both
+  bytes were taken as IRQ1 (rt_irq_taken[1]).
 The pixels come from generated code and the VGA model; the comparison is with the
 original under the reference emulator. Written for this project after Wing Commander
 2's amiga/diag_smoke.gdb and tests/display_audit.py (manifest/references.tsv).
@@ -36,6 +41,8 @@ AMIGA = REPO / "amiga"
 IMAGE = AMIGA / "out/Comanche"
 OUT = REPO / "tmp/amiga-smoke386"
 MILESTONE = "m02-logo"
+KEY_AT = 100                # the field at which Enter is pressed (the logo matched at 45);
+                            # it leaves the logo for a still: no frame is shown after it
 WIDTH, STRIDE, ROWS = 320, 82, 200
 
 
@@ -90,6 +97,7 @@ commands
   set $k = $k + 1
   if $k >= {captures}
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
+    printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
     quit 0
   end
   continue
@@ -98,6 +106,7 @@ break Comanche::verticalBlank if amiga_frames >= {fields}
 commands
   silent
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
+  printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
   quit 0
 end
 continue
@@ -130,7 +139,7 @@ def colours(table: bytes) -> list[tuple[int, int, int]]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--captures", type=int, default=60, help="shown frames to capture")
-    ap.add_argument("--fields", type=int, default=50 * 600, help="fields before the run ends")
+    ap.add_argument("--fields", type=int, default=KEY_AT + 150, help="fields before the run ends")
     ap.add_argument("--limit", type=float, default=3600, help="seconds for the model run")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--image", type=Path, default=IMAGE,
@@ -150,7 +159,7 @@ def main() -> int:
     OUT.mkdir(parents=True)
     gdb = fixture(OUT, args.captures, args.fields)
     env = dict(os.environ)
-    env.update(AMIGA_CPU="68030", COM_ELF=str(elf))
+    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), COM_ARGS=f"KEYAT={KEY_AT}")
     for k in ("AMIGA_SETUP", "FAST_KB", "FAST_MEMORY", "EXTRA_ARGS"):
         env.pop(k, None)
     t0 = time.monotonic()
@@ -195,6 +204,13 @@ def main() -> int:
             match = (k, field)
             break
     problems = []
+    kb = re.search(r"^COM_SMOKE_KEYBOARD head=(\d+) dropped=(\d+) irq1=(\d+)", log, re.M)
+    keys = int(end.group(5))
+    print(f"keyboard: {keys} key events, {kb.group(1) if kb else '?'} bytes in the controller "
+          f"({kb.group(2) if kb else '?'} dropped), {kb.group(3) if kb else '?'} IRQ1 taken")
+    if fields <= KEY_AT + 5 or not kb or (keys, *map(int, kb.groups())) != (2, 2, 0, 2):
+        problems.append(f"the key: {keys} events, controller {kb.groups() if kb else None} "
+                        f"(want 2 events, 2 bytes, 0 dropped, 2 IRQ1)")
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
     if not match:

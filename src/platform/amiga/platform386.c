@@ -14,9 +14,11 @@
  * while the field task reads the page: that tears, as a PC display does, and changes
  * nothing the guest reads.
  *
- * Not yet here: the keyboard (port 60h and IRQ1; key events are counted and dropped,
- * amiga386_scan) and the sound (the Sound Blaster model's blocks end on time, and
- * nothing plays). */
+ * The keyboard: the Amiga's keys as PC scan codes (Input.cpp) into the keyboard
+ * controller's model (amiga386_scan: port 60h and IRQ1).
+ *
+ * Not yet here: the sound (the Sound Blaster model's blocks end on time, and nothing
+ * plays). */
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <exec/memory.h>
@@ -152,8 +154,53 @@ static int dac_changed(void)
     return changed;
 }
 
+#ifndef COM_RELEASE
+/* The smoke's key (tests/amiga_smoke386.py; the Shell argument KEYAT=field, read in
+ * amiga_guest_open, as the debugger's writes do not reach the model): the field task
+ * presses Enter through Input.cpp's path (amiga_key) at that field since the takeover
+ * and releases it 5 fields later. Not in a release image. */
+#define TEST_KEY_RAW 0x44               /* Return */
+static uint32_t test_key_at;
+static uint16_t test_key_fields;
+
+static void test_key(void)
+{
+    if (!test_key_at || amiga_frames < test_key_at) {
+        return;
+    }
+    if (!test_key_fields) {
+        amiga_key(TEST_KEY_RAW, 0);
+        test_key_fields = 5;
+    } else if (!--test_key_fields) {
+        amiga_key(TEST_KEY_RAW, 1);
+        test_key_at = 0;
+    }
+}
+
+static int test_key_option(void)
+{
+    if (amiga_wb_startup) {
+        return 1;
+    }
+    LONG values[1] = {0};
+    struct RDArgs *args = ReadArgs((CONST_STRPTR)"KEYAT/K/N", values, 0);
+    if (!args) {
+        PrintFault(IoErr(), (CONST_STRPTR)"Comanche");
+        return 0;
+    }
+    if (values[0]) {
+        test_key_at = (uint32_t)*(LONG *)values[0];
+    }
+    FreeArgs(args);
+    return 1;
+}
+#endif
+
 void amiga386_field(void)
 {
+#ifndef COM_RELEASE
+    test_key();
+#endif
     if (!amiga386_guest || (++field_phase & 1)) {
         return;
     }
@@ -190,13 +237,22 @@ void amiga386_field(void)
     plat_present(chunky, &all, 1);
 }
 
-/* The keyboard is not modelled yet (port 60h, IRQ1): a key event is counted. */
+/* The keyboard: Input.cpp's set 1 scan codes (RT_KEY_E0, 100h, for the grey keys), from
+ * the vertical blank's interrupt or the I/O window's VERTB server, go to the runtime's
+ * keyboard controller (devices386.c rt_key: port 60h and IRQ1) once the loader has set
+ * up the guest. Each event is counted. */
 volatile uint32_t amiga386_keys;
 
 void amiga386_scan(uint16_t scan)
 {
-    (void)scan;
     ++amiga386_keys;
+#ifndef PLANT_SCAN
+    if (rt_guest) {                     /* tests/amiga_smoke386_sabotage.py: never */
+#else
+    if (0) {
+#endif
+        rt_key((uint8_t)scan, (scan & 0x100) != 0);
+    }
 }
 
 /* -- the run ------------------------------------------------------------------------- */
@@ -209,6 +265,11 @@ int amiga_guest_open(void)
     if (amiga_wb_startup) {             /* the icon's drawer is the game's directory */
         wb_old_dir = CurrentDir(amiga_wb_startup->sm_ArgList->wa_Lock);
     }
+#ifndef COM_RELEASE
+    if (!test_key_option()) {
+        return 0;
+    }
+#endif
     guest_block = (uint8_t *)AllocMem(BLOCK_BYTES, MEMF_ANY | MEMF_CLEAR);
     guest_stack = (uint8_t *)AllocMem(GUEST_STACK_BYTES, MEMF_ANY);
     if (!guest_block || !guest_stack) {

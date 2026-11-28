@@ -57,12 +57,12 @@ are in place, checked against the reference in the host lockstep (`make t-load38
 the host to m04-attract-external (`make t-live386`), and on the 68030 model to m02-logo
 on CIA-B's timers (`make t-amiga-live386`), and the A1200 image (`amiga/out/Comanche.exe`,
 `./run.sh`) shows the game from the takeover, a frame equal to the reference's m02-logo
-frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5));
-next:
-- the A1200 image's keyboard, first (owner, 2026-11-27: after the VGA model's direct path
-  and the flags; [feasibility](feasibility.md#the-target-profile-step-12)): port 60h and IRQ1 through the PIC model, the Amiga's keys
-  (Input.cpp's scan codes, now counted and dropped by `platform386.c`), checked against
-  a scripted reference (`tools/dos/first-mission.script`); then the sound on Paula;
+frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5)).
+The Amiga's keys reach the game through the keyboard controller's model, port 60h and
+IRQ1 (`src/runtime386/keyboard386.c`): on the host the reference's keys take the menus to
+its m08-main-menu screen (`make t-live386`), and the A1200 image takes a key on the 68030
+model (`make smoke`); next:
+- the A1200 image's sound on Paula (owner, 2026-11-27: after the keyboard);
 - X-Wing's back end, runtime and corpora retired ([upstream](upstream.md#deferred)): no
   image links them now (`src/platform/amiga/amiga_platform.c` neither);
 

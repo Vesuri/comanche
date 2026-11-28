@@ -65,6 +65,7 @@ Macintosh tools.
 | `amiga/Makefile` | `replay386`: the 386 runtime's replay image, planted with `O386`, `OUT386` and `PLANT386` | gate 5 on the 68030 model |
 | `amiga/Makefile` | `live386`; the main image on the 386 runtime (`platform386.c`, `clock386.c`, `src/runtime386` with `RT_LIVE`, `root386.s`, `COM_386`), the sync and replay variants removed | step 12 |
 | `src/platform/amiga/Comanche.cpp`, `Input.cpp` | `COM_386`: the field task calls `amiga386_field`, keys go to `amiga386_scan`; `PLANT_PALETTE` | step 12, `make smoke-sabotage` |
+| `src/runtime/input.c` → `src/runtime386/keyboard386.c` | the BIOS's INT 09h words table and `rt_keyboard_irq` adapted as `irq1_handler` on one byte from port 60h (the E0 prefix its own byte); DOSBox-X's INT 09h sequence around it (INT 15h AH=4Fh must be the BIOS's, the EOI); `PLANT_BIOS_KEY` | step 12: a key before the game's keyboard vectors reaches the BIOS |
 | `amiga/run.sh` | `INSTANCE`: its own run directory, pidfile and gdb port, as Downwell's `amiga/run.sh` at `dbce8104` | an interactive run stopped the harness's emulator |
 | `amiga/run.sh`, `debug.sh` | the game directory is `tmp/dos/configured/COMANCHE` | Comanche's install |
 | `amiga/run.sh`, `debug.sh` | `AMIGA_CPU` picks AmigaXDev's shared preset (68030: `a1200-030`), as X-Wing's `74cdaae` and Wing Commander 2's `ee235d4` | a bare `--cpu` emulated no data cache and booted the A600 ROM |
@@ -106,6 +107,8 @@ and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing 
 (`src/runtime386/load386.c`), written after X-Wing's `src/runtime/machine.c`; step 12's
 device models (`src/runtime386/devices386.c`), written after Wing Commander 2's
 `src/runtime/ports.c` (the Sound Blaster model's donor) and X-Wing's OPL timer status;
+step 12's keyboard controller (`src/runtime386/keyboard386.c`), new here, its BIOS INT 09h
+adapted from X-Wing's `src/runtime/input.c` (above);
 step 12's live runtime (`RT_LIVE` in `src/runtime386/`) with `tests/host386_live.py` and
 `tests/host386_live_sabotage.py`, written after X-Wing's `src/runtime/machine.c` interrupt
 ring (`2029582`) and `tests/host386.py`; its 68030 images' clock

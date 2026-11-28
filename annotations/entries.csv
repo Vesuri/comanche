@@ -1,1 +1,2 @@
-module,offset,reason
+module,offset,mode,reason
+COMANCHE.EXE,309C,pm32,IRQ1 before the game's handler: gate 09h of the IDT the protected-mode entry builds is this stub (int 41h; iretd) until (root 30FDh) installs (root 3390h); INT 41h reflects it to the real-mode IVT 09h

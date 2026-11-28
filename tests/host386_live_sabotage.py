@@ -6,7 +6,9 @@ when the run reports LIVE386 FAIL carrying the expected words; a pass, a build f
 a harness error or another failure is a miss. The limit is a few times the clean run's
 (m02-logo 9 s), so a plant that hangs the game is caught by not reaching its snapshot.
 The ignored EOI needs m03-title: on m02-logo the first IRQ 7 that would stay in service
-comes at service 130, too late to hold back another. Not planted, since this workload
+comes at service 130, too late to hold back another. The keyboard's plants run the
+milestones with keys (m07-pilots, m08-main-menu) and a key in real mode
+(m02-logo --boot-key); a key IRQ1 never takes fails at its release, not at the limit. Not planted, since this workload
 never exercises them on the host: the PIC's mask (no request is ever masked), IF at a
 poll point with an interrupt due (never clear there, as in the sync runs, where it is a
 stop) and held IRQ0 periods (the IRQ0 handler's EOI comes first, so none is held at the
@@ -35,6 +37,12 @@ PLANTS = [
      "did not reach"),
     ("NO_REARM", "set_flags_word with IF set does not re-arm G_IRQ (machine386.c)", "m02-logo",
      "set_flags_word(0202)"),
+    ("KBD_IRQ", "a byte in port 60h never requests IRQ1 (machine386.c pic_due)", "m07-pilots",
+     "IRQ1:"),
+    ("KBD_E0_CODE", "an E0-prefixed key's code wrong, up as down (keyboard386.c rt_key)",
+     "m08-main-menu", "the keys' screen"),
+    ("BIOS_KEY", "the BIOS's INT 09h buffers no key (keyboard386.c add_key)", "m02-logo --boot-key enter",
+     "the BIOS's buffer"),
 ]
 
 
@@ -49,7 +57,7 @@ def main() -> int:
             print(f"plant {name}: the build failed")
             missed.append(name)
             continue
-        r = subprocess.run([sys.executable, str(REPO / "tests/host386_live.py"), ms, "--elf",
+        r = subprocess.run([sys.executable, str(REPO / "tests/host386_live.py"), *ms.split(), "--elf",
                             str(out / "comanche386.elf"), "--limit", LIMIT], capture_output=True, text=True)
         last = [x for x in r.stdout.splitlines() if x.startswith("LIVE386 ")]
         verdict = last[-1] if last else "(no verdict)"

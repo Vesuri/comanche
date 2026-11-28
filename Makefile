@@ -35,7 +35,7 @@ help:
 	@echo 'make test-sabotage  every planted defect of make test must be caught'
 	@echo 'make host           the generated program and runtime for the host 68020 harness'
 	@echo 'make t-load386      the DOS loader: m01-m04 from COMANCHE.EXE, its entry against m01-boot-0'
-	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04, no replay'
+	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04 and with keys to m08'
 	@echo 'make t-sab-live386  its planted runtimes must each be caught'
 	@echo 'make t-amiga386     gate 5 on the 68030 model: the replay to m04-attract-external'
 	@echo 'make t-sab-amiga386 its planted runtimes must each be caught (m02-logo)'
@@ -323,12 +323,15 @@ t-load386: host386
 	$(call RUN,load386,sh -c 'for m in m01-boot m02-logo m03-title m04-attract-external; do python3 tests/host386.py $$m --boot || exit 1; done',$(HOST386_IN))
 # Step 12's live runtime on the host (tests/host386_live.py): RT_LIVE, nothing replayed,
 # the deterministic clock of src/platform/host/host386.c; from the loader to
-# m04-attract-external, and its plants (tests/host386_live_sabotage.py).
+# m04-attract-external, to m08-main-menu with the reference's keys through port 60h and
+# IRQ1 against the map corpus's run, and to m02-logo with a key in real mode (the BIOS's
+# INT 09h); and its plants (tests/host386_live_sabotage.py).
 host386-live: gen386
 	@$(MAKE) -s H386=build/host386-live PLANT386=-DRT_LIVE build/host386-live/comanche386.elf
-LIVE386_IN = $(HOST386_IN) --input tests/host386_live.py
+LIVE386_IN = $(HOST386_IN) --input tests/host386_live.py --input reference/milestones.csv \
+	$(foreach m,m07-pilots m08-main-menu,--input ref/dosbox/runs/map-$(m))
 t-live386: host386-live
-	$(call RUN,live386,python3 tests/host386_live.py m04-attract-external,$(LIVE386_IN))
+	$(call RUN,live386,sh -c 'for m in m04-attract-external m08-main-menu "m02-logo --boot-key enter"; do python3 tests/host386_live.py $$m || exit 1; done',$(LIVE386_IN))
 t-sab-live386: host386-live
 	$(call RUN,sabotage-live386,python3 tests/host386_live_sabotage.py,$(LIVE386_IN) --input tests/host386_live_sabotage.py)
 # Gate 5 on the 68030 model (tests/amiga_replay386.py): the replay image to

@@ -10,7 +10,7 @@ spill: callf,32,the far pointer across the pushes of CS and EIP
 spill: cmp,648,AF's operand byte while AF is live (an unknown successor reads every flag)
 spill: dec,104,AF's operand byte while AF is live
 spill: inc,20,AF's operand byte while AF is live (also through a mul or imul, which keeps AF on the reference)
-spill: iret,402,EIP and CS across the FLAGS pop and its checks
+spill: iret,408,EIP and CS across the FLAGS pop and its checks
 spill: jmpf,110,the target EIP across the CS load (the two live thunk pointers too)
 spill: mov,78,the stored value of a VGA site's store, passed to rt_vga_st on the stack
 spill: movs,16,the 16-bit index across its wrap (rep movsw with 16-bit addresses)

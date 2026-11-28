@@ -331,6 +331,7 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     case 0x2f: r = bios_int2f(); break;
     case 0x10: r = bios_int10(); break;
     case 0x08: bios_int08(); r = 0; break;
+    case 0x09: bios_int09(); r = 0; break;  /* (root, 0E00h): INT 41h reflects IRQ1 */
     default: r = -1; break;
     }
     if (r < 0) {
@@ -385,7 +386,7 @@ static volatile uint32_t irq0_ticks;   /* periods ended and not taken (interrupt
 static uint8_t pic_irr, pic_isr;
 uint8_t rt_poll_every;                  /* the host platform: every poll point asks (its clock) */
 uint32_t rt_irq_taken[8];               /* deliveries per IRQ (the harnesses check them) */
-uint32_t rt_irq_requested[8];           /* requests per IRQ: IRQ0 periods, IRQ 7 block ends */
+uint32_t rt_irq_requested[8];           /* requests per IRQ: IRQ0 periods, IRQ1 bytes, IRQ 7 block ends */
 
 void rt_irq_tick(uint32_t n)
 {
@@ -440,6 +441,12 @@ static int pic_due(uint32_t now)
     if (irq0_ticks) {
         pic_irr |= 1;
     }
+#ifndef PLANT_KBD_IRQ
+    if (dev_kbd_due()) {                /* tests/host386_live_sabotage.py: never */
+        pic_irr |= 2;                   /* a byte in port 60h: IRQ1 requested */
+        ++rt_irq_requested[1];
+    }
+#endif
     for (int i = 0; i < 8; ++i) {
         uint8_t bit = (uint8_t)(1u << i);
         if (pic_isr & bit) {

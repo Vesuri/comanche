@@ -15,8 +15,11 @@ Units:
   then from its relocated copy (tools/root_model.py stub()).
 
 Seeds: the stub's entry; the root's unpacked entry and protected-mode entry; every IDT
-gate of the protected-mode snapshot (gate kind gives the mode); every traced instruction
-start with its traced mode (the tracer's executed bitmaps, dosbox-x-com-map.patch).
+gate of the protected-mode snapshot (gate kind gives the mode); each annotations/entries.csv
+row in its mode (code that no trace and no gate of that snapshot reaches: an interrupt
+gate of an earlier IDT); every traced instruction start with its traced mode (the
+tracer's executed bitmaps, dosbox-x-com-map.patch). An entries.csv row is no gate: it
+adds no poll point.
 Follows fall-through and direct near and far jumps and calls; stops at returns, indirect
 jumps and annotations/noreturn.csv calls; never sweeps linearly. A far transfer's
 segment word is a real-mode segment when it is a relocation word, else a selector (10h
@@ -97,6 +100,21 @@ def computed_jumps() -> dict[tuple[int, int], int]:
     with (M.REPO / 'annotations/computed-jumps.csv').open() as f:
         return {(int(r['base'], 16), int(r['stride'])): int(r['entries'])
                 for r in csv.DictReader(f) if r['module'] == M.ROOT}
+
+
+def entries() -> list[tuple[int, int, int, str]]:
+    """annotations/entries.csv rows for the root: (offset, mode, base, reason)."""
+    modes = {'real': (REAL, None), 'pm16': (PM16, 0), 'pm32': (PM32, R.PM_BASE)}
+    out = []
+    with (M.REPO / 'annotations/entries.csv').open() as f:
+        for r in csv.DictReader(f):
+            if r['module'] != M.ROOT:
+                continue
+            mode, base = modes[r['mode']]
+            if base is None:
+                raise SystemExit(f"MAP / ENTRY {r['offset']}: a real-mode entry needs its segment")
+            out.append((int(r['offset'], 16), mode, base, f"entry ({r['reason']})"))
+    return out
 
 
 def noreturn() -> set[tuple[str, int]]:
@@ -473,6 +491,8 @@ def build(traces: list[Path], ref: Path = M.REF, traced: bool = True) -> dict:
     root.seed(R.PM_ENTRY, PM32, R.PM_BASE, 'protected-mode entry')
     gates = idt_seeds(traces)
     for s in gates:
+        root.seed(*s)
+    for s in entries():
         root.seed(*s)
     stub.seed(stub_ip, REAL, 0, 'stub entry')
     starts, stub_starts, other = traced_starts(traces, stub_lo, stub_hi, stub_root)

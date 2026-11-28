@@ -199,19 +199,51 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   from the IRQ0 handler with IF clear, then outlasted the PIT period, the held IRQ0
   periods grew without end and starved IRQ 7, and the A1200 image froze in the attract
   flight (MEASURED on the 68030 model at `0559e06`).
+- The keyboard (`keyboard386.c`, live builds): the platform posts set 1 scan codes
+  (`rt_key`, from its interrupt: a make, its break, an E0-prefixed key as two bytes) into
+  a ring; the controller's output buffer holds one byte, the next comes in once port 60h
+  has been read, and each byte requests IRQ1 through the PIC model (`pic_due`), held while
+  IRQ1 is in service. The game's handler at (root, 3390h) reads 60h once, pulses port 61h
+  bit 7 and sends a non-specific EOI; port 64h reads 1Ch with the buffer's bit, and its
+  Ctrl-Alt-Del reset (64h FEh) is a named stop (MEASURED in the m07–m11 traces: no other
+  keyboard port). Until the game installs its vectors at (root, 30FDh), IRQ1 reaches the
+  early IDT's stub at (root, 309Ch), `int 41h; iretd`, whose gate (root, 0E00h) reflects
+  it to real mode's `int 09h`: the BIOS's INT 09h (`bios_int09`: DOSBox-X's sequence, its
+  IRQ1_Handler from X-Wing's `src/runtime/input.c` into the BDA's flags and buffer, the
+  EOI). No trace runs the stub, so `annotations/entries.csv` seeds it in the map and the
+  program; it is no gate, and the sync set is unchanged. Keys posted while the game
+  starts wait in the ring for the first protected-mode poll point with IF set (the
+  real-mode start passes one poll point, with IF clear). Sync builds stop at a 60h read:
+  milestones with keys are P6's.
 - `tests/host386_live.py` (`make t-live386`): the live runtime on the host core from the
   loader, with a deterministic clock (`src/platform/host/host386.c`): 2/3 of a PIT tick at
   each poll visit and port read, the reference's rate over m01–m04 (18,301 poll visits and
   9,122 port reads per IRQ0 period of 18,356 ticks, MEASURED on the lockstep). It passes at
   the milestone's last snapshot site visit with no stop, every IRQ0 period and IRQ 7
   request taken but those held at the end, no other IRQ, and the reference's PIT channel 0
-  divisor. To m04-attract-external (MEASURED): 1,327 IRQ0 and 97 IRQ 7, 90 s; at m02-logo
+  divisor. To m04-attract-external (MEASURED): 1,309 IRQ0 and 94 IRQ 7; at m02-logo
   the VRAM and the DAC equal the reference's and 16–22 bytes of RAM differ (the BIOS tick,
   the sound driver's tables, the calibrated delay); by m04 the attract flight has diverged
-  (52–67 KiB of VRAM), which the run reports and does not fail.
-  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches four plants: the IRQ 7
+  (52–67 KiB of VRAM), which the run reports and does not fail. A milestone with keys
+  (m07-pilots to m09-briefing) presses them as `tools/reference.py` does: each make at
+  its site visit count from the previous release, its break 7 IRQ0 periods later (the
+  reference's 600,000-instruction hold at m07's 83,619 instructions per period,
+  DERIVED), posted by the host platform (`host_keys`, `rt_key`); its reference is the map
+  corpus's run of the milestone, whose menu screens are static. It also needs every
+  scan-code byte posted taken as IRQ1 (a key not taken by its release fails there), and
+  the last snapshot's two display pages (VGA bytes 0 and 7D00h, 200 lines of 82) and DAC
+  equal to the reference's: the keys took the menus to the reference's screen. At
+  m07-pilots 94 off-screen VGA bytes keep the attract flight's divergence and are
+  reported. `make t-live386` runs m04-attract-external, m08-main-menu (enter, up, up,
+  enter: the main menu of the pilot two up the list, 12 bytes as IRQ1; MEASURED) and
+  m02-logo with `--boot-key enter`, a key posted at the entry: it reaches the BIOS's INT
+  09h through the stub and the reflector, and the BDA's buffer must then hold its word
+  alone (1C0Dh).
+  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches eight plants: the IRQ 7
   handler's EOI ignored (m03-title), the divisor never given to the platform, a block's
-  end never requesting IRQ 7 and the retrace bit never set. The PIC's mask, IF at a poll
+  end never requesting IRQ 7, the retrace bit never set, `set_flags_word` not re-arming
+  `G_IRQ`, a byte in port 60h never requesting IRQ1 (m07-pilots), an E0-prefixed key's
+  code wrong (m08-main-menu: up as down) and the BIOS's INT 09h buffering no key. The PIC's mask, IF at a poll
   point with an interrupt due and held IRQ0 periods are not exercised on the host and
   have no plant there.
 - `tests/amiga_live386.py` (`make t-amiga-live386`): the live image on the 68030 model
@@ -241,9 +273,14 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   queues. The game's flips write start 0001h or 7D01h (MEASURED). `tests/amiga_smoke386.py`
   captures each shown frame and passes on 100 live fields with no stop or exit and one
   frame equal to the reference's m02-logo frame, every pixel and colour (MEASURED: frames
-  1–9 of the first run, from field 61). `tests/amiga_smoke386_sabotage.py` plants the
-  stride ignored, the DAC cut to 5 bits and the guest returning at once. Keys are
-  counted and dropped and nothing plays yet.
+  1–9 of the first run, from field 61). The Amiga's keys go from `Input.cpp` (raw key to
+  set 1 scan code at the vertical blank, PC typematic repeat) to `rt_key`
+  (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
+  argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
+  and needs both events in the controller and both bytes taken as IRQ1 (MEASURED: the
+  game leaves the logo for a still). `tests/amiga_smoke386_sabotage.py` plants the
+  stride ignored, the DAC cut to 5 bits, the guest returning at once and the keys never
+  reaching the controller. Nothing plays yet.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

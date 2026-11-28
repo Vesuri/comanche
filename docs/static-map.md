@@ -24,8 +24,8 @@ MEASURED on the corpus, 11 milestones from boot to flight, against the 387,591-b
 
 | Pass | Decoded bytes | Executed bytes |
 |---|---|---|
-| Static seeds only: the entries, the protected-mode entry and the IDT's 256 gates | 99,512 | — |
-| Static and traced starts | 119,073 | 72,317 |
+| Static seeds only: the entries, the protected-mode entry, the IDT's 256 gates and `annotations/entries.csv` | 99,515 | — |
+| Static and traced starts | 119,076 | 72,317 |
 
 The static descent reaches 80% of the executed instruction starts alone. It follows:
 - fall-through and direct transfers;
@@ -33,6 +33,13 @@ The static descent reaches 80% of the executed instruction starts alone. It foll
 - the constants loaded before `jmp/call reg`, a `push imm` return address, and the
   annotated computed-jump table;
 - code pointers stored as immediates, to a fixpoint.
+
+`annotations/entries.csv` seeds code that neither a trace nor a gate of the last
+protected-mode snapshot reaches, in its mode; such a seed is no gate and adds no poll point.
+Its one row is the early IDT's IRQ1 stub at (root, 309Ch), `int 41h; iretd`: until
+(root, 30FDh) installs the game's keyboard handler, gate 09h leads there, and INT 41h's
+gate (root, 0E00h) reflects the interrupt to real mode's `int 09h`, the BIOS's handler
+(the live runtime's keyboard, [translator design](translator-design.md#comanches-runtime-p5)).
 
 Agreement (`tools/sweep.py`, MAP PASS):
 - every traced start is a decoded start in its traced mode, and no executed byte is
@@ -57,7 +64,7 @@ MEASURED (traces) and DERIVED (decoded code). The game is its own DOS extender, 
 | GDT, IDT | (root, 0), (root, 70h); 256 gates, 236 into 32-bit code and 20 into 16-bit code (gates 30h–32h, 40h–50h); 208 share the default entry (root, 2CA1h) |
 | Into protected mode | `mov cr0, eax` after `or eax, 1` at (root, 0BB5h), then `jmp 20h:1538h` at (root, 0C01h) to the protected-mode entry (root, 2D38h) |
 | Thunks | 23 real-to-16-bit and 23 16-bit-to-real `mov cr0, eax` sites, 60h apart from (root, 0D5Ch); one 32-to-16-bit `jmp 10h:0C06h` at (root, 30F6h); 16-bit to 32-bit through `jmp 20h:offset` at (root, 1669h–16FDh), whose offset the 32-bit code writes before switching down (self-modified, below) |
-| Reflector | INT 21h in 32-bit code enters the gate at (root, 30E0h), whose `int 31h` enters the 16-bit gate (root, 13EEh). That gate switches to real mode and calls DOS (3,055 calls, every one). INT 22h: (root, 30E4h) → INT 32h → (root, 1478h), 10 calls. INT 40h: (root, 0DA0h), 10 calls |
+| Reflector | INT 21h in 32-bit code enters the gate at (root, 30E0h), whose `int 31h` enters the 16-bit gate (root, 13EEh). That gate switches to real mode and calls DOS (3,055 calls, every one). INT 22h: (root, 30E4h) → INT 32h → (root, 1478h), 10 calls. INT 40h: (root, 0DA0h), 10 calls. Before the game's handlers, gates 08h–17h lead to stubs from (root, 3098h), `int 40h+n; iretd`, whose gates reflect IRQ n to real mode |
 | Hardware interrupts in protected mode | IRQ0 → (root, 3098h), (root, 3530h): 14,823; IRQ1 → (root, 3390h): 124; IRQ7 (Sound Blaster) → (root, 38A0h): 1,095 |
 | Hardware interrupts in real mode | IRQ0 → (root, 1620h), IRQ7 → (root, 16B0h), before protected mode |
 | XMS and A20 | real mode, (root, 0C69h–0CBFh): `lcall cs:[6Ch]` at (root, 0C7Ah, 0C81h, 0CA1h, 0CADh) into the driver at C4000h: A20 on, largest block, allocate, lock ([feasibility](feasibility.md#memory-open-work-4b)) |

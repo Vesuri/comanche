@@ -16,6 +16,7 @@
 #define XMS_KB 3008u                /* MEASURED: the largest block (4 MiB machine) */
 #define BIOS_INT08 0xffea5u         /* F000:FEA5, the BIOS's INT 08h entry (the IVT at entry) */
 #define BIOS_INT1C 0xfcbe0u         /* F000:CBE0, the BIOS's INT 1Ch (an iret) */
+#define BIOS_INT09 0xfe987u         /* F000:E987, the BIOS's INT 09h entry (keyboard386.c) */
 
 static int32_t files[MAX_FILES];    /* guest handle -> platform handle + 1 */
 
@@ -497,6 +498,11 @@ int bios_call(uint32_t lin)
     }
     if (lin == BIOS_INT08) {
         bios_int08();
+        bios_iret();
+        return 0;
+    }
+    if (lin == BIOS_INT09) {
+        bios_int09();
         bios_iret();
         return 0;
     }

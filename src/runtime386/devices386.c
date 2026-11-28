@@ -1,6 +1,7 @@
 /* The devices behind the ports the game reads (step 12): PIT channel 2 and port 61h,
- * the gameport, the Sound Blaster Pro 2 DSP at 220h with DMA channel 1, and the OPL's
- * status at 388h, as the reference machine presents them (docs/design.md, the reference
+ * the gameport, the Sound Blaster Pro 2 DSP at 220h with DMA channel 1, the OPL's
+ * status at 388h, and the keyboard controller (keyboard386.c), as the reference machine
+ * presents them (docs/design.md, the reference
  * machine). They are live models for an image that runs without the reference.
  *
  * Every answer carries the bits that depend on the time (dev_in's *timing). In sync
@@ -271,7 +272,7 @@ int dev_port(uint16_t p)
 {
     switch (p) {
     case 0x02: case 0x03: case 0x0a: case 0x0b: case 0x0c: case 0x83:
-    case 0x42: case 0x61: case 0x201:
+    case 0x42: case 0x60: case 0x61: case 0x64: case 0x201:
     case 0x226: case 0x22a: case 0x22c: case 0x22e:
     case 0x388: case 0x389:
         return 1;
@@ -289,6 +290,8 @@ uint8_t dev_in(uint16_t p, uint32_t now, uint8_t *timing)
         }
         *timing = 0xff;
         return (uint8_t)(--pit2_reads ? pit2_latch : pit2_latch >> 8);
+    case 0x60: case 0x64:
+        return kbd_in(p);
     case 0x61:
         *timing = (uint8_t)(0x10 | (p61 & 1 ? 0x20 : 0));
         return (uint8_t)(p61 | (now / 18 & 1) << 4 | pit2_out(now) << 5);
@@ -353,6 +356,9 @@ void dev_out(uint16_t p, uint8_t b, uint32_t now)
         return;
     case 0x201:
         return;                         /* fires the one-shots: none connected */
+    case 0x60: case 0x64:
+        kbd_out_port(p, b);
+        return;
     case 0x226:
         if (b & 1) {
             dsp_resetting = 1;

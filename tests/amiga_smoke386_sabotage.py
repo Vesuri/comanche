@@ -22,6 +22,8 @@ PLANTS = [
     ("PALETTE", "the DAC cut to 5 bits in the copper's colours (Comanche.cpp buildPalette)",
      "colours differ"),
     ("EXIT", "the guest returns at once (platform386.c rt_run_guest)", "EARLY_EXIT"),
+    ("SCAN", "the Amiga's keys never reach the keyboard controller (platform386.c amiga386_scan)",
+     "the key:"),
 ]
 
 
