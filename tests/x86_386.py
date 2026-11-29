@@ -140,6 +140,9 @@ def oracle_deviation(first, cache: dict, regs: dict) -> str | None:
         return "pop to an ESP-based operand on a 16-bit stack across the SP wrap (QEMU adds to the unwrapped ESP)"
     if first.op in ("ret", "retf") and first.operands and first.operands[0].value & 0x8000 and cache["ss"][1]:
         return "ret imm16 of 8000h or more on a 32-bit stack (QEMU sign-extends the immediate)"
+    if first.op == "int" and first.operands and first.operands[0].value == 6:
+        return ("int 6: Unicorn ends the run with an invalid instruction, the interrupt hook never "
+                "called (QEMU's EXCP06 taken as #UD; MEASURED: int 5, 7 and 0Dh are delivered)")
     if first.op == "retf" and not cache["ss"][1] and (regs["esp"] & 0xFFFF) >= 0x10000 - first.osize // 4 + 1:
         return "retf's CS read across the 16-bit SP wrap (QEMU does not wrap; X-Wing's oracle_deviation)"
     return None

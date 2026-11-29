@@ -325,6 +325,9 @@ uint8_t dev_in(uint16_t p, uint32_t now, uint8_t *timing)
         *timing = 0xff;
         return (uint8_t)(--pit2_reads ? pit2_latch : pit2_latch >> 8);
     case 0x60: case 0x64:
+#ifndef RT_LIVE
+        *timing = 0xff;                 /* sync builds: the reference's keys are input (gate 6) */
+#endif
         return kbd_in(p);
     case 0x61:
         *timing = (uint8_t)(0x10 | (p61 & 1 ? 0x20 : 0));

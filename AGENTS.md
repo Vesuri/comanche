@@ -2,15 +2,15 @@
 
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
-harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–11 of the plan
-(`docs/port-plan.md`) are done. The disks are inventoried (`make inspect`). The patched
+harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–12 of the plan
+(`docs/port-plan.md`) are done and step 13 is in progress. The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
 measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
 68030/AGA/8 MB target. P0 imported X-Wing's translator, runtime and harness; the 386
 front end, back end and runtime written after them have replaced X-Wing's, which are
-retired. P1's reference loop reaches eleven milestones from
+retired. P1's reference loop reaches twelve milestones from
 boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
 static map agrees with their traces, maps the extender and the surface, and freezes the
 sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode
@@ -26,6 +26,8 @@ the game without the reference, on the host and on the 68030 model (`make t-live
 reference's logo (`make smoke`). The first target profile is measured, and the VGA model's direct path and the flags at
 the poll points cut its costs (`docs/feasibility.md`). The keyboard reaches the game
 through port 60h and IRQ1, and the music and the Sound Blaster stream play on Paula.
+Step 13's lockstep is clean over all twelve milestones, keys included (`make t-host386`);
+the owner's recorded routes are open.
 Read `docs/open-work.md` first.
 
 ## Rules

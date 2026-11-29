@@ -20,12 +20,13 @@ The tracer's map features are `tools/patches/dosbox-x-com-map.patch`:
 
 ## Coverage
 
-MEASURED on the corpus, 11 milestones from boot to flight, against the 387,591-byte root:
+MEASURED on the corpus, 12 milestones from boot to flight and the radar display (F2),
+against the 387,591-byte root:
 
 | Pass | Decoded bytes | Executed bytes |
 |---|---|---|
-| Static seeds only: the entries, the protected-mode entry, the IDT's 256 gates and `annotations/entries.csv` | 99,515 | — |
-| Static and traced starts | 119,076 | 72,317 |
+| Static seeds only: the entries, the protected-mode entry, the IDT's 256 gates and `annotations/entries.csv` | 105,686 | — |
+| Static and traced starts | 121,523 | 72,423 |
 
 The static descent reaches 80% of the executed instruction starts alone. It follows:
 - fall-through and direct transfers;
@@ -35,11 +36,27 @@ The static descent reaches 80% of the executed instruction starts alone. It foll
 - code pointers stored as immediates, to a fixpoint.
 
 `annotations/entries.csv` seeds code that neither a trace nor a gate of the last
-protected-mode snapshot reaches, in its mode; such a seed is no gate and adds no poll point.
-Its one row is the early IDT's IRQ1 stub at (root, 309Ch), `int 41h; iretd`: until
+protected-mode snapshot reaches, in its mode; such a seed is no gate, though the loops of
+the code it reaches are loop heads like any others. Its first row is the early IDT's IRQ1
+stub at (root, 309Ch), `int 41h; iretd`: until
 (root, 30FDh) installs the game's keyboard handler, gate 09h leads there, and INT 41h's
 gate (root, 0E00h) reflects the interrupt to real mode's `int 09h`, the BIOS's handler
 (the live runtime's keyboard, [translator design](translator-design.md#comanches-runtime-p5)).
+The other nine are the entries of three code-pointer tables whose index range the code
+bounds, which no milestone reaches (DERIVED, each row's reason). An untraced entry of
+such a table was a stop in play: F2's radar at (root, 8FA0h), now in the m12 route,
+stopped the A1200 image. Each is a `call reg` loaded from `[index*4+table]`:
+- the left display's routine (root, 0EF2Ah, 0EF67h), indexed by the mode F1–F6 select
+  (0–5): F4, F5 and F6's routines;
+- the weapon's routine (root, 1AAB7h), indexed by the weapon (0–5, stepped with wraps):
+  weapons 0 and 5;
+- an object type's routine (root, 081D5h), indexed by a type stored only below 0Ah:
+  types 4, 5, 8 and 9.
+
+`tools/table_survey.py` lists every indirect site fed by such a table load. After these
+rows its other undecoded entries are dwords past the tables (zeros and data), so no
+further bounded table has an undecoded entry (DERIVED); the other indirect sites take
+targets set at run time, which only routes cover.
 
 Agreement (`tools/sweep.py`, MAP PASS):
 - every traced start is a decoded start in its traced mode, and no executed byte is
@@ -50,7 +67,7 @@ Agreement (`tools/sweep.py`, MAP PASS):
   callbacks and BIOS at C0000h and above, the XMS entry at C4000h among them.
 
 The static map has 373 indirect sites (`tmp/map/indirect.csv`, with their traced targets),
-48 mode switches and 569 loop heads.
+48 mode switches and 578 loop heads.
 
 ## The extender
 
@@ -74,22 +91,22 @@ MEASURED (traces) and DERIVED (decoded code). The game is its own DOS extender, 
 MEASURED, corpus totals (`tools/surface.py`, SURFACE PASS):
 - every traced port access comes from a decoded `in`/`out` with the same immediate port;
 - every traced software interrupt comes from a decoded `int` with the same vector;
-- 92 static `int` sites, 30 of them traced; 229 port sites, 209 of them traced.
+- 93 static `int` sites, 30 of them traced; 229 port sites, 209 of them traced.
 
 | Vector | Mode | Kind | Count | Handler |
 |---|---|---|---|---|
-| 08h | real | hardware / INT | 143 / 10 | (root, 1620h), BIOS |
-| 08h | pm32 | hardware | 14,823 | (root, 3098h), (root, 3530h) |
-| 09h | pm32 | hardware | 124 | (root, 3390h) |
-| 0Fh | real / pm32 | hardware | 1 / 1,095 | (root, 16B0h) / (root, 38A0h) |
-| 10h, 1Ch, 2Fh | real | INT | 142, 21, 22 | BIOS, DOS |
-| 21h | real | INT | 3,132 | DOS |
-| 21h, 22h | pm32 | INT | 3,055, 10 | the reflector (above) |
-| 31h, 32h, 40h | pm32 | INT | 3,055, 10, 10 | the 16-bit gates |
+| 08h | real | hardware / INT | 160 / 11 | (root, 1620h), BIOS |
+| 08h | pm32 | hardware | 16,719 | (root, 3098h), (root, 3530h) |
+| 09h | pm32 | hardware | 198 | (root, 3390h) |
+| 0Fh | real / pm32 | hardware | 1 / 1,226 | (root, 16B0h) / (root, 38A0h) |
+| 10h, 1Ch, 2Fh | real | INT | 155, 23, 24 | BIOS, DOS |
+| 21h | real | INT | 3,547 | DOS |
+| 21h, 22h | pm32 | INT | 3,463, 11 | the reflector (above) |
+| 31h, 32h, 40h | pm32 | INT | 3,463, 11, 11 | the 16-bit gates |
 
 | Device | Ports |
 |---|---|
-| VGA | 3C0h, 3C4h/3C5h, 3C8h/3C9h, 3CEh/3CFh, 3D4h/3D5h, 3DAh (115.9 M reads: the retrace polls) |
+| VGA | 3C0h, 3C4h/3C5h, 3C8h/3C9h, 3CEh/3CFh, 3D4h/3D5h, 3DAh (127.8 M reads: the retrace polls) |
 | AdLib OPL | 388h/389h |
 | Sound Blaster | 226h, 22Ah, 22Ch, 22Eh |
 | DMA channel 1 | 02h, 03h, 0Ah–0Ch, page 83h |
@@ -97,7 +114,7 @@ MEASURED, corpus totals (`tools/surface.py`, SURFACE PASS):
 | keyboard, gameport | 60h; 201h |
 
 The MPU-401 is not reached with this configuration. VGA memory is reached from 165 sites
-(116.0 M writes, 2.7 M reads), all in 32-bit code, listed in `tmp/map/vga-sites.csv`
+(130.8 M writes, 3.3 M reads), all in 32-bit code, listed in `tmp/map/vga-sites.csv`
 (the map fails on a site that is not a decoded instruction): 86 byte `mov`s and 79 string
 operations (45 16-bit `stos`, 9 byte and 8 dword `rep movs`, 6 byte `movs`, 5 byte
 `rep stos`, 4 byte `stos`, 2 word `rep movs`). The generated code reaches the window only
@@ -118,13 +135,13 @@ The target's 8 MB covers this (design).
 
 MEASURED (`tools/code_writes.py`, CODE WRITES PASS). Each write into an executed
 instruction's bytes is classed as:
-- the LZEXE stub's unpack: 71,183 bytes;
+- the LZEXE stub's unpack: 71,289 bytes;
 - DOS or BIOS: none;
 - inside an `annotations/self-modifying.csv` region: 1,134 bytes in 433 instructions, all
   of them immediates or displacements (no opcode or ModRM byte is written).
 
 Every other write by the game into an executed instruction fails the check. Game writes
-beside executed instructions are data: 141,237 bytes.
+beside executed instructions are data: 141,239 bytes.
 
 | Region | What is written |
 |---|---|
@@ -159,20 +176,22 @@ corpus is the LZEXE stub's copy, during the unpack.
 The sync set (port plan F1, `tools/sweep.py sync_points`) is derived from the static map, so
 that traces found later cannot change it. It holds:
 - every loop head of the decoded root: the target of a backward direct branch in the
-  same mode, excluding indirect, switch and table sites (569);
+  same mode, excluding indirect, switch and table sites (578);
 - every mode switch (48);
 - every IDT gate entry (49 distinct).
 
-That makes 666 points, written as `tmp/map/poll-points.csv` in the tracer's `COM_POLLS`
+That makes 675 points, written as `tmp/map/poll-points.csv` in the tracer's `COM_POLLS`
 format. Their fingerprint is frozen in `manifest/sync-set.txt`:
-`polls=6aa834ccb816802d`, the tracer's FNV-1a over that file. `make map` fails on any
+`polls=b6f64931d8832648`, the tracer's FNV-1a over that file (re-frozen once in step 13
+for the loops of the radar display's code, which only the F2 route reaches, and of the
+nine table entries above). `make map` fails on any
 difference. `tools/sweep.py --freeze` records a deliberate change, batched with others, and
 every host reference is then re-recorded.
 
 The control is the tracer under the gate (`pc_run.py --polls tmp/map/poll-points.csv`),
 which takes hardware interrupts only at these points:
 - it reports the same `polls=` digest;
-- it runs the m11 route from boot to flight;
-- it takes 1,967 interrupts there (MEASURED).
+- it runs the m11 route from boot to flight, and m12's on to the radar display;
+- it takes 1,967 interrupts in m11 and 2,118 in m12 (MEASURED, `make host-ref`).
 
 The translator's poll points (P3, P4) are this set.

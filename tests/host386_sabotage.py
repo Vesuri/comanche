@@ -49,6 +49,10 @@ PLANTS = [
     ("OPL_TIMER", "the OPL's timer 1 never runs out (devices386.c opl_data)", "m02-logo", "timed bits", []),
     ("own_bda", "the BIOS data area treated as DOSBox-X's own (the --boot read watch)", "m01-boot",
      "own byte", BOOT + ["--own-extra", "400-4FF"]),
+    ("KBD_BREAK", "every port 60h byte of the reference read as a break (ports386.c port_in)",
+     "m07-pilots", "", []),
+    ("anchor", "the first snapshot after the keys counted from the last key's make code",
+     "m08-main-menu", "m08-main-menu-1", ["--plant-anchor"]),
 ]
 
 

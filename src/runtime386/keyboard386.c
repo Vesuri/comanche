@@ -1,7 +1,9 @@
 /* The BIOS's INT 09h adapted from X-Wing src/runtime/input.c at 7d52e3c (docs/upstream.md). */
 /* The keyboard as the reference machine presents it (step 12, live builds): the
  * keyboard controller's output buffer at port 60h with its IRQ1, its status at 64h, and
- * the BIOS's INT 09h for a byte that comes before the game takes the vector over.
+ * the BIOS's INT 09h for a byte that comes before the game takes the vector over. Sync
+ * builds take 60h and 64h from the reference as input (devices386.c dev_in: every bit
+ * timed), the keys of gate 6's milestones.
  *
  * The controller: the platform posts set 1 scan codes (rt_key, from its interrupt): a
  * make code, its break with bit 7, an E0-prefixed key as two bytes. It holds one byte;
@@ -67,9 +69,6 @@ int dev_kbd_due(void)
 
 uint8_t kbd_in(uint16_t p)
 {
-#ifndef RT_LIVE
-    rt_stop("a keyboard read in a sync build (milestones with keys are P6's)", p, 0);
-#endif
     if (p == 0x64) {
         return (uint8_t)(0x1c | kbd_full);
     }

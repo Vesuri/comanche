@@ -21,6 +21,16 @@ first difference. Checked:
 - no direct access to the VGA window by generated code (only the runtime's VGA routines
   reach the planes), and the run ends at the last snapshot (a stop or the end of the
   reference's events fails).
+
+Milestones with keys (gate 6): the keys arrive as the reference's IRQ1s and port 60h
+reads like any other interrupt and port. The reference counts the first snapshot's
+visits from the last key's release, an emulated instant the replay cannot see; the run
+counts them from the release's IRQ1 (replay386.c's cursor `irq` past the reference's
+last IRQ1 row before the snapshot) and compares at each of the last KEY_SLACK + 1 counts, the
+release-to-IRQ1 visits being the difference (printed). A menu's poll loop keeps its
+state for many visits, so the first match may come early; later snapshots count exactly
+from it, and the second catches a misplaced count (MEASURED: the plant counting from the
+last key's make code passes m08-main-menu-0 and fails m08-main-menu-1).
 """
 
 from __future__ import annotations
@@ -48,6 +58,7 @@ STACK_TOP = 0x00f00000
 MAP_END = 0x04000000
 GUEST_BYTES = 0x400000
 SITES = {"entry": 0x9BC, "pm": 0x2D38, "frame": 0x17408, "keys": 0x1A252}
+KEY_SLACK = 8               # site visits allowed between a key's release and its IRQ1
 CR0_386 = 0x7FFFFFF0        # MEASURED: DOSBox-X's 386 reads CR0 with bits 4-30 set
 # --boot (src/runtime386/load386.c): DOSBox-X's own memory at the entry, which the loader
 # leaves zero. The game must never read a byte of these it has not written itself; the
@@ -114,6 +125,8 @@ class Reference:
         if not self.trace.exists():
             raise SystemExit(f"HOST386 FAIL: no host reference {self.run} (make host-ref)")
         self.services, self.irqs, self.snaps = [], [], []
+        self.irq_icounts: list[int] = []        # per interrupt row
+        self.snap_icounts: dict[str, int] = {}
         with gzip.open(self.trace / "events.csv.gz", "rt") as f:
             for row in csv.DictReader(f):
                 kind = row["kind"]
@@ -125,8 +138,10 @@ class Reference:
                 elif kind == "irq":
                     vec, svc, hits = row["detail"].split()
                     self.irqs.append((int(svc[4:]), int(row["offset"], 16), int(hits[5:]), int(vec, 16)))
+                    self.irq_icounts.append(int(row["icount"]))
                 elif kind == "snapshot":
                     self.snaps.append(row["detail"])
+                    self.snap_icounts[row["detail"]] = int(row["icount"])
         self.ports = [(int(r["service"]), int(r["port"], 16), int(r["width"]), int(r["value"], 16),
                        int(r["repeat"])) for r in csv.DictReader((self.trace / "port-reads.csv").open())]
         self.retrace = [(int(r["service"]), int(r["value"]), int(r["repeat"]))
@@ -140,16 +155,24 @@ def regs_of(snap: Path) -> dict[str, str]:
     return dict(kv.split("=") for kv in (snap / "regs.txt").read_text().split())
 
 
-def triggers(milestone: str) -> list[tuple[str, int, int]]:
-    """The milestone's snapshots: (name, site offset, visits after the previous one)."""
+def keyed(milestone: str) -> bool:
+    """Whether the milestone's run has keys (its own or those of its `after` chain)."""
+    with MILESTONES.open() as f:
+        rows = {r["name"]: r for r in csv.DictReader(f)}
+    row = rows[milestone]
+    return bool(row["keys"]) or bool(row["after"] and keyed(row["after"]))
+
+
+def triggers(milestone: str) -> list[tuple[str, int, int, bool]]:
+    """The milestone's snapshots: (name, site offset, visits after the previous one, whether
+    counted from the last key's release)."""
     with MILESTONES.open() as f:
         row = {r["name"]: r for r in csv.DictReader(f)}[milestone]
-    if row["keys"] or row["after"]:
-        raise SystemExit("HOST386 FAIL: milestones with keys are P6's")
     out = []
     for k, tok in enumerate(row["snapshots"].split()):
         site, _, n = tok.partition("#")
-        out.append((f"{milestone}-{k}", SITES.get(site, None) or int(site.split("+")[1], 16), int(n or 1)))
+        out.append((f"{milestone}-{k}", SITES.get(site, None) or int(site.split("+")[1], 16), int(n or 1),
+                    k == 0 and keyed(milestone)))
     return out
 
 
@@ -178,6 +201,7 @@ class Host:
         self.own = list(DOSBOX_OWN)
         self.own_written: set[int] = set()
         self.native: set[str] = set()           # platform calls the image implements itself
+        self.plant_anchor = False               # --plant-anchor (tests/host386_sabotage.py)
 
     def in_own(self, a: int) -> bool:
         return any(lo <= a <= hi for lo, hi, _ in self.own)
@@ -445,13 +469,33 @@ class Host:
         """A visit of a schedule site: the next snapshot at its count."""
         if not self.pending or self.pending[0][1] != off:
             return
-        self.visits += 1
         name, _, n = self.pending[0][:3]
-        if self.visits == n:
+        after_keys = self.pending[0][3:] == (True,)
+        if after_keys:
+            rows = (self.u32(self.irq_cursor) - REPLAY - 16) // 16
+            if not 0 <= rows <= len(self.ref.irqs):
+                self.fail(f"replay386.c's interrupt cursor reads row {rows} of {len(self.ref.irqs)}")
+                return
+            if rows < self.irq1_anchor:
+                return
+            self.visits += 1
+            if self.visits < n - KEY_SLACK:
+                return
+            problems = self.compare_snapshot(name)
+            if problems and self.visits < n:
+                return
+            note = f" (equal {n - self.visits} visits before the count from the release's IRQ1)" \
+                if not problems else ""
+        else:
+            self.visits += 1
+            if self.visits != n:
+                return
+            problems = self.compare_snapshot(name)
+            note = ""
+        if True:
             self.visits = 0
             self.pending.pop(0)
-            problems = self.compare_snapshot(name)
-            status = "ok" if not problems else "FAIL " + "; ".join(problems)
+            status = "ok" + note if not problems else "FAIL " + "; ".join(problems)
             print(f"snapshot {name}: {status}", flush=True)
             if problems:
                 self.fail(f"snapshot {name} differs")
@@ -471,6 +515,16 @@ class Host:
         loaded = self.elf.sym("host_loaded") if self.boot else None
         self.pending = list(trig)
         self.visits = 0
+        if trig and trig[0][3:] == (True,):
+            first = self.ref.snap_icounts[trig[0][0]]
+            rows = [k for k, (r, i) in enumerate(zip(self.ref.irqs, self.ref.irq_icounts))
+                    if r[3] == 0x09 and i < first]
+            if not rows:
+                raise SystemExit(f"HOST386 FAIL {milestone}: keys but no IRQ1 before {trig[0][0]}")
+            self.irq1_anchor = rows[-1] + 1     # the release's row taken
+            if self.plant_anchor and len(rows) > 1:
+                self.irq1_anchor = rows[-2] + 1 # tests/host386_sabotage.py: from the make code
+            self.irq_cursor = self.elf.sym("irq")
         sites = {self.leaders[t[1]]: t[1] for t in trig}
 
         @U.CODE_CB
@@ -571,7 +625,38 @@ class Host:
         return 0
 
 
+def run_all(jobs: int, extra: list[str]) -> int:
+    """Gate 6: every milestone of reference/milestones.csv, each its own run from the
+    entry (the longest, m06-attract-second, 213 s on the host, MEASURED), JOBS at a time;
+    the logs in tmp/test/host386/."""
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+    with MILESTONES.open() as f:
+        names = [r["name"] for r in csv.DictReader(f)]
+    logs = REPO / "tmp/test/host386"
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def one(m: str) -> tuple[str, int, str]:
+        log = logs / f"{m}.log"
+        with log.open("w") as out:
+            r = subprocess.run([sys.executable, __file__, m, *extra], stdout=out, stderr=subprocess.STDOUT)
+        lines = log.read_text().splitlines()
+        return m, r.returncode, "\n".join(lines[-12:] if r.returncode else lines[-2:])
+    failed = []
+    with ThreadPoolExecutor(jobs) as ex:
+        for m, code, tail in ex.map(one, names):
+            print(tail, flush=True)
+            if code:
+                failed.append(m)
+    print(f"HOST386 {'FAIL' if failed else 'PASS'}: {len(names) - len(failed)} of {len(names)} milestones"
+          + (f"; failed {' '.join(failed)} (tmp/test/host386/)" if failed else ""))
+    return 1 if failed else 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--all"]:
+        import os
+        return run_all(int(os.environ.get("JOBS", "4")), sys.argv[2:])
     ap = argparse.ArgumentParser()
     ap.add_argument("milestone", nargs="?", default="m01-boot")
     ap.add_argument("--limit", type=float, default=3600, help="host seconds")
@@ -582,10 +667,13 @@ def main() -> int:
                     help="start from the runtime's DOS loader, checked against m01-boot-0")
     ap.add_argument("--own-extra", action="append", default=[],
                     help="LO-HI linear: also treat as DOSBox-X's own (a planted mask)")
+    ap.add_argument("--plant-anchor", action="store_true",
+                    help="count the first snapshot after keys from the last key's make code (a plant)")
     args = ap.parse_args()
     h = Host(Reference(args.milestone), args.verbose, args.elf)
     h.watch = [tuple(int(x, 16) for x in w.split("-")) for w in args.watch]
     h.boot = args.boot
+    h.plant_anchor = args.plant_anchor
     h.own += [(*(int(x, 16) for x in w.split("-")), "planted") for w in args.own_extra]
     return h.run(args.milestone, args.limit)
 

@@ -10,3 +10,4 @@ m08-main-menu,m07-pilots,keys#500000=up keys#500000=up keys#500000=enter,keys#50
 m09-briefing,m08-main-menu,keys#500000=enter keys#500000=enter keys#500000=enter,keys#500000 keys#100000,90,12,
 m10-mission-start,m09-briefing,keys#500000=enter,frame#60 frame#30,120,12,COMANCHE.NAM
 m11-flight,m10-mission-start,frame#60=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#4=e frame#60=up/20000000 frame#20=space/3000000 frame#10=space/3000000,frame#30 frame#60,180,12,
+m12-flight-f2,m11-flight,frame#60=f2,frame#60 frame#30,240,12,

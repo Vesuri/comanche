@@ -60,6 +60,11 @@ uint32_t port_in(uint16_t p, int width)
         return replay_retrace();
     }
     uint32_t v = replay_port(p, width);
+#ifdef PLANT_KBD_BREAK
+    if (p == 0x60) {
+        v |= 0x80;                      /* tests/host386_sabotage.py: every key read as released */
+    }
+#endif
     uint8_t timing, m = model_in(p, 0, &timing);
     if ((m ^ (uint8_t)v) & ~timing) {
         rt_stop("a port read differs from the model outside its timed bits "

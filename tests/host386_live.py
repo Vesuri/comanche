@@ -196,7 +196,7 @@ class LiveHost(H.Host):
     def at_site(self, off: int) -> None:
         if self.release:
             return
-        if self.pending and len(self.pending[0]) == 4 and self.pending[0][1] == off:
+        if self.pending and self.pending[0][0].startswith("key ") and self.pending[0][1] == off:
             self.visits += 1
             name, _, n, scan = self.pending[0]
             if self.visits == n:

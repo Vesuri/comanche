@@ -26,11 +26,13 @@ help:
 	@echo 'make map-corpus     gate 2: the milestones kept as traces with the frame-counter read watch'
 	@echo 'make map            gate 2: static map, code writes and surface against the corpus; MAP PASS'
 	@echo 'make map-sabotage   every planted defect of make map must be caught'
-	@echo 'make host-ref       gate 5: the host references m01-m04 (poll points, port reads); pinned'
+	@echo 'make host-ref       gates 5 and 6: the host references m01-m12 (poll points, port reads); pinned'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make gen386         translate the root -> build/gen/root386.s, assembled and audited'
 	@echo 'make test           decoder, x86 and 68020 differentials, the program, unit tests'
 	@echo 'make test-sabotage  every planted defect of make test must be caught'
+	@echo 'make t-host386      gates 5 and 6: the lockstep against them, every milestone from the entry'
+	@echo 'make t-sab-host386  its planted runtimes and harness plants must each be caught'
 	@echo 'make t-load386      the DOS loader: m01-m04 from COMANCHE.EXE, its entry against m01-boot-0'
 	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04 and with keys to m08'
 	@echo 'make t-sab-live386  its planted runtimes must each be caught'
@@ -122,7 +124,8 @@ map-corpus:
 		--jobs $(JOBS) --read-watch COMANCHE.EXE+1b66c:12'
 # Gate 5's host references (tools/reference.py --host): m01-m04 with interrupts only at the
 # frozen poll points and every port read logged, kept as ref/dosbox/runs/host-m*.
-HOST_MILESTONES = m01-boot m02-logo m03-title m04-attract-external
+HOST_MILESTONES = m01-boot m02-logo m03-title m04-attract-external m05-attract-cockpit \
+	m06-attract-second m07-pilots m08-main-menu m09-briefing m10-mission-start m11-flight m12-flight-f2
 host-ref:
 	@$(ENV) python3 tools/ledger.py run host-ref $(REF_IN) --input manifest/host-milestones.sha256 \
 		--input tmp/map/poll-points.csv -- python3 tools/reference.py --host --jobs $(JOBS) \
@@ -235,12 +238,13 @@ $(H386)/comanche386.elf: $(HOST386_OBJ)
 	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start --gc-sections -Map=$(@:.elf=.map) -o $@ $(HOST386_OBJ)
 host386: gen386
 	@$(MAKE) -s $(H386)/comanche386.elf
-# Gate 5's host lockstep (tests/host386.py) to m04-attract-external, and its plants.
+# Gates 5 and 6, the host lockstep (tests/host386.py) over every milestone, each from the
+# entry, JOBS at a time; and its plants.
 HOST386_IN = $(PROG386_IN) --input src/runtime386 --input src/platform/host \
-	--input tests/host386.py --input tests/uc.py \
-	$(foreach m,m01-boot m02-logo m03-title m04-attract-external,--input ref/dosbox/runs/host-$(m))
+	--input tests/host386.py --input tests/uc.py --input reference/milestones.csv \
+	$(foreach m,$(HOST_MILESTONES),--input ref/dosbox/runs/host-$(m))
 t-host386: host386
-	$(call RUN,host386,sh -c 'for m in m01-boot m02-logo m03-title m04-attract-external; do python3 tests/host386.py $$m || exit 1; done',$(HOST386_IN))
+	$(call RUN,host386,env JOBS=$(JOBS) python3 tests/host386.py --all,$(HOST386_IN))
 t-sab-host386: host386
 	$(call RUN,sabotage-host386,python3 tests/host386_sabotage.py,$(HOST386_IN) --input tests/host386_sabotage.py)
 # Step 12's DOS loader (src/runtime386/load386.c): m01-boot to m04-attract-external from

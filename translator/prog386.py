@@ -137,6 +137,8 @@ class Program:
         self.mode: dict[int, str] = {}
         self.insn: dict[int, Insn] = {}
         self.executed = {off for off, c in enumerate(cls) if c == XSTART}
+        with HLE.open() as f:                   # the hand-optimised routines (D17)
+            self.hle = [r for r in csv.DictReader(f)]
         for off, c in enumerate(cls):
             if c in START:
                 mode = MODES[modes[off]]
@@ -600,6 +602,7 @@ class ProgramExits(L.TestExits):
 
 OUT = REPO / "build/gen"
 AUDIT = REPO / "tests/audit386.csv"
+HLE = REPO / "annotations/hle.csv"
 VERSION = "comanche-gen386 1"
 RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unmapped",
                  "rt_ret_mismatch", "rt_ret_stop", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
@@ -611,7 +614,9 @@ RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unma
 def audit(prog: Program, stats: Counter, text: list[str]) -> int:
     """tests/audit386.csv: a counter above its expectation fails (X-Wing's gen.audit), and
     the exact checks: a poll check at each frozen poll point (tmp/map/poll-points.csv, read
-    again here) and nowhere else, the dispatcher sites, the coverage."""
+    again here) and nowhere else, the dispatcher sites, the coverage and its HLE share
+    (annotations/hle.csv: the root's rows; the generator enters none yet, so a root row
+    fails rather than being left out silently)."""
     with AUDIT.open() as f:
         expected = {r["counter"]: (int(r["expected"]), r["reason"]) for r in csv.DictReader(f)}
     bad = 0
@@ -646,6 +651,13 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
     smc_run = len(prog.executed & prog.smc)
     print(f"coverage: {len(prog.executed)} executed starts, {len(prog.executed & covered)} in blocks"
           f" ({smc_run} of them self-modified: live operands)")
+    root_hle = [r for r in prog.hle if r["module"] != "stub"]
+    in_hle = {o for o in prog.executed for r in root_hle
+              if int(r["first"], 16) <= o <= int(r["last"], 16)}
+    print(f"coverage: HLE share {len(in_hle)} of {len(prog.executed)} executed starts "
+          f"({len(prog.hle)} annotations/hle.csv rows, {len(root_hle)} in the root)")
+    checks.append((not root_hle, f"annotations/hle.csv rows in the root, which the generator does not "
+                                 f"enter yet: {len(root_hle)}"))
     for ok, what in checks:
         print(f"check {'ok  ' if ok else 'FAIL'} {what}")
         bad += not ok
@@ -666,6 +678,7 @@ def main() -> int:
     for f in ("COMANCHE.EXE.cls", "modes.bin", "indirect.csv", "far-refs.csv", "code-writes.csv",
               "poll-points.csv", "vga-sites.csv"):
         h.update((MAP / f).read_bytes())
+    h.update(HLE.read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
                       "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",

@@ -60,8 +60,8 @@ they are for the imported back end, which P4 rewrites; the 386 forms run beside 
   segment of the right type at CPL 0. Segment limits are not checked, as in both
   emulators. Paging, task returns, virtual-8086 mode, privilege changes, LDT selectors
   and null-selector accesses are traps: loud stops the game never reaches.
-- `tests/test_decode386.py`: every decoded start of the map (33,606: 649 real-mode, 469
-  16-bit and 32,488 32-bit protected-mode) and the opcode space at both sizes match
+- `tests/test_decode386.py`: every decoded start of the map (34,117: 649 real-mode, 469
+  16-bit and 32,999 32-bit protected-mode) and the opcode space at both sizes match
   Capstone. Capstone's own deviations are named in the test.
 - `tests/x86_386.py`: the differential against Unicorn's x86-16 engine (real mode) and its
   x86-32 engine (16- and 32-bit protected mode under Comanche's GDT). Its corpora are the
@@ -116,7 +116,9 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   expectation fails) counts spills by guest operation, full-flag materializations,
   dispatcher exits, live operands, VGA sites and trace entries. Its exact checks: a poll
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
-  indirect and non-static far sites, and every executed start of the map in a block.
+  indirect and non-static far sites, every executed start of the map in a block, and no
+  `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
+  gives the HLE share: 0 of 20,225 executed starts, MEASURED).
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
   encodings, boundary cases, blocks), lowered in test mode and run on Unicorn's 68020
   against Unicorn's x86. The port's deviations are counted, not compared (a null
@@ -127,7 +129,7 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   them, by the test's own liveness. `tests/m68k_prog386_sabotage.py`: plants in the
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
-The root's numbers (`make gen386`, MEASURED): 4,613 blocks of 33,115 instructions, 666
+The root's numbers (`make gen386`, MEASURED): 4,762 blocks of 33,613 instructions, 675
 poll checks, 381 dispatcher exits, 435 live operands (the self-modified fields), 331 push
 calls, 73 returns past inline data, 165 VGA sites (86 accesses, 79 string operations) and
 55 trace entries (executed starts nothing static reaches: handlers the game installs at
@@ -208,8 +210,8 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   EOI). No trace runs the stub, so `annotations/entries.csv` seeds it in the map and the
   program; it is no gate, and the sync set is unchanged. Keys posted while the game
   starts wait in the ring for the first protected-mode poll point with IF set (the
-  real-mode start passes one poll point, with IF clear). Sync builds stop at a 60h read:
-  milestones with keys are P6's.
+  real-mode start passes one poll point, with IF clear). Sync builds take 60h and 64h
+  from the reference as input (every bit timed): the keys of gate 6's milestones.
 - `tests/host386_live.py` (`make t-live386`): the live runtime on the host core from the
   loader, with a deterministic clock (`src/platform/host/host386.c`): 2/3 of a PIT tick at
   each poll visit and port read, the reference's rate over m01–m04 (18,301 poll visits and
@@ -355,10 +357,17 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   them on the reference's side of each tick.
 - `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
   references (`make host-ref`): every service event's registers, and at each snapshot
-  the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs m01-boot
-  to m04-attract-external; `tests/host386_sabotage.py` (`make t-sab-host386`) builds six
-  planted runtimes, the loader's four and the device models' five, and plants the
-  loader's read watch once, and needs each caught on its milestone.
+  the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs every
+  milestone, m01-boot to m12-flight-f2, each from the entry, `JOBS` at a time (gates 5
+  and 6; the longest, m06-attract-second, 213 s, MEASURED). In the keyed milestones
+  (m07–m12) the keys are the reference's IRQ1s and 60h reads. The reference counts the
+  first snapshot after the keys from the last key's release, which the replay cannot see:
+  the run counts from the release's IRQ1 (`replay386.c`'s interrupt cursor) and compares
+  at each of the last 9 counts; the later snapshots count exactly from the first.
+  `tests/host386_sabotage.py` (`make t-sab-host386`) builds 21 planted runtimes (among
+  them the loader's four, the device models' five and every 60h byte read as a break) and
+  plants the harness twice (the loader's read watch, a key count from the make code), and
+  needs each caught on its milestone.
 - The DOS loader (`load386.c`, step 12): DOSBox-X's EXEC of COMANCHE.EXE from its shell
   (the environment with the reference's `BLASTER=`, DOSBox-X's MCB chain from 0450h to the
   program, the PSP, the module at 0824h), then the LZEXE 0.91 stub's work natively

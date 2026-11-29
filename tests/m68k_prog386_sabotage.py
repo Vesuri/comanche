@@ -176,7 +176,13 @@ def stray_dispatch(prog):
     prog.liveness()
 
 
-AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch]
+def root_hle(prog):
+    """An annotations/hle.csv row in the root, which the program would leave out."""
+    x = min(prog.executed)
+    prog.hle = prog.hle + [{"module": "root", "first": f"{x:X}", "last": f"{x:X}"}]
+
+
+AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle]
 
 
 def main() -> int:
