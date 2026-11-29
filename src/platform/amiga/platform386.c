@@ -17,8 +17,8 @@
  * The keyboard: the Amiga's keys as PC scan codes (Input.cpp) into the keyboard
  * controller's model (amiga386_scan: port 60h and IRQ1).
  *
- * Not yet here: the sound (the Sound Blaster model's blocks end on time, and nothing
- * plays). */
+ * The sound: Audio.cpp, the OPL's registers through the FM re-hoster and the DSP's
+ * blocks (plat_sb_block) as one stream on Paula. */
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <exec/memory.h>

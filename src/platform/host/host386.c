@@ -78,6 +78,25 @@ uint8_t plat_vga_status_at(uint32_t now)
 {
     return vga_status_at(now);
 }
+
+/* The DSP's blocks, counted for the harness (tests/host386_live.py): blocks, their bytes,
+ * the lowest and highest rate, and the halts (D0h or a reset on a playing block). Nothing
+ * plays. */
+uint32_t host_sb_blocks, host_sb_bytes, host_sb_rate_lo = 0xffffffffu, host_sb_rate_hi, host_sb_halts;
+
+void plat_sb_block(uint32_t linear, uint32_t bytes, uint32_t rate)
+{
+    (void)linear;
+    ++host_sb_blocks;
+    host_sb_bytes += bytes;
+    host_sb_rate_lo = rate < host_sb_rate_lo ? rate : host_sb_rate_lo;
+    host_sb_rate_hi = rate > host_sb_rate_hi ? rate : host_sb_rate_hi;
+}
+
+void plat_sb_halt(uint8_t halted)
+{
+    host_sb_halts += halted;
+}
 #endif
 
 void host_main(void)

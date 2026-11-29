@@ -31,8 +31,25 @@ header; "adapted" in it points here.
 
 Not imported (port plan F10, take less): X-Wing's overlay check, census and seeds tools,
 its sound checks and the FM
-re-hoster (P7 takes SWOTL's, [design](design.md)), the release and WHDLoad tools (P9), the
+re-hoster (the sound is imported at `eecf1ba`, below), the release and WHDLoad tools (P9), the
 Macintosh tools.
+
+## Imported at eecf1ba (the sound)
+
+X-Wing's later commit `eecf1ba` (owner, 2026-11-29: the pin moved for its Sound Blaster
+player), for the sound on Paula. Its FM re-hoster is Secret Weapons of the Luftwaffe's
+(the donor [design](design.md) names) with X-Wing's additive channels; `fm_paula.c` is
+unchanged between `7d52e3c` and `eecf1ba`.
+
+| Path | Treatment |
+|---|---|
+| `src/platform/amiga/fm_paula.{c,h}` | copied; the change below |
+| `tools/fm_check.cpp` | copied; the changes below |
+| `src/platform/amiga/Audio.{cpp,h}` | adapted: no prerendered effects, effect player or cache (`fx_play.*`, `sfx.c`, `fm_effect_run.s` not imported: the game's effects are digital); the Sound Blaster stream on voice 3 for the whole takeover in place of `sb_play.c`'s voice; the runtime's names from `rt386.h` |
+| `src/platform/amiga/sb_stream.{c,h}` | written after `sb_play.{c,h}`: its field accounting, silent loop and Chip blocks; the chunks and restarts replaced by Paula's latch for back-to-back blocks |
+| `tests/test_sb_stream.py` | written after `tests/test_sb_play.py`, with a model of Paula's latch |
+| `amiga/Makefile` | the audio objects (`Audio.o`, `fm_paula.o`, `sb_stream.o`) |
+| `Makefile` | `sound-reference`, `t-fm`, `t-sab-fm` after X-Wing's; `t-sb-stream`, `t-sab-sb-stream` |
 
 ## Local changes
 
@@ -58,10 +75,10 @@ Macintosh tools.
 | `src/runtime/dos.c` | the EMMXXXX0 device and the AX=4B03h driver load removed; any EXEC is a named stop | no EMS, no driver |
 | `src/runtime/rt_entry.s` | the EMS guards, the effect-capture and effect-start HLE entries, the copy-protection HLE entry and the OPL capture path removed | modules not imported |
 | `src/runtime/snapshot.c`, `platform.h` | the EMS and effect fields and `plat_sfx_*` removed | modules not imported |
-| `src/platform/amiga/Comanche.cpp` | the Audio calls removed | audio arrives in P7 |
+| `src/platform/amiga/Comanche.cpp` | the Audio calls removed; back at `eecf1ba`'s places, `Audio::service` in the field task after `amiga386_field` | the sound on Paula |
 | `src/platform/amiga/amiga_platform.c` | the effect capture removed; the guest block without the EMS store; the empty image: with no dispatch row the takeover stays live `EMPTY_FIELDS` (200) fields and hands back; no image links it since step 12's A1200 image | as Wing Commander 2's P0 empty-image smoke |
 | `src/platform/host/host.{c,s}` | `plat_sfx_*` stubs removed; no EMS store | modules not imported |
-| `amiga/Makefile` | the audio objects and the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | audio arrives in P7; `make smoke-sabotage` |
+| `amiga/Makefile` | the `Audio::verticalBlank` audit removed; `EXTRA_CCFLAGS` for planted builds | `make smoke-sabotage` |
 | `amiga/Makefile` | `replay386`: the 386 runtime's replay image, planted with `O386`, `OUT386` and `PLANT386` | gate 5 on the 68030 model |
 | `amiga/Makefile` | `live386`; the main image on the 386 runtime (`platform386.c`, `clock386.c`, `src/runtime386` with `RT_LIVE`, `root386.s`, `COM_386`), the sync and replay variants removed | step 12 |
 | `src/platform/amiga/Comanche.cpp`, `Input.cpp` | `COM_386`: the field task calls `amiga386_field`, keys go to `amiga386_scan`; `PLANT_PALETTE` | step 12, `make smoke-sabotage` |
@@ -89,6 +106,9 @@ Macintosh tools.
 | `translator/irq.py` | a flags op marks only `ref_written` flags unknown | the IR's new flag sets |
 | `translator/check.py`, `tests/test_guards.py` | files with the `comanche-gen386` header (`root386.s`) are left out of the generated-file check and its plants | gen386 writes into the same `build/gen`; its hash header and audit check it |
 | `tools/surface.py` | `tmp/map/vga-sites.csv`, a VGA site not a decoded instruction fails | gate 5: the VGA sites' lowering |
+| `src/platform/amiga/fm_paula.c` (`eecf1ba`) | the chip's tremolo on the level of an operator with AM and its vibrato on the carrier's pitch, at the field's middle from the chip samples since `fm_init` | the game sets deep tremolo and vibrato (BDh C0h); the level missed 95% at m02-logo without them |
+| `tools/fm_check.cpp` (`eecf1ba`) | deep tremolo no longer excludes a channel from the pitch measure (deep vibrato still does); a channel with no autocorrelation peak of 0.9 at any lag is aperiodic, not measured; a run with no measured pitch passes on its level | the re-hoster follows the tremolo; Comanche's low percussive notes are not periodic within three periods |
+| `tools/reference.py` | `--opl` passed to every run (`trace/opl.csv`) | the sound references |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
@@ -131,5 +151,4 @@ and tests adapted from Wing Commander 2's `tools/install-data` at `cbcc6b6`.
 | The lockstep and replay harnesses' EMS, overlay, effect-capture and protection parts (`tests/host_run.py` and its helpers) | step 12, retired with X-Wing's back end | gate 5's harnesses are new (`tests/host386.py`, `amiga_replay386.py`); these still serve the old smoke image |
 | X-Wing's back end (`lower.py`, `emit.py`, `gen.py`, `cfg.py`, `smc.py`: the EMS lowering, `DRVSEG`, the byte-reversed contract) | step 12, retired when the A1200 image and `make smoke` move onto the 386 runtime | the 386 back end translates the real-mode and 16-bit parts too (`prog386.py`); X-Wing's still builds the smoke image and runs its synthetic corpora in `make test` |
 | Wing Commander 2's later harness fixes: C memory hooks and the stop at the first problem (`e3f0f07`), stream replay rows (`dfd3db4`) | step 12, retired with the harnesses they change | both edit `tests/host_run.py` and `tests/amiga_replay.*`, which gate 5 replaced |
-| Wing Commander 2's Sound Blaster DSP/DMA/IRQ 7 model (`d8c9860`) | P7 | the owner's sound decision; nothing plays before then |
 | X-Wing's forms and blocks corpora (`tests/x86_diff.py`, `m68k_diff.py`, `m68k_blocks.py`), the program and walk sabotage plants | step 12, with X-Wing's back end above | they lower through X-Wing's back end; gates 3 and 4 are `tests/x86_386.py`, `m68k_386.py` and `m68k_prog386.py` |

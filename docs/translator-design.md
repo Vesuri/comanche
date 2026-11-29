@@ -29,7 +29,7 @@ what this port keeps or changes. Changes the owner decided are in [design](desig
 | D7 | Indirect transfers | Compare chains over known targets; dispatch table; unknown stops | Kept; the seeds come from Comanche's static map (P2), the gate setters' handlers and the inline-string callees included. P4: chains over each site's traced targets, then the dispatcher (`rt_dispatch_*`, audited) and the leader table |
 | D8 | Interrupts | Asynchronous IRQ0 at the CIA-B tick when IF is set, proved disjoint by `translator/irq.py`; sync points in sync builds only | Changed (owner, 2026-11-20): every build takes interrupts at the frozen poll points only, as the reference is recorded; the CIA tick posts IRQ0. The handlers are the protected-mode IDT gates and the real-mode reflector mapped in P2. Asynchronous delivery is step 16's, if priced ([below](#comanches-runtime-p5)) |
 | D9 | Display | The code that writes A000h and the per-frame call found in P2; Kalms c2p into two Chip bitmaps | Changed: the frame boundary is the page flip at (root, 17411h–174A3h) (MEASURED); the game copies a finished system-memory frame to unchained VGA at (root, 0939Fh) and (root, 09435h), which c2p replaces ([feasibility](feasibility.md#where-the-time-goes-open-work-4a-4e)). Settled in P2 |
-| D10 | Sound | `ADLIB.IMS` translated for music and FM effects; additive channels re-hosted; Sound Blaster PCM through a DSP/DMA/IRQ model | Changed: the game's own OPL code (388h) re-hosted to Paula with SWOTL's re-hoster, and Sound Blaster digital effects through Wing Commander 2's DSP/DMA/IRQ 7 model (owner, 2026-11-19). Neither is imported in P0: X-Wing's audio is left out until P7 |
+| D10 | Sound | `ADLIB.IMS` translated for music and FM effects; additive channels re-hosted; Sound Blaster PCM through a DSP/DMA/IRQ model | Changed: the game's own OPL code (388h) re-hosted to Paula with SWOTL's re-hoster (X-Wing's copy at `eecf1ba`, with the chip's tremolo and vibrato), and Sound Blaster digital sound through Wing Commander 2's DSP/DMA/IRQ 7 model as one stream on Paula (owner, 2026-11-19; [below](#comanches-runtime-p5)). No prerendered effects: the game's effects are digital |
 | D11 | Strings | IR loops; REP fast paths when DF and range are provable | Kept; the IR's count and index registers follow the address size (CX or ECX, SI/DI or ESI/EDI; P3), the fast paths wait for the performance phase (step 16). Program mode (step 12): DF is 0 (MEASURED: no `std` in the program), so string ops run forward with no DF test; a `std` fails the build, a POPF or IRET image with DF set is a trap site and the runtime stops on any other (`translator/prog386.py`) |
 | D12 | Translator language | Python | Kept |
 | D13 | Decoder | Own, cross-checked with Capstone; the 80186 forms decoded, 186+ others raise | Changed (P3): a 386 decoder beside X-Wing's, by code size (16 or 32): 66h/67h, FS/GS, SIB and the 0Fh forms the map holds; the 386 forms the map does not hold raise ([below](#comanches-front-end-p3)) |
@@ -239,9 +239,9 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   m02-logo with `--boot-key enter`, a key posted at the entry: it reaches the BIOS's INT
   09h through the stub and the reflector, and the BDA's buffer must then hold its word
   alone (1C0Dh).
-  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches eight plants: the IRQ 7
+  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches nine plants: the IRQ 7
   handler's EOI ignored (m03-title), the divisor never given to the platform, a block's
-  end never requesting IRQ 7, the retrace bit never set, `set_flags_word` not re-arming
+  end never requesting IRQ 7, the DSP's blocks never reaching the platform, the retrace bit never set, `set_flags_word` not re-arming
   `G_IRQ`, a byte in port 60h never requesting IRQ1 (m07-pilots), an E0-prefixed key's
   code wrong (m08-main-menu: up as down) and the BIOS's INT 09h buffering no key. The PIC's mask, IF at a poll
   point with an interrupt due and held IRQ0 periods are not exercised on the host and
@@ -278,9 +278,66 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
   argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
   and needs both events in the controller and both bytes taken as IRQ1 (MEASURED: the
-  game leaves the logo for a still). `tests/amiga_smoke386_sabotage.py` plants the
-  stride ignored, the DAC cut to 5 bits, the guest returning at once and the keys never
-  reaching the controller. Nothing plays yet.
+  game leaves the logo for a still). It also needs the sound below to play. `tests/amiga_smoke386_sabotage.py` plants the
+  stride ignored, the DAC cut to 5 bits, the guest returning at once, the keys never
+  reaching the controller, and three sound faults (below).
+- The sound on Paula (D10; the A1200 image, `src/platform/amiga/Audio.cpp`, after
+  X-Wing's at `eecf1ba`). The game writes its AdLib music to the OPL at 388h/389h from
+  (root, 2DCA7h): melodic channels 0–7, no rhythm mode, waveforms 0 and 1, BDh always
+  C0h, deep tremolo and vibrato (MEASURED over the four sound references,
+  `make sound-reference`: `tools/reference.py --opl` of m02-logo, m04-attract-external,
+  m06-attract-second and m11-flight). Its Sound Blaster sound is one stream: every DSP
+  block is 2,048 bytes at time constant A6h (about 11,111 Hz) from two buffers in turn
+  (linear 0BBBAh and 0C3BAh, DMA mode 49h), each started by the IRQ 7 handler at
+  (root, 38A0h) as the one before ends (MEASURED in the map corpus's port logs; D0h only
+  to stop, no D4h).
+  - The runtime keeps the OPL's register file and each channel's key-on edges
+    (`devices386.c` `rt_opl`, `rt_opl_keyon`) and the DSP's speaker (`rt_sb_speaker`). In
+    live builds each DSP 14h hands its block to the platform (`plat_sb_block`: the DMA
+    address, the length, the time constant's rate), and D0h or a reset on a playing block
+    halts it (`plat_sb_halt`); a block whose length is not DMA channel 1's count stops.
+    The host's live run counts the blocks: each ends (IRQ 7), is halted or still plays,
+    all 2,048 bytes at 11,111 Hz (`tests/host386_live.py`; at m02-logo 12 blocks, 10
+    ends, 1 halt; MEASURED); its plant drops them.
+  - The music: the FM re-hoster (`src/platform/amiga/fm_paula.c`, Secret Weapons of the
+    Luftwaffe's through X-Wing's copy, which re-hosts additive channels) turns the
+    register file into commands for voices 0–2 once a field in the field task; the
+    vertical blank stages them. Changed for Comanche: the chip's LFOs at the field's
+    middle, the tremolo (210 steps every 64 chip samples, depth BDh bit 7) on the level of
+    an operator with AM, and the vibrato (8 steps every 1,024, depth bit 6) on the
+    carrier's pitch, from the chip samples since `fm_init`. `make t-fm` runs it on the
+    sound references against Nuked OPL (`tools/fm_check.cpp`, X-Wing's with two changes:
+    deep tremolo no longer excludes a channel from the pitch measure, deep vibrato still
+    does, as the window spans several of its steps; a channel with no autocorrelation
+    peak of 0.9 at any lag is aperiodic there and not measured). MEASURED (level; pitch;
+    aperiodic): m02 95.4%, 29 of 29; m04 97.8%, 164 of 164, 12; m06 98.8%, 771 of 771, 15;
+    m11 98.1%, 132 of 132, 2. The donor's re-hoster fails m02's level (94.7%).
+    `make t-sab-fm` plants a pitch and a level fault.
+  - The digital stream (`src/platform/amiga/sb_stream.c`, after X-Wing's speech player
+    `sb_play.c`) owns voice 3 for the whole takeover. A DSP block is converted to signed
+    into one of four Chip slots and queued (a block over a slot or under three fields
+    stops; with every slot held it is dropped and counted). At the top of each vertical
+    blank the stream writes the voice's registers: a block that starts from silence waits
+    three fields (with two, one block of three came too late in a 68030 run) and is written over the 4-byte silent loop, so it starts within four
+    samples; once it plays, the registers take the next block or the silence, which
+    Paula takes at its end, with no restart. The end is counted from the samples a field
+    at the period, with a quarter field's margin. The period alternates between the two
+    about the rate (319 and 320 PAL, 0.3%) to hold the lead: below it when the next block
+    arrives with more than the lead and a field to spare, above it once it arrives with
+    less. An I/O window flushes the stream (its voice silent, the next start after Paula
+    has played out what it held). `make t-sb-stream` runs it on the host against a model
+    of Paula's latch, with blocks arriving as the game sends them: 400 blocks chained with
+    one start and no gap, 8 kHz, a pause, the end, the speaker off, a halt, an I/O window
+    mid-block and the slots (PAL and NTSC); `make t-sab-sb-stream` catches nine plants.
+  - On the 68030 model `make smoke` needs OPL key-ons, at least 100 re-hoster fields and
+    FM restarts, and at least two blocks queued and one started, none dropped; the
+    chained blocks and underruns are reported, as the logo's I/O windows flush the stream
+    and the model's speed sets when blocks come (MEASURED, 250 fields: 27 key-ons, 241
+    fields, 22 restarts; 4 blocks, 2 started, 2 chained, no underrun). A counter the
+    linker dropped (a planted image's dead code) reads as 0. Its plants: the key-ons
+    never counted, the field task never running the re-hoster, the blocks never
+    queued. The sound is not compared
+    with the reference's output on the Amiga.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

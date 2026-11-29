@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage install-data test-install-data affected
+	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -43,7 +43,10 @@ help:
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo'
-	@echo 'make smoke-sabotage its planted images (stride, palette, exit) must each fail it'
+	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound) must each fail it'
+	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
+	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
+	@echo 'make t-sb-stream    the Sound Blaster stream against a model of Paula; t-sab-sb-stream'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
@@ -364,6 +367,33 @@ smoke: gen386
 	$(call RUN,smoke386,python3 tests/amiga_smoke386.py,$(SMOKE386_IN))
 smoke-sabotage: gen386
 	$(call RUN,sabotage-smoke386,python3 tests/amiga_smoke386_sabotage.py,$(SMOKE386_IN) --input tests/amiga_smoke386_sabotage.py)
+
+# The sound on Paula (docs/translator-design.md, Sound). The FM re-hoster
+# (src/platform/amiga/fm_paula.c) on the OPL logs of four milestone runs (make
+# sound-reference: tools/reference.py --opl, ref/dosbox/runs/sound-*) against Nuked OPL
+# from the reference emulator's tree (tools/fm_check.cpp), and its planted pitch and level
+# faults; the Sound Blaster stream (src/platform/amiga/sb_stream.c) against a model of
+# Paula's latch (tests/test_sb_stream.py), and its plants.
+NUKED = $(COM_DOSBOX_X_SRC)/src/hardware
+FM_RUNS = m02-logo m04-attract-external m06-attract-second m11-flight
+FM_OPL = ref/dosbox/runs/sound-$(1)/trace/opl.csv
+sound-reference:
+	@$(ENV) python3 tools/reference.py --opl --keep --name sound --jobs 4 $(FM_RUNS)
+build/tools/fm_check: tools/fm_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
+	@mkdir -p build/tools
+	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_paula.o src/platform/amiga/fm_paula.c
+	c++ -O2 -std=c++17 -Isrc/platform/amiga -I"$(NUKED)" -o $@ $< build/tools/fm_paula.o "$(NUKED)/nukedopl.cpp"
+FM_IN = --input tools/fm_check.cpp --input src/platform/amiga/fm_paula.c \
+	--input src/platform/amiga/fm_paula.h $(foreach m,$(FM_RUNS),--input $(call FM_OPL,$(m))) \
+	--tool 'shasum -a 256 "$(NUKED)/nukedopl.cpp" "$(NUKED)/nukedopl.h"'
+t-fm: build/tools/fm_check
+	$(call RUN,fm-paula,sh -c 'mkdir -p tmp/sound && for r in $(FM_RUNS); do build/tools/fm_check ref/dosbox/runs/sound-$$r/trace/opl.csv tmp/sound/$$r-paula.wav || exit 1; done',$(FM_IN))
+t-sab-fm: build/tools/fm_check
+	$(call RUN,sabotage-fm-paula,sh -c 'mkdir -p tmp/test && for s in pitch level; do ! build/tools/fm_check $(call FM_OPL,m11-flight) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done',$(FM_IN))
+t-sb-stream:
+	$(call RUN,sb-stream,python3 tests/test_sb_stream.py,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
+t-sab-sb-stream:
+	$(call RUN,sabotage-sb-stream,python3 tests/test_sb_stream.py --sabotage,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
 
 # The release's install helper (tools/install-data/README.md): the user's three floppies
 # (images or the OVERKILL volumes) to the game files, checked against the original

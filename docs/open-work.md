@@ -61,8 +61,10 @@ frame (`make smoke`, [translator design](translator-design.md#comanches-runtime-
 The Amiga's keys reach the game through the keyboard controller's model, port 60h and
 IRQ1 (`src/runtime386/keyboard386.c`): on the host the reference's keys take the menus to
 its m08-main-menu screen (`make t-live386`), and the A1200 image takes a key on the 68030
-model (`make smoke`); next:
-- the A1200 image's sound on Paula (owner, 2026-11-27: after the keyboard);
+model (`make smoke`). The sound plays on Paula: the game's AdLib music through the FM
+re-hoster, checked against Nuked OPL on four sound references (`make t-fm`), and its
+Sound Blaster stream chained on one voice (`make t-sb-stream`), both running in the
+68030 smoke (`make smoke`); next:
 - X-Wing's back end, runtime and corpora retired ([upstream](upstream.md#deferred)): no
   image links them now (`src/platform/amiga/amiga_platform.c` neither);
 

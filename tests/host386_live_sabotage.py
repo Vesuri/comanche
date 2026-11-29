@@ -37,6 +37,8 @@ PLANTS = [
      "did not reach"),
     ("NO_REARM", "set_flags_word with IF set does not re-arm G_IRQ (machine386.c)", "m02-logo",
      "set_flags_word(0202)"),
+    ("SB_PLATFORM", "the DSP's blocks never reach the platform (devices386.c dsp_play)", "m02-logo",
+     "the Sound Blaster blocks"),
     ("KBD_IRQ", "a byte in port 60h never requests IRQ1 (machine386.c pic_due)", "m07-pilots",
      "IRQ1:"),
     ("KBD_E0_CODE", "an E0-prefixed key's code wrong, up as down (keyboard386.c rt_key)",

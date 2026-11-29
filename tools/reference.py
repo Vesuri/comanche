@@ -33,6 +33,9 @@ the frozen poll points (tmp/map/poll-points.csv), every 3DAh read (retrace.csv) 
 other port read (port-reads.csv) logged, the pins in manifest/host-milestones.sha256, and
 the runs kept as ref/dosbox/runs/host-<milestone>.
 
+--opl adds the AdLib register log with emulated ms (trace/opl.csv), the sound references;
+the log changes no guest state, so the pins stand.
+
 The instruction count is reported only. A passing milestone's run directory is removed
 (about 25 MB each) unless --keep; a failing one stays for diagnosis.
 tools/test_reference.py plants defects into these checks.
@@ -168,6 +171,7 @@ def main() -> int:
     ap.add_argument('--pins', type=Path, default=PINS, help='the pin file to compare with')
     ap.add_argument('--read-watch', help='pc_run.py --read-watch for every run (make map-corpus)')
     ap.add_argument('--host', action='store_true', help='the host references (gate 5)')
+    ap.add_argument('--opl', action='store_true', help='also log the AdLib writes (pc_run.py --opl, trace/opl.csv)')
     args = ap.parse_args()
     if args.host:
         args.name, args.keep = args.name or 'host', True
@@ -180,6 +184,8 @@ def main() -> int:
     if unknown:
         ap.error(f"unknown milestones: {' '.join(unknown)}")
     extra = ['--read-watch', args.read_watch] if args.read_watch else []
+    if args.opl:
+        extra += ['--opl']
     if args.host:
         extra += ['--polls', str(POLLS), '--retrace', '--port-reads']
         for n in names:

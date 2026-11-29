@@ -17,6 +17,13 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
   debugger's writes do not reach the model), and by the end both
   events are in the keyboard controller's model (rt_kbd_head, none dropped) and both
   bytes were taken as IRQ1 (rt_irq_taken[1]).
+- the sound plays: the game's OPL writes keyed notes on (rt_opl_keyon), the FM re-hoster
+  ran on at least 100 fields (Audio.cpp's field task) and restarted Paula voices for
+  them, and the Sound Blaster stream (sb_stream.c) queued at least two of the game's
+  blocks and started one, none dropped. The chained blocks and underruns (a block too
+  late to be latched) are printed: the I/O windows of the logo's loads flush the stream,
+  and the 68030 model's speed sets when the blocks come (the chaining is
+  tests/test_sb_stream.py's).
 The pixels come from generated code and the VGA model; the comparison is with the
 original under the reference emulator. Written for this project after Wing Commander
 2's amiga/diag_smoke.gdb and tests/display_audit.py (manifest/references.tsv).
@@ -72,6 +79,9 @@ def reference_frame() -> tuple[bytes, list[tuple[int, int, int]]]:
     return pages.pop(), [tuple(eight[i * 3:i * 3 + 3]) for i in range(256)]
 
 
+KEYONS = " + ".join(f"rt_opl_keyon[{c}]" for c in range(9))   # wrapping bytes; few by the end
+
+
 def fixture(out: Path, captures: int, fields: int) -> Path:
     text = f"""set $k = 0
 break rt_stop
@@ -98,6 +108,7 @@ commands
   if $k >= {captures}
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
+    printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
     quit 0
   end
   continue
@@ -107,6 +118,7 @@ commands
   silent
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
+  printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
   quit 0
 end
 continue
@@ -114,6 +126,13 @@ continue
     path = out / "smoke.gdb"
     path.write_text(text)
     return path
+
+
+def linked(elf: Path) -> set[str]:
+    """The image's symbols (the toolchain's objdump)."""
+    out = subprocess.run(["bash", "-c", '. amiga/env.sh >/dev/null && m68k-amiga-elf-objdump -t "$1"', "x",
+                          str(elf)], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    return {f[-1] for f in (line.split() for line in out.splitlines()) if len(f) >= 5 and f[0][:1] in "0123456789abcdef"}
 
 
 def shown(planes: bytes, bpr: int) -> bytes:
@@ -211,6 +230,22 @@ def main() -> int:
     if fields <= KEY_AT + 5 or not kb or (keys, *map(int, kb.groups())) != (2, 2, 0, 2):
         problems.append(f"the key: {keys} events, controller {kb.groups() if kb else None} "
                         f"(want 2 events, 2 bytes, 0 dropped, 2 IRQ1)")
+    au = re.search(r"^COM_SMOKE_AUDIO keyons=(\d+) fields=(\d+) restarts=(\d+) queued=(\d+) started=(\d+) "
+                   r"chained=(\d+) dropped=(\d+) underruns=(\d+)", log, re.M)
+    if au:
+        # gdb prints a symbol the linker dropped (a planted image's dead counter) as garbage:
+        # such a counter is 0
+        names = ["rt_opl_keyon", "amiga_audio_fields", "amiga_audio_restarts", "sb_queued", "sb_started",
+                 "sb_chained", "sb_dropped", "sb_underruns"]
+        have = linked(elf)
+        keyons, fm_fields, restarts, queued, started, chained, dropped, under = (
+            int(v) if n in have else 0 for n, v in zip(names, au.groups()))
+        print(f"sound: {keyons} OPL key-ons, the re-hoster {fm_fields} fields and {restarts} FM restarts; "
+              f"Sound Blaster {queued} blocks queued, {started} started, {chained} chained, {dropped} dropped, "
+              f"{under} underruns")
+    if not au or not (keyons and fm_fields >= 100 and restarts and queued >= 2 and started and not dropped):
+        problems.append(f"the sound: {au.groups() if au else None} (want key-ons, 100 re-hoster fields, "
+                        f"FM restarts, 2 blocks queued, one started, none dropped)")
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
     if not match:

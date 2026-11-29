@@ -132,6 +132,22 @@ void plat_log(const char *line)
     }
 }
 
+/* The DSP's blocks: counted, nothing plays (the A1200 image plays them, Audio.cpp). */
+uint32_t live386_sb_blocks;
+
+void plat_sb_block(uint32_t linear, uint32_t bytes, uint32_t rate)
+{
+    (void)linear;
+    (void)bytes;
+    (void)rate;
+    ++live386_sb_blocks;
+}
+
+void plat_sb_halt(uint8_t halted)
+{
+    (void)halted;
+}
+
 void __attribute__((noinline, noreturn)) plat_exit(int32_t code)
 {
     clock386_close();

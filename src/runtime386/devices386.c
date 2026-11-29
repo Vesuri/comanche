@@ -17,6 +17,9 @@
  *   reference's DSP takes 20 us to reset; this model's AAh is there at once.
  * The time is PIT input ticks (1,193,182 Hz); a sync build passes 0.
  *
+ * In live builds each DSP block goes to the platform (plat_sb_block), and the OPL's
+ * registers are kept for it (rt_opl, rt_opl_keyon): the sound on Paula.
+ *
  * Written for this project after Wing Commander 2's src/runtime/ports.c (its DSP and
  * DMA, the donor for the Sound Blaster model) and X-Wing's OPL timer status (both
  * pinned in manifest/references.tsv). */
@@ -99,7 +102,8 @@ void dev_pit2_reference(uint8_t v)
 static uint8_t dsp_resetting, dsp_reset_wait;
 static uint8_t dsp_out[16], dsp_out_n, dsp_last;
 static uint8_t dsp_cmd, dsp_need, dsp_got, dsp_arg[2];
-static uint8_t dsp_tc, dsp_speaker;
+static uint8_t dsp_tc;
+uint8_t rt_sb_speaker;               /* D1h on, D3h off (the platform's volume) */
 static uint8_t sb_block, sb_halted, sb_pending;   /* a block in flight; IRQ 7 pending */
 static uint32_t sb_block_end, sb_halt_at;
 static uint8_t dma_flip, dma_mask = 1, dma_mode, dma_page;
@@ -115,6 +119,11 @@ static void dsp_queue(uint8_t v)
 
 static void dsp_reset(void)
 {
+#ifdef RT_LIVE
+    if (sb_block && !sb_halted) {
+        plat_sb_halt(1);                /* the reset ends the block */
+    }
+#endif
     dsp_out_n = 0;
     dsp_cmd = 0;
     dsp_need = 0;
@@ -130,6 +139,16 @@ static void dsp_play(uint32_t now)
         rt_stop("a DSP block with DMA channel 1 masked or not reading memory (mask, mode)", dma_mask,
                 dma_mode);
     }
+    if ((uint32_t)dma_count + 1 != n) {
+        rt_stop("a DSP block whose length is not DMA channel 1's count (length, count + 1)", n,
+                (uint32_t)dma_count + 1);
+    }
+#ifdef RT_LIVE
+    /* the block's bytes at the time constant's rate to the platform (Paula) */
+#ifndef PLANT_SB_PLATFORM
+    plat_sb_block((uint32_t)dma_page << 16 | dma_addr, n, 1000000u / (256u - dsp_tc));
+#endif                                  /* tests/host386_live_sabotage.py: never */
+#endif
 #ifndef PLANT_SB_BLOCK
     sb_block = 1;                       /* tests/host386_sabotage.py: never started */
 #endif
@@ -164,20 +183,26 @@ static void dsp_command(uint8_t b, uint32_t now)
     case 0xd0:                          /* halt DMA */
         if (sb_block && !sb_halted) {
             sb_halt_at = now;
+#ifdef RT_LIVE
+            plat_sb_halt(1);
+#endif
         }
         sb_halted = sb_block;
         return;
     case 0xd4:                          /* continue DMA: the block's end moves by the halt */
         if (sb_halted) {
             sb_block_end += now - sb_halt_at;
+#ifdef RT_LIVE
+            plat_sb_halt(0);
+#endif
         }
         sb_halted = 0;
         return;
     case 0xd1:
-        dsp_speaker = 1;
+        rt_sb_speaker = 1;
         return;
     case 0xd3:
-        dsp_speaker = 0;
+        rt_sb_speaker = 0;
         return;
     default:
         rt_stop("a DSP command the model does not know", 0x22c, b);
@@ -241,12 +266,21 @@ int dev_sb_alarm(uint32_t *end)
     return sb_block && !sb_halted;
 }
 
-/* -- the OPL's timers (388h status) ---------------------------------------------- */
-static uint8_t opl_index, opl_status, opl_reg[256];
+/* -- the OPL: its register file and timers (388h status) ---------------------------- */
+static uint8_t opl_index, opl_status;
+/* The registers as written and each channel's key-on edges (B0h-B8h bit 5 rising,
+ * counted, wrapping): the FM re-hoster's input (src/platform/amiga/fm_paula.h). */
+uint8_t rt_opl[256];
+volatile uint8_t rt_opl_keyon[9];
 
 static void opl_data(uint8_t b)
 {
-    opl_reg[opl_index] = b;
+    if (opl_index >= 0xb0 && opl_index <= 0xb8 && (b & 0x20) && !(rt_opl[opl_index] & 0x20)) {
+#ifndef PLANT_OPL_KEYON
+        ++rt_opl_keyon[opl_index - 0xb0];   /* tests/amiga_smoke386_sabotage.py: never */
+#endif
+    }
+    rt_opl[opl_index] = b;
     if (opl_index != 4) {
         return;
     }

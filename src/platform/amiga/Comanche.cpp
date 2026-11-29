@@ -17,6 +17,7 @@ extern "C" {
 #include "Comanche.h"
 #include "DisplayQueue.h"
 #include "Input.h"
+#include "Audio.h"
 #include "AmigaHardware.h"
 #include "Bitmap.h"
 #include "CopperList.h"
@@ -140,6 +141,7 @@ void Comanche::field()
 {
 #ifdef COM_386
     amiga386_field();
+    Audio::service();
 #else
     rt_video_refresh();
 #endif
@@ -223,6 +225,9 @@ Comanche::Comanche() :
         if (at >= COPPER_LONGS) return;
         display->copper[b][at] = 0xfffffffe;
     }
+    if (!Audio::begin()) {
+        plat_log("Comanche: no Chip RAM for the sound");
+    }
     amiga_bitmap = display->bm[0];
     for (unsigned k = 0; k < 1 + 256 * 3 + 1; ++k) {
         amiga_colours[k] = display->colours[0][k];
@@ -251,6 +256,7 @@ Comanche::~Comanche()
         }
         delete display;
     }
+    Audio::end();
     AmigaHardware::releaseBlitterQueue();
     if (GfxBase) {
         CloseLibrary((struct Library*)GfxBase);
@@ -315,6 +321,7 @@ void Comanche::takeOver()
 
     AmigaHardware::setCopperList(*display->list[display->queue.shown], true);
     AmigaHardware::setDMAChannels(DMAF_MASTER | DMAF_COPPER | DMAF_RASTER, true);
+    Audio::takeOver();
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     if (!Input::begin()) {
         plat_log("Comanche no ciaa.resource");
@@ -326,6 +333,7 @@ void Comanche::takeOver()
 void Comanche::handBack()
 {
     Input::end();
+    Audio::handBack();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     AmigaHardware::clearInterruptRequests(INTF_ALL);
     filterWasOff = (*ciaapraPointer & CIAF_LED) != 0;
@@ -420,6 +428,7 @@ void Comanche::verticalBlank()
     if (shown) {
         amiga_display_shown(display->queuedSerial);
     }
+    Audio::verticalBlank();
     *intreqPointer = INTF_SETCLR | INTF_SOFTINT;
 }
 
@@ -433,6 +442,7 @@ void Comanche::beginIO()
     if (!vectorTaken || ioDepth++) {
         return;
     }
+    Audio::mute(true);
     Disable();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     restoreVectors();
@@ -469,6 +479,7 @@ void Comanche::endIO()
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     Enable();
+    Audio::mute(false);
 }
 
 // A complete palette is built only in the withdrawn back list. Palette-only

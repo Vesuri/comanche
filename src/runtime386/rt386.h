@@ -98,6 +98,9 @@ void dev_pit2_reference(uint8_t v);
 void dev_sb_irq(void);
 int dev_sb_due(uint32_t now, uint32_t *end);
 int dev_sb_alarm(uint32_t *end);
+extern uint8_t rt_opl[256];                 /* the OPL's registers as written */
+extern volatile uint8_t rt_opl_keyon[9];    /* key-on edges per channel, wrapping */
+extern uint8_t rt_sb_speaker;               /* the DSP's speaker, D1h on */
 
 /* keyboard386.c: the keyboard controller (60h, 64h, IRQ1) and the BIOS's INT 09h */
 int dev_kbd_due(void);                      /* a byte came into port 60h: IRQ1 */
@@ -122,6 +125,10 @@ extern uint32_t rt_irq_taken[8], rt_irq_requested[8];
 uint32_t plat_now(void);                    /* PIT input ticks (1,193,182 Hz), wrapping */
 void plat_alarm(uint32_t when);             /* rt_irq_alarm at or after when */
 uint8_t plat_vga_status_at(uint32_t now);   /* 3DAh: the beam, or vga_status_at */
+/* DSP 14h: a block of `bytes` at guest linear `linear`, `rate` Hz; D0h on a playing
+ * block (1) and its D4h (0). */
+void plat_sb_block(uint32_t linear, uint32_t bytes, uint32_t rate);
+void plat_sb_halt(uint8_t halted);
 
 /* vga386.c */
 void vga_reset(int mode);

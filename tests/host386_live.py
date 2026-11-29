@@ -16,6 +16,9 @@ snapshot site visit with:
 - at least one IRQ 7 taken (the game's sound blocks play and end), and every block's end
   requested taken but one still held (the IRQ 7 handler's EOI is non-specific, 20h; the
   IRQ0 handler's specific, 60h, MEASURED);
+- every Sound Blaster block handed to the platform (plat_sb_block: the sound on Paula):
+  each ends (IRQ 7 requested), is halted (D0h or a DSP reset) or still plays, each 2,048 bytes at 11,111 Hz (time
+  constant A6h: every block of the reference's DSP writes, MEASURED);
 - no other IRQ taken;
 - the PIT channel 0 divisor the platform was given equal to the one the game programs in
   the reference (its port 40h writes, the reference's ports.csv);
@@ -52,6 +55,7 @@ import host386 as H  # noqa: E402
 
 ELF = H.REPO / "build/host386-live/comanche386.elf"
 # The reference holds a key 600,000 instructions (DOSBox-X's COM_KEY_HOLD default); at
+SB_BYTES, SB_RATE = 2048, 1000000 // (256 - 0xa6)   # the reference's DSP blocks (MEASURED)
 # m07-pilots' 83,619 instructions per IRQ0 period (68,065,915 instructions, 814 IRQ0, its
 # map run) that is 7 periods (DERIVED). The menus act on the make codes.
 KEY_HOLD = 7
@@ -115,7 +119,8 @@ class LiveHost(H.Host):
     def __init__(self, ref, verbose, elf):
         super().__init__(ref, verbose, elf)
         self.boot = True
-        self.native = {"plat_now", "plat_alarm", "plat_vga_status_at"}     # host386.c's clock
+        # host386.c's clock and its Sound Blaster counters
+        self.native = {"plat_now", "plat_alarm", "plat_vga_status_at", "plat_sb_block", "plat_sb_halt"}
         self.differences: dict[str, list[str]] = {}
         self.divisor = 0x10000
         self.keyed = key_schedule(ref.name)
@@ -315,6 +320,14 @@ def main() -> int:
         problems.append("no IRQ 7 taken")
     if not 0 <= asked[7] - taken[7] <= 1:
         problems.append(f"IRQ 7: {asked[7] - taken[7]} block ends requested and not taken")
+    # an image whose runtime never calls plat_sb_block links no counters: no blocks
+    blocks, total, lo, hi, halts = (h.u32(h.elf.symbols[f"host_sb_{n}"]) if f"host_sb_{n}" in h.elf.symbols
+                                    else 0 for n in ("blocks", "bytes", "rate_lo", "rate_hi", "halts"))
+    print(f"Sound Blaster: {blocks} blocks to the platform, {total} bytes, {lo}-{hi} Hz, {halts} halts")
+    if not asked[7] <= blocks <= asked[7] + halts + 1 or total != SB_BYTES * blocks or \
+            blocks and (lo, hi) != (SB_RATE, SB_RATE):
+        problems.append(f"the Sound Blaster blocks: {blocks} to the platform for {asked[7]} ends and "
+                        f"{halts} halts, {total} bytes, {lo}-{hi} Hz (each {SB_BYTES} bytes at {SB_RATE} Hz)")
     took, dropped = h.keyboard()
     print(f"keyboard: {h.posted_bytes} scan code bytes posted, {took} taken in, {dropped} dropped; "
           f"IRQ1 requested {asked[1]}, taken {taken[1]}")

@@ -1,5 +1,6 @@
 # Comanche — Amiga cross-build (m68k-amiga-elf-gcc), A1200 68020/AGA. Copied from X-Wing
-# amiga/Makefile at 7d52e3c (itself from Secret Weapons of the Luftwaffe); audio left out.
+# amiga/Makefile at 7d52e3c (itself from Secret Weapons of the Luftwaffe); the audio objects
+# after its Makefile at eecf1ba (docs/upstream.md).
 #
 #   . ./env.sh && make   — build out/Comanche.exe (SYNC=1: the sync image)
 #   make clean           — remove obj/ and out/
@@ -48,6 +49,7 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
 	obj/platform386.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
+	obj/Audio.o obj/fm_paula.o obj/sb_stream.o \
 	$(O386I)/entry386.o $(patsubst $(RT386)/%.c,$(O386I)/rt386_%.o,$(wildcard $(RT386)/*.c)) \
 	$(O386I)/root386.o
 
@@ -89,6 +91,16 @@ obj/Comanche.o: $(AMIGA_SRC)/Comanche.cpp | obj
 
 obj/Input.o: $(AMIGA_SRC)/Input.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
+
+obj/Audio.o: $(AMIGA_SRC)/Audio.cpp | obj
+	$(CC) $(CPPFLAGS) -c -o $@ $<
+
+# The FM re-hoster and the Sound Blaster stream: plain C (the host checks build them too).
+obj/fm_paula.o: $(AMIGA_SRC)/fm_paula.c | obj
+	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+
+obj/sb_stream.o: $(AMIGA_SRC)/sb_stream.c | obj
+	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 
 obj/GCCRuntime.o: $(AMIGA_SRC)/GCCRuntime.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
