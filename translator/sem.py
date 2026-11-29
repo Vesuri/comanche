@@ -677,9 +677,13 @@ def _lift386(i: Insn, stack: int) -> list[Op]:
         word = b.pop()
         b.trap_tf(word)
         if ow == 32:
-            # VM set in the image would return to virtual-8086 mode: a stop (never used)
+            # VM set in the image would return to virtual-8086 mode in protected mode: a
+            # stop (never used). A real-mode IRETD keeps VM, VIP and VIF (Intel's
+            # real-address-mode IRET), so there the bit is ignored.
             go, end = b.label(), b.label()
-            b.e("br", b.v("trunc", 1, b.v("shr", 32, word, 17)), go)
+            vm = b.v("trunc", 1, b.v("shr", 32, word, 17))
+            pe = b.v("trunc", 1, b.get("cr0"))
+            b.e("br", b.v("and", 1, vm, pe), go)
             b.e("goto", end)
             b.at(go)
             b.e("trap")

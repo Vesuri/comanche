@@ -274,7 +274,7 @@ chose LE on these counts.
 
 ## The reference loop and the root image (gate 1)
 
-`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs fourteen
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs eighteen
 milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
 Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
 - `frame` (root, 17408h), the page flip, runs once per displayed frame;
@@ -303,11 +303,15 @@ A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.p
 | m07-pilots | Enter at frame 685 | the pilot roster |
 | m08-main-menu | Up, Up, Enter (pilot Samuel Stinger) | the main menu |
 | m09-briefing | Enter ×3: Begin Mission, Comanche Training, Oil Tank Holiday | the briefing |
-| m10-mission-start | Enter ("I accept"), 90 frames | on the pad in the cockpit; `COMANCHE.NAM` written |
+| m10-mission-start | Enter ("I accept"), 90 frames | on the pad in the cockpit; `COMANCHE.NAM` pinned, as installed |
 | m11-flight | `e` (collective up) ×12, Up held, Space (fire) twice | in flight at about 320 ft |
 | m12-flight-f2 | F2, 60 frames after m11's keys | the left display switched from the camera to the radar |
 | m13-joystick | after m11's keys: Esc, Control, Normal Joystick; J and the calibration (centre, Space, the stick to each extreme, Space); the stick right (+600), button 1, F1 | in flight on the joystick: its type '2', calibrated 18–960 with the centre at 489, the stick reading 771 |
 | m14-flightstick | as m13 with Flightstick w/Throttle, the throttle (joystick B's Y) swirled too; the throttle down (−1000), the stick forward (−400), button 1, F1 | in flight on the throttle: type '1', axis mask 0Bh, the throttle reading 18, the stick 300 |
+| m15-weapons | after m11's keys: F3–F10 (both displays' modes), Z, X, C, V, B, N (each weapon) each fired with Space, Tab twice (the target), keypad 5 (fire), then Options' three toggles (horizon, HUD indicators, compass) | in flight with the HUD off; both weapon routines no milestone had run (0 and 5) and the F4–F6 displays run |
+| m16-detail-low | after m11's keys: Esc, Detail, the third item | in flight with no clouds (the low detail's renderer) |
+| m17-large-pixels | after m11's keys: Esc, Detail, the fourth item | in flight at half resolution (the large-pixel renderer, self-modified: [static map](static-map.md)) |
+| m18-abort | after m11's keys: Alt-A (Abort Mission) | back at the title; the roster `COMANCHE.NAM` rewritten (1,450 bytes, pinned) |
 
 m13 and m14 run with a joystick (`pc_run.py --joystick`, the owner's choice of
 2026-11-29): a four-axis gameport, both sticks centred at the arm, its axes and buttons set
@@ -320,7 +324,10 @@ With no input the attract loop is: the logo (frames 100–200), the title helico
 (300–800), flight 1 (900–1600), the RAH-66 info screen (1700–1900), flight 2 (2000–2800),
 then again (MEASURED, frames counted at the flip).
 
-**Reproduction.** Two invocations with different run names give all 42 pins equal
+The gameplay milestones m15–m18 were chosen by coverage (port plan F6): each runs code no
+earlier milestone ran (`tools/route_gain.py`, [open work](open-work.md)).
+
+**Reproduction.** Two invocations with different run names give all 55 pins equal
 (MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
 the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
 host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at
@@ -362,7 +369,7 @@ image.
 ## The host references (gate 5)
 
 `make host-ref` (`tools/reference.py --host`) records every milestone, m01-boot to
-m14-flightstick, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
+m18-abort, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
 - hardware interrupts only at the frozen poll points (`COM_POLLS`), each logged as an
   `irq` event with its service-event index and the poll point's visits since that event;
 - every 3DAh read (`retrace.csv`) and every other port read by module code
@@ -370,7 +377,7 @@ m14-flightstick, as the generated program's references, kept as `ref/dosbox/runs
 - the service log (`svc`, `svc_ret`) and the file reads, as in gate 1.
 
 Their RAM, VRAM and DAC pins are `manifest/host-milestones.sha256`; two recordings gave
-all 41 pins equal (MEASURED; m01–m04's under different names). The game runs with interrupts gated
+all 55 pins equal (MEASURED, under different names). The game runs with interrupts gated
 this way. In m04-attract-external (MEASURED): 3,813 interrupts at poll points (3,542
 IRQ0, 271 IRQ7), 849 service events each way, 2,333 port-read runs (PIT channel 2, port
 61h, the gameport, the PIC mask, the Sound Blaster DSP, the OPL status and VGA register
@@ -378,4 +385,5 @@ reads) and 892,218 retrace runs (21.9 M reads).
 
 Up to m04 the game calls, in real mode: INT 21h functions 09h, 25h, 35h, 3Dh, 3Eh, 3Fh,
 48h and 4Ah, INT 2Fh 4300h and 4310h (XMS), INT 10h 00h, and INT 08h twice (MEASURED,
-the service log).
+the service log). Aborting a mission (m18-abort) adds INT 21h 3Ch and 40h: the roster
+`COMANCHE.NAM` created and written whole, 1,450 bytes, then closed (MEASURED).

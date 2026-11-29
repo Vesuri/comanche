@@ -152,6 +152,10 @@ Wing Commander 2's at `1367440` (an ancestor of the pinned `cbcc6b6`; itself X-W
 `tools/perf_replay.py` (the replay timed in the guest's field counter) is new here. Step 14's gameport
 (`src/runtime386/gameport386.c`, written after DOSBox-X's `src/hardware/joystick.cpp` as the
 reference runs it) and `tests/test_gameport386.py` are new here.
+Step 13's coverage measure (`tools/route_gain.py`) is new here; the DOS create and write
+in `src/runtime386/dos386.c` and `plat_create`/`plat_write` in
+`src/platform/amiga/platform386.c` are adapted from X-Wing's `create_file` and `write_file`
+(`src/runtime/dos.c` at `7d52e3c`).
 Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`

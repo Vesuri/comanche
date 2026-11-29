@@ -5,7 +5,8 @@
  *
  * Up to the attract flight the game calls INT 21h 09h, 25h, 35h, 3Dh, 3Eh, 3Fh, 48h and
  * 4Ah, INT 2Fh 4300h and 4310h, INT 10h 00h and INT 08h (docs/feasibility.md, "The host
- * references"), and the XMS driver by far call. Anything else stops loudly. */
+ * references"), and the XMS driver by far call; aborting a mission creates and writes
+ * the pilot roster, COMANCHE.NAM (3Ch, 40h; m18-abort). Anything else stops loudly. */
 #include "rt386.h"
 #include "platform.h"
 
@@ -170,6 +171,9 @@ static int is_device(const char *p)
     return -1;
 }
 
+static int free_handle(void);
+static int install(int h, int32_t f, uint16_t err);
+
 static int dos_open(void)
 {
     char path[80];
@@ -185,24 +189,57 @@ static int dos_open(void)
     if (dev > 0) {
         rt_stop("a DOS device opened", (uint32_t)dev, AX);
     }
+    int h = free_handle();
+    return h < 0 ? 0 : install(h, plat_open(path, AL & 3), 2);
+}
+
+/* The lowest free JFT entry, or -1 with DOS error 4 (too many open files). */
+static int free_handle(void)
+{
     uint32_t jft = ((uint32_t)PSP_SEG << 4) + 0x18;
     int h;
     for (h = 0; h < MAX_FILES && rd8(jft + (uint32_t)h) != 0xff; ++h) {
     }
     if (h == MAX_FILES) {
         fail(4);
-        return 0;
+        return -1;
     }
-    int32_t f = plat_open(path, AL & 3);
+    return h;
+}
+
+/* JFT entry h for platform file f (< 0: the platform call failed, DOS error err); AX
+ * the handle. */
+static int install(int h, int32_t f, uint16_t err)
+{
     if (f < 0) {
-        fail(2);
+        fail(err);
         return 0;
     }
+    uint32_t jft = ((uint32_t)PSP_SEG << 4) + 0x18;
     files[h] = f + 1;
     wr8(jft + (uint32_t)h, (uint8_t)h);
     set16(&rt_r.eax, (uint16_t)h);
     ok();
     return 0;
+}
+
+/* AH=3Ch: a new file, an existing one truncated, with CX the attributes: the game passes
+ * 0 (a plain file); any other stops. After X-Wing's create_file. */
+static int dos_create(void)
+{
+    char path[80];
+    if (path_of(ds_lin(DX), path, sizeof path) < 0) {
+        fail(3);
+        return 0;
+    }
+    if (is_device(path) >= 0) {
+        rt_stop("a DOS device created", (uint32_t)is_device(path), AX);
+    }
+    if (CX != 0) {
+        rt_stop("a file created with attributes", CX, AX);
+    }
+    int h = free_handle();
+    return h < 0 ? 0 : install(h, plat_create(path), 5);
 }
 
 static int32_t file_of(uint16_t h)
@@ -251,6 +288,35 @@ static int dos_close(void)
     /* AL: the file's reference count before the close (DOSBox-X src/dos/dos.cpp, DOS_CloseFile).
      * The game duplicates no handle (no 45h or 46h), so it is 1. */
     set_lo8(&rt_r.eax, 1);
+    ok();
+    return 0;
+}
+
+/* AH=40h to a file the game opened or created: CX bytes from DS:DX (CX=0 truncates at
+ * the position); AX the bytes written. A write to an inherited handle (the console or
+ * another device) stops. After X-Wing's write_file. */
+static int dos_write(void)
+{
+    int32_t f = file_of(BX);
+    if (f < 0) {
+        rt_stop("a write to a handle the game did not open", BX, AX);
+    }
+    uint32_t lin = ds_lin(DX);
+    if (lin + CX > GUEST_BYTES) {
+        rt_stop("a write past guest memory", lin, CX);
+    }
+#ifdef PLANT_WRITE_SHORT
+    /* tests/host386_sabotage.py: the last byte lost, CX still reported (the file check's) */
+    int32_t n = plat_write(f, rt_guest + lin, CX ? CX - 1u : 0);
+    n = n < 0 ? n : CX;
+#else
+    int32_t n = plat_write(f, rt_guest + lin, CX);
+#endif
+    if (n < 0) {
+        fail(5);
+        return 0;
+    }
+    set16(&rt_r.eax, (uint16_t)n);
     ok();
     return 0;
 }
@@ -347,9 +413,11 @@ int dos_int21(void)
         seg_load(S_ES, (uint16_t)(v >> 16));
         return 0;
     }
+    case 0x3c: return dos_create();
     case 0x3d: return dos_open();
     case 0x3e: return dos_close();
     case 0x3f: return dos_read();
+    case 0x40: return dos_write();
     case 0x48: {
         uint16_t seg = 0, blocks = BX;
         if (dos_alloc(&seg, &blocks)) {

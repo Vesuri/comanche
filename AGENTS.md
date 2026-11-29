@@ -10,8 +10,8 @@ protected-mode code behind a home-grown DOS extender (MEASURED by census and tra
 measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
 68030/AGA/8 MB target. P0 imported X-Wing's translator, runtime and harness; the 386
 front end, back end and runtime written after them have replaced X-Wing's, which are
-retired. P1's reference loop reaches fourteen milestones from
-boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
+retired. P1's reference loop reaches eighteen milestones from
+boot to flight and gameplay with reproducing pins and the image proof (`make dos-reference`). P2's
 static map agrees with their traces, maps the extender and the surface, and freezes the
 sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode
 of the map, clean against Capstone and Unicorn with a planted defect per opcode
@@ -28,8 +28,9 @@ the poll points cut its costs (`docs/feasibility.md`). The keyboard reaches the 
 through port 60h and IRQ1, and the music and the Sound Blaster stream play on Paula.
 The joystick reaches the game through the gameport's model, port 201h, from port 2
 (digital, or analog with a throttle); the 1992 release has no mouse. Step 13's lockstep is
-clean over all fourteen milestones, the keys and the joystick included (`make t-host386`);
-the owner's recorded routes are open.
+clean over all eighteen milestones, the keys, the joystick and the abort's roster file
+included (`make t-host386`); further gameplay milestones are chosen by coverage
+(`tools/route_gain.py`).
 Read `docs/open-work.md` first.
 
 ## Rules

@@ -81,6 +81,39 @@ int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
     return n;
 }
 
+/* The pilot roster, COMANCHE.NAM, as a mission's end leaves it (dos386.c, INT 21h 3Ch). */
+int32_t plat_create(const char *path)
+{
+    int32_t handle = -1;
+    amiga_io_begin();
+    for (int32_t h = 1; h < MAX_FILES; ++h) {
+        if (!files[h]) {
+            files[h] = Open((CONST_STRPTR)path, MODE_NEWFILE);
+            handle = files[h] ? h : -1;
+            break;
+        }
+    }
+    amiga_io_end();
+    return handle;
+}
+
+int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
+{
+    if (handle <= 0 || handle >= MAX_FILES || !files[handle]) {
+        return -1;
+    }
+    amiga_io_begin();
+    int32_t n;
+    if (length) {
+        n = Write(files[handle], (APTR)buffer, (LONG)length);
+    } else {                            /* DOS: a write of 0 bytes truncates at the position */
+        LONG at = Seek(files[handle], 0, OFFSET_CURRENT);
+        n = at < 0 || SetFileSize(files[handle], at, OFFSET_BEGINNING) < 0 ? -1 : 0;
+    }
+    amiga_io_end();
+    return n;
+}
+
 int32_t plat_seek(int32_t handle, int32_t offset, int32_t whence)
 {
     static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};

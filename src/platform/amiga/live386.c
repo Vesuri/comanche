@@ -76,6 +76,20 @@ int32_t plat_open(const char *path, int32_t mode)
     return -1;
 }
 
+/* No fixture milestone writes a file (the replay ends at m04, the live run at m08; the
+ * abort's roster write is m18's, platform386.c): a write here stops. */
+int32_t plat_create(const char *path)
+{
+    (void)path;
+    rt_stop("a file created in a fixture image", 0, 0);
+}
+
+int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
+{
+    (void)buffer;
+    rt_stop("a file written in a fixture image", (uint32_t)handle, length);
+}
+
 int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
 {
     if (handle <= 0 || handle >= MAX_FILES || !files[handle]) {

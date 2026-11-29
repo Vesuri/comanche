@@ -26,7 +26,7 @@ help:
 	@echo 'make map-corpus     gate 2: the milestones kept as traces with the frame-counter read watch'
 	@echo 'make map            gate 2: static map, code writes and surface against the corpus; MAP PASS'
 	@echo 'make map-sabotage   every planted defect of make map must be caught'
-	@echo 'make host-ref       gates 5 and 6: the host references m01-m14 (poll points, port reads); pinned'
+	@echo 'make host-ref       gates 5 and 6: the host references m01-m18 (poll points, port reads); pinned'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make gen386         translate the root -> build/gen/root386.s, assembled and audited'
 	@echo 'make test           decoder, x86 and 68020 differentials, the program, unit tests'
@@ -127,7 +127,7 @@ map-corpus:
 # frozen poll points and every port read logged, kept as ref/dosbox/runs/host-m*.
 HOST_MILESTONES = m01-boot m02-logo m03-title m04-attract-external m05-attract-cockpit \
 	m06-attract-second m07-pilots m08-main-menu m09-briefing m10-mission-start m11-flight m12-flight-f2 \
-	m13-joystick m14-flightstick
+	m13-joystick m14-flightstick m15-weapons m16-detail-low m17-large-pixels m18-abort
 host-ref:
 	@$(ENV) python3 tools/ledger.py run host-ref $(REF_IN) --input manifest/host-milestones.sha256 \
 		--input tmp/map/poll-points.csv -- python3 tools/reference.py --host --jobs $(JOBS) \

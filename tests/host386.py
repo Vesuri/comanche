@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import io
 import struct
 import sys
 import time
@@ -190,6 +191,8 @@ class Host:
         self.done = False
         self.svc_at = 0
         self.files: dict[int, object] = {}
+        self.created: dict[int, str] = {}       # open handles of files the run created
+        self.written: dict[str, bytes] = {}     # their contents at close, by path
         self.console = bytearray()
         self.log = []
         self.vga_window_hits = 0
@@ -343,12 +346,31 @@ class Host:
             p = GAME / path
             if self.verbose:
                 print(f"open {path!r} mode {mode}: {'found' if p.is_file() else 'missing'}", flush=True)
-            if mode != 0 or not p.is_file():
+            if mode != 0 or not (path in self.written or p.is_file()):
                 self.ret(-1)
                 return
             h = max(self.files, default=0) + 1
-            self.files[h] = p.open("rb")
+            self.files[h] = io.BytesIO(self.written[path]) if path in self.written else p.open("rb")
             self.ret(h)
+        elif name == "plat_create":
+            # a file the run writes: kept here, never in the install (GAME)
+            path = self.cstr(self.arg(0))
+            if self.verbose:
+                print(f"create {path!r}", flush=True)
+            h = max(self.files, default=0) + 1
+            self.files[h], self.created[h] = io.BytesIO(), path
+            self.ret(h)
+        elif name == "plat_write":
+            f = self.files.get(self.arg(0))
+            if self.arg(0) not in self.created:
+                self.ret(-1)
+                return
+            n = self.arg(2)
+            if n:
+                f.write(self.e.read(self.arg(1), n))
+            else:
+                f.truncate()
+            self.ret(n)
         elif name == "plat_read":
             f = self.files.get(self.arg(0))
             if f is None:
@@ -358,7 +380,10 @@ class Host:
             self.e.write(self.arg(1), data)
             self.ret(len(data))
         elif name == "plat_close":
-            f = self.files.pop(self.arg(0), None)
+            h = self.arg(0)
+            f = self.files.pop(h, None)
+            if h in self.created:
+                self.written[self.created.pop(h)] = f.getvalue()
             if f:
                 f.close()
         elif name == "plat_seek":
@@ -459,6 +484,26 @@ class Host:
             if dac != (snap / "dac.bin").read_bytes():
                 problems.append("DAC differs")
         return problems
+
+    def compare_files(self, milestone: str) -> str | None:
+        """Each file of the milestone's `files` (reference/milestones.csv) as the run left it
+        (written, or the install's) against the reference run's copy; and every file the run
+        wrote is one of them."""
+        with (REPO / "reference/milestones.csv").open() as f:
+            row = next(r for r in csv.DictReader(f) if r["name"] == milestone)
+        names = row["files"].split()
+        stray = sorted(set(self.written) - set(names))
+        if stray:
+            return f"wrote {' '.join(stray)}, not in the milestone's files"
+        for n in names:
+            want = (self.ref.run / "c/COMANCHE" / n).read_bytes()
+            got = self.written[n] if n in self.written else (GAME / n).read_bytes()
+            if got != want:
+                k = next((i for i in range(min(len(got), len(want))) if got[i] != want[i]), None)
+                return f"{n}: {len(got)} bytes against the reference's {len(want)}" + \
+                    (f", first difference at {k}" if k is not None else "")
+            print(f"file {n}: equal ({len(got)} bytes{', written' if n in self.written else ''})", flush=True)
+        return None
 
     # -- the run -------------------------------------------------------------------------
     def schedule(self, milestone: str) -> list[tuple]:
@@ -618,6 +663,8 @@ class Host:
         if e.timed_out() and self.problem is None:
             self.problem = f"the run timed out after {limit_s:.0f} s"
         print(f"services {self.svc_at} of {len(self.ref.services)}, {dt:.1f} s")
+        if self.problem is None and self.done:
+            self.problem = self.compare_files(milestone)
         if self.problem or not self.done:
             print(f"HOST386 FAIL {milestone}: {self.problem or 'the run ended before its last snapshot'}")
             return 1

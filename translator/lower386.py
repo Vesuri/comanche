@@ -1778,9 +1778,15 @@ class Lowering:
         self.e("btst #8,d7")
         self.e(f"bne {tf}")
         if w == 32:
+            # VM loads only in protected mode: a real-mode IRETD keeps VM, VIP and VIF
+            # (Intel's real-address-mode IRET; Unicorn agrees, tests/m68k_386.py)
             vm = self.cold_exit(["addq.l #8,a7"] + self.trap("IRETD to virtual-8086 mode"))
+            stay = self.local()
             self.e("btst #17,d7")
+            self.e(f"beq {stay}")
+            self.e("btst #0,G_CR0+3(a6)")
             self.e(f"bne {vm}")
+            self.at(stay)
         if self.c.df0:
             df = self.cold_exit(["addq.l #8,a7"] + self.trap("DF set by IRET"))
             self.e("btst #10,d7")

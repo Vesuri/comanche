@@ -53,6 +53,8 @@ PLANTS = [
      "m07-pilots", "", []),
     ("GAMEPORT_AXIS", "joystick A's X one-shot in every 201h byte of the reference ended (ports386.c port_in)",
      "m13-joystick", "", []),
+    ("WRITE_SHORT", "a file write one byte short, its count still reported (dos386.c dos_write)",
+     "m18-abort", "COMANCHE.NAM: 1449 bytes", []),
     ("anchor", "the first snapshot after the keys counted from the last key's make code",
      "m08-main-menu", "m08-main-menu-1", ["--plant-anchor"]),
 ]

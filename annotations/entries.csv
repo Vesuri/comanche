@@ -1,10 +1,10 @@
 module,offset,mode,reason
 COMANCHE.EXE,309C,pm32,IRQ1 before the game's handler: gate 09h of the IDT the protected-mode entry builds is this stub (int 41h; iretd) until (root 30FDh) installs (root 3390h); INT 41h reflects it to the real-mode IVT 09h
-COMANCHE.EXE,8DC0,pm32,"the left display's routine for F5: (root 0EF2Ah, 0EF67h) call [mode*4+19EA0h EIP], the six-entry table at (root 1B6A0h); the mode byte [7376h EIP] holds 0 or F1-F6's 0-5, stored only at (root 07C5Eh, 1AE51h) (DERIVED); no milestone presses F5"
-COMANCHE.EXE,8F20,pm32,"the left display's routine for F6: the six-entry table at (root 1B6A0h), entry 5 (DERIVED, as for 8DC0h); no milestone presses F6"
-COMANCHE.EXE,8F40,pm32,"the left display's routine for F4: the six-entry table at (root 1B6A0h), entry 3 (DERIVED, as for 8DC0h); no milestone presses F4"
-COMANCHE.EXE,24120,pm32,"weapon 0's routine: (root 1AAB7h) call [weapon*4+19DF8h EIP], the table at (root 1B5F8h); the weapon byte [19E18h EIP] is stored only as the constants 0-5 and stepped with wraps at 6 and below 0 (root 1AED9h-1AEFDh) (DERIVED); no milestone selects weapon 0"
-COMANCHE.EXE,24940,pm32,"weapon 5's routine: the table at (root 1B5F8h), entry 5 (DERIVED, as for 24120h); no milestone selects weapon 5"
+COMANCHE.EXE,8DC0,pm32,"the left display's routine for F5: (root 0EF2Ah, 0EF67h) call [mode*4+19EA0h EIP], the six-entry table at (root 1B6A0h); the mode byte [7376h EIP] holds 0 or F1-F6's 0-5, stored only at (root 07C5Eh, 1AE51h) (DERIVED); traced since m15-weapons presses F4-F6, kept as the table's derived seed"
+COMANCHE.EXE,8F20,pm32,"the left display's routine for F6: the six-entry table at (root 1B6A0h), entry 5 (DERIVED, as for 8DC0h); traced in m15-weapons"
+COMANCHE.EXE,8F40,pm32,"the left display's routine for F4: the six-entry table at (root 1B6A0h), entry 3 (DERIVED, as for 8DC0h); traced in m15-weapons"
+COMANCHE.EXE,24120,pm32,"weapon 0's routine: (root 1AAB7h) call [weapon*4+19DF8h EIP], the table at (root 1B5F8h); the weapon byte [19E18h EIP] is stored only as the constants 0-5 and stepped with wraps at 6 and below 0 (root 1AED9h-1AEFDh) (DERIVED); traced since m15-weapons selects every weapon, kept as the table's derived seed"
+COMANCHE.EXE,24940,pm32,"weapon 5's routine: the table at (root 1B5F8h), entry 5 (DERIVED, as for 24120h); traced in m15-weapons"
 COMANCHE.EXE,24C4F,pm32,"object type 9's routine: (root 081D5h) call [type*4+223ACh EIP], the table at (root 23BACh); the type bytes [EBX+222BAh EIP] are stored only at (root 2AD6Dh) after cmp eax,0Ah; jae (DERIVED: 0-9); no milestone meets type 9"
 COMANCHE.EXE,24C87,pm32,"object type 5's routine: the table at (root 23BACh), entry 5 (DERIVED, as for 24C4Fh); no milestone meets type 5"
 COMANCHE.EXE,24CA3,pm32,"object type 8's routine: the table at (root 23BACh), entry 8 (DERIVED, as for 24C4Fh); no milestone meets type 8"
