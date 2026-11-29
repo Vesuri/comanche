@@ -31,6 +31,7 @@ extern struct GfxBase* GfxBase;
 #define PLANE_BYTES (SCREEN_WIDTH / 8 * SCREEN_HEIGHT)
 #define SCREEN_BYTES (PLANE_BYTES * SCREEN_PLANES)
 #define COPPER_LONGS 600
+#define NULL_SPRITE_BYTES 16    // the control words of a 64-bit fetch, all zero
 
 #define DMA_ALL (DMAF_ALL | DMAF_MASTER | DMAF_BLITHOG)
 
@@ -52,6 +53,10 @@ volatile uint16_t amiga_restore_status = 0;
 uint32_t amiga_chip_free = 0, amiga_chip_largest = 0;
 volatile uint32_t amiga_frames = 0;    // vertical blanks since the takeover (debug fixtures)
 volatile uint32_t amiga_io_frames = 0; // of those, inside I/O windows (host-timed disk I/O)
+// The blank sprite every SPRxPT of both lists loads (Chip RAM, cleared): the OS turns
+// sprite DMA on in the I/O windows (DMACONR 038F before one, 03FF after, MEASURED), and
+// pointers left where the OS had them fetched garbage that moved with the DMA.
+uint32_t* amiga_null_sprite = 0;
 }
 
 
@@ -195,6 +200,8 @@ Comanche::Comanche() :
         display->screen[b] = (uint8_t*)AllocMem(SCREEN_BYTES, MEMF_CHIP | MEMF_CLEAR);
         if (!display->screen[b]) return;
     }
+    amiga_null_sprite = (uint32_t*)AllocMem(NULL_SPRITE_BYTES, MEMF_CHIP | MEMF_CLEAR);
+    if (!amiga_null_sprite) return;
     for (uint16_t b = 0; b < 2; ++b) {
         display->copper[b] = (uint32_t*)AllocMem(COPPER_LONGS * 4, MEMF_CHIP | MEMF_CLEAR);
         if (!display->copper[b]) return;
@@ -211,7 +218,15 @@ Comanche::Comanche() :
         // 3-7; FMODE 3 fetches the same 320 pixels at the same place from $38.
         display->copper[b][at++] = copperMove(ddfstrt, 0x38);
         display->copper[b][at++] = copperMove(ddfstop, 0xb0);
-        // No sprites (the game draws its own pointer): sprite DMA stays off.
+        // No sprites (the game draws its own pointer): sprite DMA stays off, and all
+        // eight pointers load the blank sprite each field, ahead of the palette, for the
+        // I/O windows, where the OS turns it on (amiga_null_sprite).
+#ifndef PLANT_SPRITE_PTR
+        for (uint16_t n = 0; n < 8; ++n) {
+            display->copper[b][at++] = copperMove(spr1pth + (n << 2), (uint16_t)((uint32_t)amiga_null_sprite >> 16));
+            display->copper[b][at++] = copperMove(spr1ptl + (n << 2), (uint16_t)(uint32_t)amiga_null_sprite);
+        }
+#endif
         display->list[b]->showBitmap(at, *display->bitmap[b]);
         display->paletteIndex = at + SCREEN_PLANES * 2;
         at = buildPalette(b);
@@ -248,6 +263,10 @@ Comanche::~Comanche()
             if (display->screen[b]) FreeMem(display->screen[b], SCREEN_BYTES);
         }
         delete display;
+    }
+    if (amiga_null_sprite) {
+        FreeMem(amiga_null_sprite, NULL_SPRITE_BYTES);
+        amiga_null_sprite = 0;
     }
     Audio::end();
     AmigaHardware::releaseBlitterQueue();
@@ -286,10 +305,9 @@ void Comanche::takeOver()
     oldLedFilter = *ciaapraPointer & CIAF_LED;
     *ciaapraPointer |= CIAF_LED;
 
-    // Clear sprites
-    uint32_t* spriteData = (uint32_t*)spr1dataPointer;
-    for (uint16_t i = 0; i < 8; i++) {
-        *spriteData++ = 0;
+    // Disarm the sprites: a write to SPRxCTL disarms one, a write to its data arms it.
+    for (uint16_t n = 0; n < 8; n++) {
+        spr1ctlPointer[n * 4] = 0;
     }
 
     // Own the VERTB and SOFTINT vectors rather than joining exec's server chain
@@ -463,7 +481,11 @@ void Comanche::endIO()
     uint32_t fields = GfxBase->VBCounter - ioFrames;
     amiga_frames += fields;
     amiga_io_frames += fields;
-    AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
+#ifdef PLANT_SPRITE_DMA
+    AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);   // tests/amiga_smoke386_sabotage.py
+#else
+    AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER | DMAF_SPRITE, false);   // the OS's too
+#endif
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     Enable();
     Audio::mute(false);

@@ -40,7 +40,7 @@ help:
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo'
-	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound) must each fail it'
+	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites) must each fail it'
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
 	@echo 'make t-sb-stream    the Sound Blaster stream against a model of Paula; t-sab-sb-stream'

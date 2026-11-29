@@ -27,6 +27,9 @@ PLANTS = [
     ("SB_QUEUE", "the DSP's blocks never queued on the stream (Audio.cpp plat_sb_block)", "the sound:"),
     ("SCAN", "the Amiga's keys never reach the keyboard controller (platform386.c amiga386_scan)",
      "the key:"),
+    ("SPRITE_DMA", "the I/O window leaves the OS's sprite DMA on (Comanche.cpp endIO)", "sprite DMA on"),
+    ("SPRITE_PTR", "the copper lists load no sprite pointers (Comanche.cpp's constructor)",
+     "off the blank sprite"),
 ]
 
 

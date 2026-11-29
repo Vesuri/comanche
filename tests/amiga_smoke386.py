@@ -24,6 +24,9 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
   late to be latched) are printed: the I/O windows of the logo's loads flush the stream,
   and the 68030 model's speed sets when the blocks come (the chaining is
   tests/test_sb_stream.py's).
+- the sprites stay blank: at the end sprite DMA is off (DMACONR; the OS turns it on in
+  the I/O windows, which run before the end) and both copper lists load all eight sprite
+  pointers with Comanche.cpp's blank sprite, whose control words are zero.
 The pixels come from generated code and the VGA model; the comparison is with the
 original under the reference emulator. Written for this project after Wing Commander
 2's amiga/diag_smoke.gdb and tests/display_audit.py (manifest/references.tsv).
@@ -51,6 +54,33 @@ MILESTONE = "m02-logo"
 KEY_AT = 100                # the field at which Enter is pressed (the logo matched at 45);
                             # it leaves the logo for a still: no frame is shown after it
 WIDTH, STRIDE, ROWS = 320, 82, 200
+COPPER_HEAD = 48            # the copper words read back: past the sprite pointers, short of the palette
+DMAF_SPRITE = 0x20
+
+
+def sprite_problems(log: str) -> list[str]:
+    """The sprites' verdict from the fixture's COM_SMOKE_SPRITES and COM_SMOKE_COPPER lines."""
+    m = re.search(r"^COM_SMOKE_SPRITES dmacon=([0-9a-f]+) null=([0-9a-f]+) words=([0-9a-f]+)", log, re.M)
+    lists = re.findall(r"^COM_SMOKE_COPPER (\d) ((?:[0-9a-f]{8} ?)+)", log, re.M)
+    if not m or len(lists) != 2:
+        return ["the sprites: no read-back"]
+    dmacon, null, words = int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16)
+    problems = []
+    if dmacon & DMAF_SPRITE:
+        problems.append(f"sprite DMA on (DMACONR {dmacon:04x})")
+    if not null or words:
+        problems.append(f"the blank sprite at {null:08x} holds {words:032x}")
+    for b, text in lists:
+        ptr = {}
+        for w in (int(x, 16) for x in text.split()):
+            reg, val = w >> 16, w & 0xffff
+            if not reg & 1 and 0x120 <= reg <= 0x13e:   # a MOVE to SPRxPTH/L
+                ptr[reg] = val
+        got = [(ptr.get(0x120 + 4 * n, -1) << 16) | ptr.get(0x122 + 4 * n, -1) for n in range(8)]
+        bad = [n for n in range(8) if got[n] != null]
+        if bad:
+            problems.append(f"list {b} leaves sprites {bad} off the blank sprite")
+    return ["the sprites: " + ", ".join(problems)] if problems else []
 
 
 def reference_starts(ref: H.Reference) -> set[int]:
@@ -84,6 +114,22 @@ KEYONS = " + ".join(f"rt_opl_keyon[{c}]" for c in range(9))   # wrapping bytes; 
 
 def fixture(out: Path, captures: int, fields: int) -> Path:
     text = f"""set $k = 0
+set width 0
+define sprites
+  printf "COM_SMOKE_SPRITES dmacon=%04x null=%08x words=%08x%08x%08x%08x\\n", *(unsigned short *)0xdff002, amiga_null_sprite, amiga_null_sprite[0], amiga_null_sprite[1], amiga_null_sprite[2], amiga_null_sprite[3]
+  set $b = 0
+  while $b < 2
+    set $c = Comanche::application->display->copper[$b]
+    set $i = 0
+    printf "COM_SMOKE_COPPER %d", $b
+    while $i < {COPPER_HEAD}
+      printf " %08x", $c[$i]
+      set $i = $i + 1
+    end
+    printf "\\n"
+    set $b = $b + 1
+  end
+end
 break rt_stop
 commands
   silent
@@ -109,6 +155,7 @@ commands
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
     printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
+    sprites
     quit 0
   end
   continue
@@ -119,6 +166,7 @@ commands
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
   printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
+  sprites
   quit 0
 end
 continue
@@ -248,6 +296,7 @@ def main() -> int:
                         f"FM restarts, 2 blocks queued, one started, none dropped)")
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
+    problems += sprite_problems(log)
     if not match:
         c = (f"closest: capture {closest[0]} at field {closest[3]}, {closest[1]} pixels and "
              f"{closest[2]} colours differ" if closest else "no frame shown")

@@ -273,9 +273,15 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
   argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
   and needs both events in the controller and both bytes taken as IRQ1 (MEASURED: the
-  game leaves the logo for a still). It also needs the sound below to play. `tests/amiga_smoke386_sabotage.py` plants the
-  stride ignored, the DAC cut to 5 bits, the guest returning at once, the keys never
-  reaching the controller, and three sound faults (below).
+  game leaves the logo for a still). It also needs the sound below to play, and the
+  sprites blank: the game draws its own pointer, so sprite DMA stays off, but the OS turns
+  it on in the I/O windows (DMACONR 038F before one, 03FF after, MEASURED), and pointers
+  left where the OS had them showed moving garbage. `endIO` takes sprite DMA back and both
+  copper lists load all eight `SPRxPT` with a cleared Chip RAM sprite ahead of the palette;
+  at the end the smoke reads DMACONR and the lists back. `tests/amiga_smoke386_sabotage.py`
+  plants the stride ignored, the DAC cut to 5 bits, the guest returning at once, the keys
+  never reaching the controller, three sound faults (below), sprite DMA left on and the
+  sprite pointers left out.
 - The sound on Paula (D10; the A1200 image, `src/platform/amiga/Audio.cpp`, after
   X-Wing's at `eecf1ba`). The game writes its AdLib music to the OPL at 388h/389h from
   (root, 2DCA7h): melodic channels 0–7, no rhythm mode, waveforms 0 and 1, BDh always
