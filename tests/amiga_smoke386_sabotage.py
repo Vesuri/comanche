@@ -30,6 +30,10 @@ PLANTS = [
     ("SPRITE_DMA", "the I/O window leaves the OS's sprite DMA on (Comanche.cpp endIO)", "sprite DMA on"),
     ("SPRITE_PTR", "the copper lists load no sprite pointers (Comanche.cpp's constructor)",
      "off the blank sprite"),
+    ("JOYSTICK", "the Amiga's joystick never reaches the gameport (platform386.c amiga386_joystick)",
+     "the joystick:"),
+    ("GAMEPORT_BUTTONS", "the gameport never reports joystick A's buttons (gameport386.c gameport_read)",
+     "the joystick:"),
 ]
 
 

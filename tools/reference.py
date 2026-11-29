@@ -11,6 +11,9 @@ the previous snapshot (snapshots; the first after the last key). The aliases:
 - pm:    COMANCHE.EXE+02D38, the first protected-mode instruction;
 - frame: COMANCHE.EXE+17408, the page flip's entry (once per displayed frame);
 - keys:  COMANCHE.EXE+1A252, the keyboard poll every menu calls.
+A key may instead set the joystick (the patched emulator's names: jx/jy joystick A's axes,
+kx/ky joystick B's, in thousandths, jbN the four buttons' mask); a milestone with any runs
+with pc_run.py --joystick, a four-axis gameport with both sticks centred at the arm.
 Snapshots (space-separated, in order) are named <milestone>-0, -1, ...; the run ends at
 the last.
 
@@ -46,6 +49,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import re
 import subprocess
 import sys
 import time
@@ -65,6 +69,7 @@ RUNS = REPO / 'ref/dosbox/runs'
 SITES = {'entry': 'COMANCHE.EXE+9bc', 'pm': 'COMANCHE.EXE+2d38',
          'frame': 'COMANCHE.EXE+17408', 'keys': 'COMANCHE.EXE+1a252'}
 PENDING_MAX = 4
+JOYSTICK = re.compile(r'[jk][xy][+-]\d{1,4}|jb\d{1,2}')
 
 
 def site(token: str) -> str:
@@ -155,6 +160,8 @@ def run(base: str, rows: dict[str, dict], name: str, extra: list[str] = ()) -> t
            '--time-limit', m['time_limit'],
            '--snapshots', ','.join(f'{n}@{site(t)}' for n, t in zip(names, tokens)),
            '--exit-after', names[-1], '--keys', ','.join(keys(rows, name)), *extra]
+    if any(JOYSTICK.fullmatch(k.rsplit('=', 1)[1]) for k in keys(rows, name)):
+        cmd.append('--joystick')
     status = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode
     if status != 0:
         return [f'run status {status}'], {}

@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream install-data test-install-data affected
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -26,7 +26,7 @@ help:
 	@echo 'make map-corpus     gate 2: the milestones kept as traces with the frame-counter read watch'
 	@echo 'make map            gate 2: static map, code writes and surface against the corpus; MAP PASS'
 	@echo 'make map-sabotage   every planted defect of make map must be caught'
-	@echo 'make host-ref       gates 5 and 6: the host references m01-m12 (poll points, port reads); pinned'
+	@echo 'make host-ref       gates 5 and 6: the host references m01-m14 (poll points, port reads); pinned'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make gen386         translate the root -> build/gen/root386.s, assembled and audited'
 	@echo 'make test           decoder, x86 and 68020 differentials, the program, unit tests'
@@ -41,11 +41,12 @@ help:
 	@echo 'make t-amiga-live386 the live image, its CIA clock, on the 68030 model (m02-logo)'
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
-	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo'
-	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites) must each fail it'
+	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo, a key and the joystick reach it'
+	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites, joystick) must each fail it'
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
 	@echo 'make t-sb-stream    the Sound Blaster stream against a model of Paula; t-sab-sb-stream'
+	@echo 'make t-gameport     the gameport model against the joystick references; t-sab-gameport'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
@@ -125,7 +126,8 @@ map-corpus:
 # Gate 5's host references (tools/reference.py --host): m01-m04 with interrupts only at the
 # frozen poll points and every port read logged, kept as ref/dosbox/runs/host-m*.
 HOST_MILESTONES = m01-boot m02-logo m03-title m04-attract-external m05-attract-cockpit \
-	m06-attract-second m07-pilots m08-main-menu m09-briefing m10-mission-start m11-flight m12-flight-f2
+	m06-attract-second m07-pilots m08-main-menu m09-briefing m10-mission-start m11-flight m12-flight-f2 \
+	m13-joystick m14-flightstick
 host-ref:
 	@$(ENV) python3 tools/ledger.py run host-ref $(REF_IN) --input manifest/host-milestones.sha256 \
 		--input tmp/map/poll-points.csv -- python3 tools/reference.py --host --jobs $(JOBS) \
@@ -321,6 +323,14 @@ t-sb-stream:
 	$(call RUN,sb-stream,python3 tests/test_sb_stream.py,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
 t-sab-sb-stream:
 	$(call RUN,sabotage-sb-stream,python3 tests/test_sb_stream.py --sabotage,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
+# The gameport (step 14): the model against the joystick milestones' recorded 201h (make host-ref).
+GAMEPORT_IN = --input src/runtime386/gameport386.c --input src/runtime386/gameport386.h \
+	--input ref/dosbox/runs/host-m13-joystick --input ref/dosbox/runs/host-m14-flightstick \
+	--input ref/dosbox/runs/host-m12-flight-f2/trace/port-reads.csv
+t-gameport:
+	$(call RUN,gameport,python3 tests/test_gameport386.py,$(GAMEPORT_IN))
+t-sab-gameport:
+	$(call RUN,sabotage-gameport,python3 tests/test_gameport386.py --sabotage,$(GAMEPORT_IN))
 
 # The release's install helper (tools/install-data/README.md): the user's three floppies
 # (images or the OVERKILL volumes) to the game files, checked against the original

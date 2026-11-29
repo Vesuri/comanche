@@ -20,3 +20,4 @@ dosbox-x-com-sample.patch
 dosbox-x-com-snapshot.patch
 dosbox-x-com-map.patch
 dosbox-x-com-port-reads.patch
+dosbox-x-com-joystick-b.patch

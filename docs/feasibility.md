@@ -274,7 +274,7 @@ chose LE on these counts.
 
 ## The reference loop and the root image (gate 1)
 
-`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs twelve
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs fourteen
 milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
 Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
 - `frame` (root, 17408h), the page flip, runs once per displayed frame;
@@ -306,12 +306,21 @@ A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.p
 | m10-mission-start | Enter ("I accept"), 90 frames | on the pad in the cockpit; `COMANCHE.NAM` written |
 | m11-flight | `e` (collective up) ×12, Up held, Space (fire) twice | in flight at about 320 ft |
 | m12-flight-f2 | F2, 60 frames after m11's keys | the left display switched from the camera to the radar |
+| m13-joystick | after m11's keys: Esc, Control, Normal Joystick; J and the calibration (centre, Space, the stick to each extreme, Space); the stick right (+600), button 1, F1 | in flight on the joystick: its type '2', calibrated 18–960 with the centre at 489, the stick reading 771 |
+| m14-flightstick | as m13 with Flightstick w/Throttle, the throttle (joystick B's Y) swirled too; the throttle down (−1000), the stick forward (−400), button 1, F1 | in flight on the throttle: type '1', axis mask 0Bh, the throttle reading 18, the stick 300 |
+
+m13 and m14 run with a joystick (`pc_run.py --joystick`, the owner's choice of
+2026-11-29): a four-axis gameport, both sticks centred at the arm, its axes and buttons set
+by visit count like the keys (`tools/patches/dosbox-x-com-joystick.patch` and
+`dosbox-x-com-joystick-b.patch`), every 201h access logged (`trace/joystick.csv`). DOSBox-X
+times the one-shots in emulated time (its default). The other milestones have none: 201h
+reads FFh.
 
 With no input the attract loop is: the logo (frames 100–200), the title helicopter
 (300–800), flight 1 (900–1600), the RAH-66 info screen (1700–1900), flight 2 (2000–2800),
 then again (MEASURED, frames counted at the flip).
 
-**Reproduction.** Two invocations with different run names give all 36 pins equal
+**Reproduction.** Two invocations with different run names give all 42 pins equal
 (MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
 the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
 host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at
@@ -353,7 +362,7 @@ image.
 ## The host references (gate 5)
 
 `make host-ref` (`tools/reference.py --host`) records every milestone, m01-boot to
-m12-flight-f2, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
+m14-flightstick, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
 - hardware interrupts only at the frozen poll points (`COM_POLLS`), each logged as an
   `irq` event with its service-event index and the poll point's visits since that event;
 - every 3DAh read (`retrace.csv`) and every other port read by module code
@@ -361,7 +370,7 @@ m12-flight-f2, as the generated program's references, kept as `ref/dosbox/runs/h
 - the service log (`svc`, `svc_ret`) and the file reads, as in gate 1.
 
 Their RAM, VRAM and DAC pins are `manifest/host-milestones.sha256`; two recordings gave
-all 35 pins equal (MEASURED; m01–m04's under different names). The game runs with interrupts gated
+all 41 pins equal (MEASURED; m01–m04's under different names). The game runs with interrupts gated
 this way. In m04-attract-external (MEASURED): 3,813 interrupts at poll points (3,542
 IRQ0, 271 IRQ7), 849 service events each way, 2,333 port-read runs (PIT channel 2, port
 61h, the gameport, the PIC mask, the Sound Blaster DSP, the OPL status and VGA register

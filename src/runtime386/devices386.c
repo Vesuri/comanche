@@ -1,5 +1,5 @@
 /* The devices behind the ports the game reads (step 12): PIT channel 2 and port 61h,
- * the gameport, the Sound Blaster Pro 2 DSP at 220h with DMA channel 1, the OPL's
+ * the gameport (gameport386.c), the Sound Blaster Pro 2 DSP at 220h with DMA channel 1, the OPL's
  * status at 388h, and the keyboard controller (keyboard386.c), as the reference machine
  * presents them (docs/design.md, the reference
  * machine). They are live models for an image that runs without the reference.
@@ -333,7 +333,10 @@ uint8_t dev_in(uint16_t p, uint32_t now, uint8_t *timing)
         *timing = (uint8_t)(0x10 | (p61 & 1 ? 0x20 : 0));
         return (uint8_t)(p61 | (now / 18 & 1) << 4 | pit2_out(now) << 5);
     case 0x201:
-        return 0xff;                    /* no joystick: the one-shots never fire */
+#ifndef RT_LIVE
+        *timing = 0xff;                 /* sync builds: the reference's joystick is input (gate 6) */
+#endif
+        return gameport_read();
     case 0x226:
         return 0xff;
     case 0x22a:
@@ -392,7 +395,8 @@ void dev_out(uint16_t p, uint8_t b, uint32_t now)
         p61 = b & 0x0f;
         return;
     case 0x201:
-        return;                         /* fires the one-shots: none connected */
+        gameport_fire();
+        return;
     case 0x60: case 0x64:
         kbd_out_port(p, b);
         return;

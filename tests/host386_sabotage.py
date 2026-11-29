@@ -51,6 +51,8 @@ PLANTS = [
      "own byte", BOOT + ["--own-extra", "400-4FF"]),
     ("KBD_BREAK", "every port 60h byte of the reference read as a break (ports386.c port_in)",
      "m07-pilots", "", []),
+    ("GAMEPORT_AXIS", "joystick A's X one-shot in every 201h byte of the reference ended (ports386.c port_in)",
+     "m13-joystick", "", []),
     ("anchor", "the first snapshot after the keys counted from the last key's make code",
      "m08-main-menu", "m08-main-menu-1", ["--plant-anchor"]),
 ]

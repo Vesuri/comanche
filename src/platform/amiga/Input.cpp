@@ -34,7 +34,6 @@ static const uint16_t rawToScan[0x68] = {
 #define FIELD_TENTHS (amiga_ntsc ? 600 : 500)
 
 extern "C" {
-volatile uint32_t amiga_mouse_reads = 0;    // plat_mouse calls: the guest's INT 33h requests
 volatile uint32_t amiga_unmapped_keys = 0;  // raw keys with no PC scan code
 }
 
@@ -43,15 +42,13 @@ static bool spEnabled = false;
 static uint8_t repeatKey = 0xff;
 static uint16_t repeatDelay = 0;
 static uint16_t repeatPhase = 0;
-static uint8_t mouseCounterX = 0;
-static uint8_t mouseCounterY = 0;
-static int32_t mouseDX = 0;
-static int32_t mouseDY = 0;
-static uint8_t mouseButtons = 0;
+static bool analog = false;
 static uint8_t scriptButtons = 0;
 
-// The keyboard controller's model (platform386.c, src/runtime386/keyboard386.c).
+// The keyboard controller's model (platform386.c, src/runtime386/keyboard386.c) and the
+// gameport's (gameport386.c).
 extern "C" void amiga386_scan(uint16_t scan);
+extern "C" void amiga386_joystick(const int16_t axes[4], uint8_t buttons);
 
 static void post(uint16_t scan)
 {
@@ -106,13 +103,10 @@ void Input::keyboard()
 bool Input::begin()
 {
     repeatKey = 0xff;
-    mouseDX = mouseDY = 0;
-    mouseButtons = scriptButtons = 0;
-    uint16_t counters = *joy0datPointer;
-    mouseCounterX = (uint8_t)counters;
-    mouseCounterY = (uint8_t)(counters >> 8);
-    // Pot pins as inputs, so POTINP reports the right and middle buttons (L79).
-    *potgoPointer = 0;
+    scriptButtons = 0;
+    // Pot pins as inputs: POTINP reports a digital joystick's second button (pin 9,
+    // L79); for an analog one, the counters start.
+    *potgoPointer = analog ? 0x0001 : 0;
 
     ciaaBase = (struct Library*)OpenResource((CONST_STRPTR)CIAANAME);
     if (!ciaaBase) {
@@ -137,30 +131,61 @@ void Input::end()
     ciaaBase = 0;
 }
 
-// JOY0DAT's counters are 8 bits and wrap: the delta is taken every field
-// (L80) and at each INT 33h request, so a frame gets the motion up to its
-// poll. Buttons: left CIA-A PRA bit 6, right and middle POTINP bits 10 and 8.
-// No joystick: the reference has none (port 201h reads FFh, ports.c).
-void Input::sample()
+// The joystick (step 14; docs/design.md, Input): port 2 to the PC gameport's joystick A
+// (src/runtime386/gameport386.c), axes in thousandths.
+// - Digital (a joystick or a CD32 pad, which reads as one: red is fire, blue pin 9):
+//   JOY1DAT's directions at full deflection, up and left negative as on the PC; fire
+//   (CIA-A PRA bit 7) is button 1, pin 9 (POTINP bit 14) button 2. The game's Normal
+//   Joystick.
+// - Analog (the ANALOG option): port 2's pot counters (POT1DAT: X on pin 9, Y on pin 5)
+//   are joystick A's axes and port 1's Y counter (POT0DAT, pin 5) joystick B's Y, the
+//   throttle; fire is button 1 and port 1's fire (PRA bit 6) button 2. A counter's 0 to
+//   255 spans the axis; the game's own calibration takes the stick's range. The game's
+//   Flightstick w/Throttle. The counters restart at each vertical blank.
+static int16_t potAxis(uint8_t count)
 {
-    Disable();
-    uint16_t counters = *joy0datPointer;
-    uint8_t x = (uint8_t)counters, y = (uint8_t)(counters >> 8);
-    mouseDX += (int8_t)(x - mouseCounterX);
-    mouseDY += (int8_t)(y - mouseCounterY);
-    mouseCounterX = x;
-    mouseCounterY = y;
-    uint16_t pins = *potinpPointer;
-    mouseButtons = (uint8_t)((AmigaHardware::isLeftMouseButtonPressed() ? 1 : 0) |
-                             (pins & (1 << 10) ? 0 : 2) |
-                             (pins & (1 << 8) ? 0 : 4));
-    Enable();
+    return (int16_t)((int32_t)count * 2000 / 255 - 1000);
+}
+
+void Input::joystick()
+{
+    int16_t axes[4] = {0, 0, 0, 0};
+    uint8_t buttons = 0;
+    uint8_t pra = *ciaapraPointer;
+    if (!(pra & 0x80)) {
+        buttons |= 1;
+    }
+    if (!analog) {
+        uint16_t j = *joy1datPointer;
+        bool right = j & 2, left = j & 0x200;
+        bool down = ((j >> 1) ^ j) & 1, up = ((j >> 9) ^ (j >> 8)) & 1;
+        axes[0] = right ? 1000 : left ? -1000 : 0;
+        axes[1] = down ? 1000 : up ? -1000 : 0;
+        if (!(*potinpPointer & (1 << 14))) {
+            buttons |= 2;
+        }
+    } else {
+        uint16_t p1 = *pot1datPointer, p0 = *pot0datPointer;
+        axes[0] = potAxis((uint8_t)p1);
+        axes[1] = potAxis((uint8_t)(p1 >> 8));
+        axes[3] = potAxis((uint8_t)(p0 >> 8));
+        if (!(pra & 0x40)) {
+            buttons |= 2;
+        }
+        *potgoPointer = 0x0001;
+    }
+    amiga386_joystick(axes, (uint8_t)(buttons | scriptButtons));
+}
+
+void Input::setAnalog(bool on)
+{
+    analog = on;
 }
 
 void Input::verticalBlank()
 {
     keyboard();
-    Input::sample();
+    joystick();
 
     if (repeatKey != 0xff) {
         if (repeatDelay) {
@@ -172,36 +197,9 @@ void Input::verticalBlank()
     }
 }
 
-void Input::moveMouse(int16_t dx, int16_t dy)
-{
-    Disable();
-    mouseDX += dx;
-    mouseDY += dy;
-    Enable();
-}
-
-void Input::pendingMotion(int32_t* dx, int32_t* dy)
-{
-    *dx = mouseDX;
-    *dy = mouseDY;
-}
-
 void Input::setScriptButtons(uint8_t buttons)
 {
     scriptButtons = buttons;
-}
-
-extern "C" uint32_t plat_mouse(int32_t* dx, int32_t* dy)
-{
-    Input::sample();
-    Disable();
-    *dx = mouseDX;
-    *dy = mouseDY;
-    mouseDX = mouseDY = 0;
-    uint32_t buttons = mouseButtons | scriptButtons;
-    Enable();
-    ++amiga_mouse_reads;
-    return buttons;
 }
 
 extern "C" void amiga_key(int raw, int up)
@@ -209,12 +207,12 @@ extern "C" void amiga_key(int raw, int up)
     Input::key((uint8_t)raw, up != 0);
 }
 
-extern "C" void amiga_mouse_move(int16_t dx, int16_t dy)
-{
-    Input::moveMouse(dx, dy);
-}
-
-extern "C" void amiga_mouse_script_buttons(uint32_t buttons)
+extern "C" void amiga_joystick_script(uint32_t buttons)
 {
     Input::setScriptButtons((uint8_t)buttons);
+}
+
+extern "C" void amiga_joystick_analog(int on)
+{
+    Input::setAnalog(on != 0);
 }

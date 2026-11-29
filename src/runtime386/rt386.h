@@ -115,6 +115,7 @@ void bios_int09(void);
 void rt_irq_tick(uint32_t periods);
 void rt_irq_alarm(void);
 void rt_key(uint8_t code, int e0);          /* a set 1 scan code, from the platform's interrupt */
+#include "gameport386.h"                    /* rt_joystick: the gameport, from the platform */
 extern volatile uint32_t rt_kbd_head;
 extern uint32_t rt_kbd_dropped;
 void pic_command(uint8_t b);

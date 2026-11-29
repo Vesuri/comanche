@@ -1,0 +1,84 @@
+Comanche's: joystick B's axes (kx, ky: the throttle and the pedals) and its two buttons (jb masks to 15)
+after dosbox-x-com-joystick.patch, for the game's Flightstick w/Throttle and pedal types.
+diff --git a/include/com_joystick_input.h b/include/com_joystick_input.h
+index e79c1eb..de2b809 100644
+--- a/include/com_joystick_input.h
++++ b/include/com_joystick_input.h
+@@ -2,17 +2,25 @@
+ #define COM_JOYSTICK_INPUT_H
+ #include <string>
+ 
+-/* Normalized axes are thousandths in [-1000,1000]; buttons are a two-bit mask. */
++/* Normalized axes are thousandths in [-1000,1000]: jx/jy are joystick A's axes, kx/ky
++ * joystick B's (the throttle on its Y, the pedals on its X). jbN is a button mask, N 0-15:
++ * bits 0 and 1 joystick A's buttons 1 and 2, bits 2 and 3 joystick B's. */
+ struct SwotlJoystickInput {
+-    char kind = 0;
++    char kind = 0;      /* 'x', 'y' (joystick A), 'X', 'Y' (joystick B), 'b' (buttons) */
+     int value = 0;
+ };
+ inline SwotlJoystickInput SwotlParseJoystick(const std::string &name)
+ {
+-    if (name.size() == 3 && name[0] == 'j' && name[1] == 'b' &&
+-        name[2] >= '0' && name[2] <= '3')
+-        return {'b', name[2] - '0'};
+-    if (name.size() < 4 || name.size() > 7 || name[0] != 'j' ||
++    if ((name.size() == 3 || name.size() == 4) && name[0] == 'j' && name[1] == 'b') {
++        int mask = 0;
++        for (size_t i = 2; i < name.size(); ++i) {
++            if (name[i] < '0' || name[i] > '9') return {};
++            mask = mask * 10 + name[i] - '0';
++        }
++        if (mask > 15 || (name.size() == 4 && name[2] == '0')) return {};
++        return {'b', mask};
++    }
++    if (name.size() < 4 || name.size() > 7 || (name[0] != 'j' && name[0] != 'k') ||
+         (name[1] != 'x' && name[1] != 'y') ||
+         (name[2] != '+' && name[2] != '-')) return {};
+     int value = 0;
+@@ -21,6 +29,7 @@ inline SwotlJoystickInput SwotlParseJoystick(const std::string &name)
+         value = value * 10 + name[i] - '0';
+     }
+     if (value > 1000) return {};
+-    return {name[1], name[2] == '-' ? -value : value};
++    const char kind = name[0] == 'j' ? name[1] : (char)(name[1] - 'a' + 'A');
++    return {kind, name[2] == '-' ? -value : value};
+ }
+ #endif
+diff --git a/src/misc/com_trace.cpp b/src/misc/com_trace.cpp
+index 6200f25..346136e 100644
+--- a/src/misc/com_trace.cpp
++++ b/src/misc/com_trace.cpp
+@@ -787,11 +787,13 @@ void Arm() {
+ 		com_read_len = read_watch_len;
+ 	}
+     if (joystick_ports) {
+-        JOYSTICK_Enable(0, true);
+-        JOYSTICK_Move_X(0, 0.0f);
+-        JOYSTICK_Move_Y(0, 0.0f);
+-        JOYSTICK_Button(0, 0, false);
+-        JOYSTICK_Button(0, 1, false);
++        for (Bitu stick = 0; stick < 2; ++stick) {   /* a four-axis gameport, both sticks centred */
++            JOYSTICK_Enable(stick, true);
++            JOYSTICK_Move_X(stick, 0.0f);
++            JOYSTICK_Move_Y(stick, 0.0f);
++            JOYSTICK_Button(stick, 0, false);
++            JOYSTICK_Button(stick, 1, false);
++        }
+     }
+ 	com_active = true;
+ 	Event("arm", "load_seg=0x%04x psp=0x%04x bios_ticks=0x%08x dos_date=1993-02-01",
+@@ -918,9 +920,13 @@ void COM_Instruction(const uint32_t linear) {
+         if (joy.kind) {
+             if (joy.kind == 'x') JOYSTICK_Move_X(0, joy.value / 1000.0f);
+             if (joy.kind == 'y') JOYSTICK_Move_Y(0, joy.value / 1000.0f);
++            if (joy.kind == 'X') JOYSTICK_Move_X(1, joy.value / 1000.0f);
++            if (joy.kind == 'Y') JOYSTICK_Move_Y(1, joy.value / 1000.0f);
+             if (joy.kind == 'b') {
+                 JOYSTICK_Button(0, 0, (joy.value & 1) != 0);
+                 JOYSTICK_Button(0, 1, (joy.value & 2) != 0);
++                JOYSTICK_Button(1, 0, (joy.value & 4) != 0);
++                JOYSTICK_Button(1, 1, (joy.value & 8) != 0);
+             }
+             Event("joystick", "%s", t.name.c_str());
+             return;

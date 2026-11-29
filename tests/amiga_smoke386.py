@@ -17,6 +17,12 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
   debugger's writes do not reach the model), and by the end both
   events are in the keyboard controller's model (rt_kbd_head, none dropped) and both
   bytes were taken as IRQ1 (rt_irq_taken[1]).
+- the joystick reaches the game: at field JOY_AT the image holds joystick A's button 1
+  for 5 fields through Input.cpp's joystick (the Shell argument JOYAT, platform386.c
+  test_joy), and by the end the platform passed both changes to the gameport's model
+  (amiga386_joy_events) and the game's IRQ0 handler, which reads 201h every tick, counted
+  the press: its button 1 edge counter (root, 19E82h in the protected-mode segment,
+  (root, 03595h)) is 1. The segment's base is the reference snapshot's.
 - the sound plays: the game's OPL writes keyed notes on (rt_opl_keyon), the FM re-hoster
   ran on at least 100 fields (Audio.cpp's field task) and restarted Paula voices for
   them, and the Sound Blaster stream (sb_stream.c) queued at least two of the game's
@@ -53,6 +59,8 @@ OUT = REPO / "tmp/amiga-smoke386"
 MILESTONE = "m02-logo"
 KEY_AT = 100                # the field at which Enter is pressed (the logo matched at 45);
                             # it leaves the logo for a still: no frame is shown after it
+JOY_AT = 60                 # the field at which joystick A's button 1 is held, for 5 fields
+JOY_EDGES = 0x19E82         # the IRQ0 handler's button 1 edge counter, (root, 03595h)
 WIDTH, STRIDE, ROWS = 320, 82, 200
 COPPER_HEAD = 48            # the copper words read back: past the sprite pointers, short of the palette
 DMAF_SPRITE = 0x20
@@ -109,12 +117,22 @@ def reference_frame() -> tuple[bytes, list[tuple[int, int, int]]]:
     return pages.pop(), [tuple(eight[i * 3:i * 3 + 3]) for i in range(256)]
 
 
+def segment_base() -> int:
+    """The protected-mode segment's base, the reference snapshot's (regs.txt ds_base)."""
+    ref = H.Reference(MILESTONE)
+    regs = (ref.trace / f"snap-{H.triggers(MILESTONE)[-1][0]}" / "regs.txt").read_text().split()
+    return int(dict(r.split("=") for r in regs)["ds_base"], 16)
+
+
 KEYONS = " + ".join(f"rt_opl_keyon[{c}]" for c in range(9))   # wrapping bytes; few by the end
 
 
-def fixture(out: Path, captures: int, fields: int) -> Path:
+def fixture(out: Path, captures: int, fields: int, edges: int) -> Path:
     text = f"""set $k = 0
 set width 0
+define joystick
+  printf "COM_SMOKE_JOYSTICK events=%u edges=%u\\n", amiga386_joy_events, *(unsigned char *)(amiga386_guest + {edges})
+end
 define sprites
   printf "COM_SMOKE_SPRITES dmacon=%04x null=%08x words=%08x%08x%08x%08x\\n", *(unsigned short *)0xdff002, amiga_null_sprite, amiga_null_sprite[0], amiga_null_sprite[1], amiga_null_sprite[2], amiga_null_sprite[3]
   set $b = 0
@@ -156,6 +174,7 @@ commands
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
     printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
     sprites
+    joystick
     quit 0
   end
   continue
@@ -167,6 +186,7 @@ commands
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
   printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
   sprites
+  joystick
   quit 0
 end
 continue
@@ -221,12 +241,13 @@ def main() -> int:
             print("SMOKE386 FAIL: the build failed")
             return 1
     want_pixels, want_colours = reference_frame()
+    edges = segment_base() + JOY_EDGES
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    gdb = fixture(OUT, args.captures, args.fields)
+    gdb = fixture(OUT, args.captures, args.fields, edges)
     env = dict(os.environ)
-    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), COM_ARGS=f"KEYAT={KEY_AT}")
+    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), COM_ARGS=f"KEYAT={KEY_AT} JOYAT={JOY_AT}")
     for k in ("AMIGA_SETUP", "FAST_KB", "FAST_MEMORY", "EXTRA_ARGS"):
         env.pop(k, None)
     t0 = time.monotonic()
@@ -294,6 +315,11 @@ def main() -> int:
     if not au or not (keyons and fm_fields >= 100 and restarts and queued >= 2 and started and not dropped):
         problems.append(f"the sound: {au.groups() if au else None} (want key-ons, 100 re-hoster fields, "
                         f"FM restarts, 2 blocks queued, one started, none dropped)")
+    joy = re.search(r"^COM_SMOKE_JOYSTICK events=(\d+) edges=(\d+)", log, re.M)
+    print(f"joystick: {joy.group(1) if joy else '?'} changes to the gameport, the game counted "
+          f"{joy.group(2) if joy else '?'} button 1 presses")
+    if fields <= JOY_AT + 5 or not joy or tuple(map(int, joy.groups())) != (2, 1):
+        problems.append(f"the joystick: {joy.groups() if joy else None} (want 2 changes, 1 press counted)")
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
     problems += sprite_problems(log)

@@ -65,6 +65,11 @@ uint32_t port_in(uint16_t p, int width)
         v |= 0x80;                      /* tests/host386_sabotage.py: every key read as released */
     }
 #endif
+#ifdef PLANT_GAMEPORT_AXIS
+    if (p == 0x201) {
+        v &= ~1u;                       /* tests/host386_sabotage.py: joystick A's X one-shot ended at once */
+    }
+#endif
     uint8_t timing, m = model_in(p, 0, &timing);
     if ((m ^ (uint8_t)v) & ~timing) {
         rt_stop("a port read differs from the model outside its timed bits "

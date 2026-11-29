@@ -15,7 +15,9 @@
  * nothing the guest reads.
  *
  * The keyboard: the Amiga's keys as PC scan codes (Input.cpp) into the keyboard
- * controller's model (amiga386_scan: port 60h and IRQ1).
+ * controller's model (amiga386_scan: port 60h and IRQ1). The joystick: port 2 (and port 1's
+ * throttle with the ANALOG option, a Shell switch or the icon's tooltype) into the
+ * gameport's model (amiga386_joystick: port 201h).
  *
  * The sound: Audio.cpp, the OPL's registers through the FM re-hoster and the DSP's
  * blocks (plat_sb_block) as one stream on Paula. */
@@ -24,6 +26,8 @@
 #include <exec/memory.h>
 #include <dos/dos.h>
 #include <workbench/startup.h>
+#include <workbench/workbench.h>
+#include <proto/icon.h>
 #include "rt386.h"
 #include "platform.h"
 #include "amiga_platform.h"
@@ -155,13 +159,15 @@ static int dac_changed(void)
 }
 
 #ifndef COM_RELEASE
-/* The smoke's key (tests/amiga_smoke386.py; the Shell argument KEYAT=field, read in
- * amiga_guest_open, as the debugger's writes do not reach the model): the field task
- * presses Enter through Input.cpp's path (amiga_key) at that field since the takeover
- * and releases it 5 fields later. Not in a release image. */
+/* The smoke's key and joystick (tests/amiga_smoke386.py; the Shell arguments KEYAT=field
+ * and JOYAT=field, read in amiga_guest_open, as the debugger's writes do not reach the
+ * models): the field task presses Enter through Input.cpp's path (amiga_key) at KEYAT
+ * fields since the takeover and releases it 5 fields later, and holds joystick A's
+ * button 1 through Input.cpp's joystick (amiga_joystick_script) from JOYAT for 5 fields.
+ * Not in a release image. */
 #define TEST_KEY_RAW 0x44               /* Return */
-static uint32_t test_key_at;
-static uint16_t test_key_fields;
+static uint32_t test_key_at, test_joy_at;
+static uint16_t test_key_fields, test_joy_fields;
 
 static void test_key(void)
 {
@@ -177,29 +183,71 @@ static void test_key(void)
     }
 }
 
-static int test_key_option(void)
+static void test_joy(void)
+{
+    if (!test_joy_at || amiga_frames < test_joy_at) {
+        return;
+    }
+    if (!test_joy_fields) {
+        amiga_joystick_script(1);
+        test_joy_fields = 5;
+    } else if (!--test_joy_fields) {
+        amiga_joystick_script(0);
+        test_joy_at = 0;
+    }
+}
+#endif
+
+/* The options: ANALOG (the joystick's pot counters, Input.cpp), from the Shell or as the
+ * icon's tooltype; a test image also takes KEYAT and JOYAT. */
+#ifdef COM_RELEASE
+#define OPTIONS "ANALOG/S"
+#else
+#define OPTIONS "ANALOG/S,KEYAT/K/N,JOYAT/K/N"
+#endif
+static int options(void)
 {
     if (amiga_wb_startup) {
+        struct Library *IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 37);
+        if (IconBase) {
+            struct WBArg *arg = &amiga_wb_startup->sm_ArgList[0];
+            BPTR old = CurrentDir(arg->wa_Lock);
+            struct DiskObject *icon = GetDiskObject((STRPTR)arg->wa_Name);
+            CurrentDir(old);
+            if (icon) {
+                if (FindToolType(icon->do_ToolTypes, (STRPTR)"ANALOG")) {
+                    amiga_joystick_analog(1);
+                }
+                FreeDiskObject(icon);
+            }
+            CloseLibrary(IconBase);
+        }
         return 1;
     }
-    LONG values[1] = {0};
-    struct RDArgs *args = ReadArgs((CONST_STRPTR)"KEYAT/K/N", values, 0);
+    LONG values[3] = {0, 0, 0};
+    struct RDArgs *args = ReadArgs((CONST_STRPTR)OPTIONS, values, 0);
     if (!args) {
         PrintFault(IoErr(), (CONST_STRPTR)"Comanche");
         return 0;
     }
-    if (values[0]) {
-        test_key_at = (uint32_t)*(LONG *)values[0];
+    amiga_joystick_analog(values[0] != 0);
+#ifndef COM_RELEASE
+    if (values[1]) {
+        test_key_at = (uint32_t)*(LONG *)values[1];
     }
+    if (values[2]) {
+        test_joy_at = (uint32_t)*(LONG *)values[2];
+    }
+#endif
     FreeArgs(args);
     return 1;
 }
-#endif
 
 void amiga386_field(void)
 {
 #ifndef COM_RELEASE
     test_key();
+    test_joy();
 #endif
     if (!amiga386_guest || (++field_phase & 1)) {
         return;
@@ -255,6 +303,31 @@ void amiga386_scan(uint16_t scan)
     }
 }
 
+/* The joystick: Input.cpp's axes and buttons, from the vertical blank's interrupt, go to
+ * the gameport's model (gameport386.c rt_joystick: port 201h) once the loader has set up
+ * the guest. Each change is counted. */
+volatile uint32_t amiga386_joy_events;
+static int16_t joy_last[4];
+static uint8_t joy_last_buttons;
+
+void amiga386_joystick(const int16_t axes[4], uint8_t buttons)
+{
+    int changed = buttons != joy_last_buttons;
+    for (int k = 0; k < 4; ++k) {
+        changed |= axes[k] != joy_last[k];
+        joy_last[k] = axes[k];
+    }
+    joy_last_buttons = buttons;
+    amiga386_joy_events += changed;
+#ifndef PLANT_JOYSTICK
+    if (rt_guest) {                     /* tests/amiga_smoke386_sabotage.py: never */
+#else
+    if (0) {
+#endif
+        rt_joystick(axes, buttons);
+    }
+}
+
 /* -- the run ------------------------------------------------------------------------- */
 int amiga_guest_open(void)
 {
@@ -265,11 +338,9 @@ int amiga_guest_open(void)
     if (amiga_wb_startup) {             /* the icon's drawer is the game's directory */
         wb_old_dir = CurrentDir(amiga_wb_startup->sm_ArgList->wa_Lock);
     }
-#ifndef COM_RELEASE
-    if (!test_key_option()) {
+    if (!options()) {
         return 0;
     }
-#endif
     guest_block = (uint8_t *)AllocMem(BLOCK_BYTES, MEMF_ANY | MEMF_CLEAR);
     guest_stack = (uint8_t *)AllocMem(GUEST_STACK_BYTES, MEMF_ANY);
     if (!guest_block || !guest_stack) {

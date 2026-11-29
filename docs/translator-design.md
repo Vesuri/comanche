@@ -60,8 +60,8 @@ they are for the imported back end, which P4 rewrites; the 386 forms run beside 
   segment of the right type at CPL 0. Segment limits are not checked, as in both
   emulators. Paging, task returns, virtual-8086 mode, privilege changes, LDT selectors
   and null-selector accesses are traps: loud stops the game never reaches.
-- `tests/test_decode386.py`: every decoded start of the map (34,117: 649 real-mode, 469
-  16-bit and 32,999 32-bit protected-mode) and the opcode space at both sizes match
+- `tests/test_decode386.py`: every decoded start of the map (34,121: 649 real-mode, 469
+  16-bit and 33,003 32-bit protected-mode) and the opcode space at both sizes match
   Capstone. Capstone's own deviations are named in the test.
 - `tests/x86_386.py`: the differential against Unicorn's x86-16 engine (real mode) and its
   x86-32 engine (16- and 32-bit protected mode under Comanche's GDT). Its corpora are the
@@ -118,7 +118,7 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, every executed start of the map in a block, and no
   `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
-  gives the HLE share: 0 of 20,225 executed starts, MEASURED).
+  gives the HLE share: 0 of 20,739 executed starts, MEASURED).
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
   encodings, boundary cases, blocks), lowered in test mode and run on Unicorn's 68020
   against Unicorn's x86. The port's deviations are counted, not compared (a null
@@ -129,9 +129,9 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   them, by the test's own liveness. `tests/m68k_prog386_sabotage.py`: plants in the
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
-The root's numbers (`make gen386`, MEASURED): 4,762 blocks of 33,613 instructions, 675
+The root's numbers (`make gen386`, MEASURED): 4,765 blocks of 33,617 instructions, 675
 poll checks, 381 dispatcher exits, 435 live operands (the self-modified fields), 331 push
-calls, 73 returns past inline data, 165 VGA sites (86 accesses, 79 string operations) and
+calls, 73 returns past inline data, 177 VGA sites (90 accesses, 87 string operations) and
 55 trace entries (executed starts nothing static reaches: handlers the game installs at
 run time, targets of self-modified branches). Most spills are AF's operand byte while AF
 is live.
@@ -157,7 +157,7 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   returns the SFT reference count before it (the game closes handle 2 once, MEASURED AL
   06h); names lose spaces and quotes (DOS_MakeName without LFN); INT 10h sets mode 12h
   only, with the reference's BDA and INT 43h.
-- VGA (`vga386.c`): the 165 VGA sites of the map (`tmp/map/vga-sites.csv`, `tools/surface.py`)
+- VGA (`vga386.c`): the 177 VGA sites of the map (`tmp/map/vga-sites.csv`, `tools/surface.py`)
   lower to `rt_vga_ld*`, `rt_vga_st*` and `rt_vga_string`; generated code never touches the
   window (the host run fails on any access). Unchained planes, latches, write modes 0–3,
   read modes 0–1, the DAC, and the S3's index decoding (sequencer index & 3Fh, extension
@@ -165,8 +165,24 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   model.
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
+- The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in
+  bits 0–3, the buttons in bits 4–7; FFh until the platform connects a joystick
+  (`rt_joystick`), as the reference without one read. The reference's DOSBox-X times the
+  one-shots in emulated time, and the game counts its reads in a loop with interrupts
+  off, (root, 1A296h), so a position reaches the game as a count of reads: the model
+  counts reads, 17 + (p + 1000) × 942 / 2000 at position p in thousandths, the
+  reference's counts at any Amiga speed (MEASURED: 17 at −1000, 488 at 0, 959 at +1000).
+  Sync builds take 201h from the reference, like 60h. `tests/test_gameport386.py` (`make
+  t-gameport`) checks every one-shot the joystick milestones recorded against the model at
+  the positions they scripted (the patched emulator's `joystick.csv`), and catches three
+  plants. The game reads the axes its joystick type uses (mask at (root, 25E63h): 03h for
+  Normal Joystick, 0Bh with the throttle, joystick B's Y, for ThrustMaster and
+  Flightstick w/Throttle, 04h more with Rotor Control's pedals) and every button at each
+  IRQ0, (root, 03560h). The 1992 release has no mouse support (MEASURED: no `int 33h`,
+  serial or PS/2 access; its Control menu offers joysticks and the keyboard only).
 - The devices (`devices386.c`, step 12): live models of the ports the game reads
-  besides the VGA's: PIT channel 2 in mode 3 with port 61h, the gameport (no joystick),
+  besides the VGA's: PIT channel 2 in mode 3 with port 61h, the gameport (`gameport386.c`,
+  below),
   the Sound Blaster Pro 2 DSP (reset, 40h, 14h, D0h, D1h, D3h, D4h) with DMA channel 1
   and its IRQ 7, and the OPL's timer status; the PIC mask is `ports386.c`'s (F8h at the
   entry, MEASURED). Each answer names the bits that depend on the time: PIT channel 2's
@@ -275,15 +291,25 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
   argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
   and needs both events in the controller and both bytes taken as IRQ1 (MEASURED: the
-  game leaves the logo for a still). It also needs the sound below to play, and the
+  game leaves the logo for a still). It holds joystick A's button 1 for 5 fields from
+  field 60 through `Input.cpp`'s joystick (`JOYAT`) and needs both changes passed to the
+  gameport and the game's IRQ0 handler to count the press (its edge counter at (root,
+  19E82h) is 1; MEASURED). It also needs the sound below to play, and the
   sprites blank: the game draws its own pointer, so sprite DMA stays off, but the OS turns
   it on in the I/O windows (DMACONR 038F before one, 03FF after, MEASURED), and pointers
   left where the OS had them showed moving garbage. `endIO` takes sprite DMA back and both
   copper lists load all eight `SPRxPT` with a cleared Chip RAM sprite ahead of the palette;
   at the end the smoke reads DMACONR and the lists back. `tests/amiga_smoke386_sabotage.py`
   plants the stride ignored, the DAC cut to 5 bits, the guest returning at once, the keys
-  never reaching the controller, three sound faults (below), sprite DMA left on and the
-  sprite pointers left out.
+  never reaching the controller, three sound faults (below), sprite DMA left on, the
+  sprite pointers left out, the joystick never reaching the gameport and the gameport's
+  buttons lost.
+- The Amiga's joystick (`Input.cpp`, step 14; [design](design.md), Input): port 2 at each
+  vertical blank, digital by default (a joystick or a CD32 pad: directions at full
+  deflection, fire button 1, pin 9 button 2: the game's Normal Joystick), or analog with
+  the `ANALOG` option (a Shell switch or the icon's tooltype): port 2's pot counters as
+  joystick A's axes and port 1's Y counter as the throttle, for Flightstick w/Throttle;
+  the game's own calibration (Control, Calibrate Joystick "J") takes the stick's range.
 - The sound on Paula (D10; the A1200 image, `src/platform/amiga/Audio.cpp`, after
   X-Wing's at `eecf1ba`). The game writes its AdLib music to the OPL at 388h/389h from
   (root, 2DCA7h): melodic channels 0–7, no rhythm mode, waveforms 0 and 1, BDh always
@@ -358,14 +384,16 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
 - `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs every
-  milestone, m01-boot to m12-flight-f2, each from the entry, `JOBS` at a time (gates 5
+  milestone, m01-boot to m14-flightstick, each from the entry, `JOBS` at a time (gates 5
   and 6; the longest, m06-attract-second, 213 s, MEASURED). In the keyed milestones
-  (m07–m12) the keys are the reference's IRQ1s and 60h reads. The reference counts the
+  (m07–m14) the keys are the reference's IRQ1s and 60h reads, and in m13-joystick and
+  m14-flightstick the joystick is its 201h reads. The reference counts the
   first snapshot after the keys from the last key's release, which the replay cannot see:
   the run counts from the release's IRQ1 (`replay386.c`'s interrupt cursor) and compares
   at each of the last 9 counts; the later snapshots count exactly from the first.
-  `tests/host386_sabotage.py` (`make t-sab-host386`) builds 21 planted runtimes (among
-  them the loader's four, the device models' five and every 60h byte read as a break) and
+  `tests/host386_sabotage.py` (`make t-sab-host386`) builds 22 planted runtimes (among
+  them the loader's four, the device models' five, every 60h byte read as a break and joystick A's X one-shot
+  ended in every 201h byte) and
   plants the harness twice (the loader's read watch, a key count from the make code), and
   needs each caught on its milestone.
 - The DOS loader (`load386.c`, step 12): DOSBox-X's EXEC of COMANCHE.EXE from its shell

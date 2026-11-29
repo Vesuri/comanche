@@ -26,12 +26,12 @@ void amiga_guest_close(void);
 void amiga_io_begin(void);
 void amiga_io_end(void);
 
-/* Keyboard and mouse input from the diagnostic key script (Input.cpp): an
- * Amiga raw key edge, mouse counts, the script's held buttons (bit 0 left,
- * 1 right). */
+/* Input (Input.cpp): an Amiga raw key edge (the keyboard or the smoke's key), the
+ * smoke's held joystick buttons (the gameport's mask, added to port 2's), and the
+ * joystick's mode (the ANALOG option: port 2's and port 1's pot counters). */
 void amiga_key(int raw, int up);
-void amiga_mouse_move(int16_t dx, int16_t dy);
-void amiga_mouse_script_buttons(uint32_t buttons);
+void amiga_joystick_script(uint32_t buttons);
+void amiga_joystick_analog(int on);
 
 
 /* 1 for an NTSC display (60 Hz fields, NTSC clocks), from graphics'
@@ -45,7 +45,6 @@ extern uint8_t amiga_ntsc;
 
 extern volatile uint32_t amiga_frames;
 extern volatile uint32_t amiga_io_frames;
-extern volatile uint32_t amiga_mouse_reads;
 
 #ifdef __cplusplus
 }

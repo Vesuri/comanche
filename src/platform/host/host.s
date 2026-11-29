@@ -19,7 +19,6 @@
 	xdef	plat_dir_names
 	xdef	plat_file_info
 	xdef	plat_timer_rate
-	xdef	plat_mouse
 	xdef	plat_present
 	xdef	plat_palette
 	xdef	plat_service
@@ -65,8 +64,6 @@ plat_dir_names:	nop
 plat_file_info:	nop
 	rts
 plat_timer_rate:	nop
-	rts
-plat_mouse:	nop
 	rts
 plat_present:	nop
 	rts

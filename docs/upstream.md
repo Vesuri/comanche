@@ -116,6 +116,10 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `src/platform/amiga/fm_paula.c` (`eecf1ba`) | the chip's tremolo on the level of an operator with AM and its vibrato on the carrier's pitch, at the field's middle from the chip samples since `fm_init` | the game sets deep tremolo and vibrato (BDh C0h); the level missed 95% at m02-logo without them |
 | `tools/fm_check.cpp` (`eecf1ba`) | deep tremolo no longer excludes a channel from the pitch measure (deep vibrato still does); a channel with no autocorrelation peak of 0.9 at any lag is aperiodic, not measured; a run with no measured pitch passes on its level | the re-hoster follows the tremolo; Comanche's low percussive notes are not periodic within three periods |
 | `tools/reference.py` | `--opl` passed to every run (`trace/opl.csv`) | the sound references |
+| `tools/patches/dosbox-x-com-joystick-b.patch` (new in the series, after `dosbox-x-com-joystick.patch`) | joystick B's axes (`kx`, `ky`) and its two buttons (`jb` masks to 15); both sticks enabled and centred at the arm under `COM_JOYSTICK` | the game's Flightstick w/Throttle reads joystick B's Y (step 14) |
+| `tools/reference.py` | a milestone whose keys set the joystick runs with `--joystick` | the joystick milestones (step 14) |
+| `src/platform/amiga/Input.cpp`, `Input.h`, `amiga_platform.h` | the mouse (INT 33h counts, `plat_mouse`, its script calls) replaced by port 2's joystick to the gameport (digital, or analog on the pot counters with port 1's throttle: `amiga_joystick_analog`) and the smoke's held buttons (`amiga_joystick_script`) | Comanche has no mouse support; the joystick (owner, 2026-11-29) |
+| `src/runtime386/platform.h`, `src/platform/host/host.s` | `plat_mouse` removed | Comanche has no mouse support |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
@@ -145,7 +149,9 @@ Commander 2's `sb_load` and `sb_arm` (`amiga_platform.c` at `cbcc6b6`), with
 `tests/amiga_replay386.py`. Step 12's profile tools: `tools/profile_report.py` (its decoder
 and hunk attribution unchanged), `tools/perf_flight.py` and `amiga/perf_flight.gdb`, adapted from
 Wing Commander 2's at `1367440` (an ancestor of the pinned `cbcc6b6`; itself X-Wing's `0d20bcd`).
-`tools/perf_replay.py` (the replay timed in the guest's field counter) is new here.
+`tools/perf_replay.py` (the replay timed in the guest's field counter) is new here. Step 14's gameport
+(`src/runtime386/gameport386.c`, written after DOSBox-X's `src/hardware/joystick.cpp` as the
+reference runs it) and `tests/test_gameport386.py` are new here.
 Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-data`
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`
