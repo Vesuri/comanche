@@ -33,8 +33,7 @@ make map-corpus     # gate 2: the milestones kept as traces for the map (about 9
 make map           # gate 2: static map, code writes, surface, sync set; MAP PASS
 make map-sabotage   # every planted defect of make map must be caught
 make host-ref       # gate 5: the host references m01-m04, interrupts at the poll points, port reads logged; pinned
-make dos-oracle     # the unpatched debug DOSBox-X the boundary corpus checks against
-make test           # decoder, x86 and 68020 differentials, blocks, guards, unit tests (the 386 corpora need make map)
+make test           # decoder, x86 and 68020 differentials, the program, unit tests (they need make map)
 make gen386         # gate 4: the root as one 68020 program (build/gen/root386.s) and its audit
 make test-sabotage  # every planted defect of make test must be caught
 make amiga          # the A1200 image: amiga/out/Comanche.exe

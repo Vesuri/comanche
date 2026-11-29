@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	dos-oracle gen gen-check gen-fresh gen386 test test-sabotage host host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream install-data test-install-data affected
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -28,12 +28,9 @@ help:
 	@echo 'make map-sabotage   every planted defect of make map must be caught'
 	@echo 'make host-ref       gate 5: the host references m01-m04 (poll points, port reads); pinned'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
-	@echo 'make dos-oracle     build the unpatched debug DOSBox-X the boundary corpus checks against'
-	@echo 'make gen            translate the modules in scope -> build/gen (none before P2)'
-	@echo 'make gen-check      G1: headers, digests and byte-identical regeneration of build/gen'
-	@echo 'make test           decoder, x86 and 68020 differentials, blocks, guards, unit tests'
+	@echo 'make gen386         translate the root -> build/gen/root386.s, assembled and audited'
+	@echo 'make test           decoder, x86 and 68020 differentials, the program, unit tests'
 	@echo 'make test-sabotage  every planted defect of make test must be caught'
-	@echo 'make host           the generated program and runtime for the host 68020 harness'
 	@echo 'make t-load386      the DOS loader: m01-m04 from COMANCHE.EXE, its entry against m01-boot-0'
 	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04 and with keys to m08'
 	@echo 'make t-sab-live386  its planted runtimes must each be caught'
@@ -140,9 +137,6 @@ map-sabotage:
 contract-probe:
 	@amiga/contract_probe.sh
 
-dos-oracle:
-	@tools/build_dosbox_x_debug.sh
-
 # Checks (copied from X-Wing's Makefile at 7d52e3c and adapted). Each runs through the
 # result ledger and bounded runner (tools/ledger.py, port plan F4 and F5): a check whose
 # inputs are unchanged since its last pass prints that pass; its log is tmp/test/NAME.log.
@@ -150,62 +144,28 @@ dos-oracle:
 JOBS ?= $(shell echo $$(( ($$(sysctl -n hw.ncpu 2>/dev/null || nproc) + 1) / 2 )))
 export COM_WORKERS ?= $(JOBS)
 UNICORN_LIB ?= $(or $(AMIGA_UNICORN),$(HOME)/.local/share/amiga/unicorn)/lib/libunicorn.2.dylib
-COM_DOSBOX_X_DEBUG_SRC ?= $(HOME)/.local/src/comanche-dosbox-x-debug
 LEDGER_IN = --input translator --input tests --input annotations --input tools/comanche_model.py \
 	--input tools/ledger.py \
 	--tool 'python3 -c "import sys, capstone; print(sys.version, capstone.__version__)"' \
 	--tool 'shasum -a 256 "$(UNICORN_LIB)" "$${VASM:-$$HOME/.local/vasmm68k_mot}"'
-ORACLE_IN = --tool 'git -C "$(COM_DOSBOX_X_DEBUG_SRC)" rev-parse HEAD' \
-	--tool 'shasum -a 256 "$(COM_DOSBOX_X_DEBUG_SRC)/src/dosbox-x"'
 INSPECT_IN = --input tools/inspect_disks.py --input tools/unlzexe.py --input tools/pins.py \
 	--input tools/test_inspect.py --input manifest --input tmp/dos/disks
 # RUN name, command[, extra ledger arguments]
 RUN = @$(ENV) nice -n 10 python3 tools/ledger.py run $(1) $(LEDGER_IN) $(3) -- $(2)
 
-# make test: X-Wing's real-mode corpora (synthetic, P0) and the 386 forms of Comanche's
-# map (P3; tests/x86_386.py, test_decode386.py) and their 68020 lowering (P4;
-# tests/m68k_386.py): they need make map. The boundary corpus
-# and the RETF oracle need make dos-oracle.
-# The boundary corpus does not shard (its cases are one list): one run, about 10 min.
-X86_TESTS = t-decode t-x86-space t-x86-boundary t-oracle-boundary t-oracle-exception-writes \
-	t-dosbox-retf t-decode386 t-x86-386
-M68K_TESTS = t-m68k-space t-m68k-boundary t-blocks t-guards t-m68k-386 t-gen386 t-m68k-prog386
+# make test: the 386 forms of Comanche's map (P3; tests/x86_386.py, test_decode386.py),
+# their 68020 lowering (P4; tests/m68k_386.py) and the root's program (gen386,
+# m68k_prog386.py): they need make map.
+X86_TESTS = t-decode386 t-x86-386
+M68K_TESTS = t-m68k-386 t-gen386 t-m68k-prog386
 UNIT_TESTS = t-ledger t-inspect
-SAB_TESTS = t-sab-x86 t-sab-x86-386 t-sab-m68k t-sab-m68k-386 t-sab-m68k-prog386 t-sab-oracle-boundary t-sab-oracle-exception-writes \
-	t-sab-dosbox-retf t-sab-ledger t-sab-inspect
+SAB_TESTS = t-sab-x86-386 t-sab-m68k-386 t-sab-m68k-prog386 t-sab-ledger t-sab-inspect
 
-gen:
-	@$(ENV) python3 -m translator.gen > /dev/null
-gen-check:
-	@$(ENV) python3 -m translator.check gen --regen
-gen-fresh:
-	@$(ENV) python3 -m translator.check gen
-test: gen
-	@$(MAKE) -s gen-check
+test:
 	@$(MAKE) -s -k -j$(JOBS) $(X86_TESTS) $(M68K_TESTS) $(UNIT_TESTS)
-test-sabotage: gen
+test-sabotage:
 	@$(MAKE) -s -k -j$(JOBS) $(SAB_TESTS)
 
-t-decode:
-	$(call RUN,decode,python3 tests/test_decode.py)
-t-x86-space:
-	$(call RUN,x86-space,python3 tests/x86_diff.py --only space --shard 0/1)
-t-x86-boundary:
-	$(call RUN,x86-boundary,python3 tests/x86_diff.py --only boundary --shard 0/1,$(ORACLE_IN))
-t-oracle-boundary:
-	$(call RUN,oracle-boundary,python3 tests/test_oracle_boundary.py)
-t-sab-oracle-boundary:
-	$(call RUN,sabotage-oracle-boundary,python3 tests/test_oracle_boundary.py --sabotage)
-t-oracle-exception-writes:
-	$(call RUN,oracle-exception-writes,python3 tests/test_oracle_exception_writes.py)
-t-sab-oracle-exception-writes:
-	$(call RUN,sabotage-oracle-exception-writes,python3 tests/test_oracle_exception_writes.py --sabotage)
-t-dosbox-retf:
-	$(call RUN,dosbox-retf,python3 tests/test_dosbox_retf.py,$(ORACLE_IN))
-t-sab-dosbox-retf:
-	$(call RUN,sabotage-dosbox-retf,python3 tests/test_dosbox_retf.py --sabotage,$(ORACLE_IN))
-t-sab-x86:
-	$(call RUN,sabotage-x86,python3 tests/x86_sabotage.py,$(ORACLE_IN))
 # The 386 forms: the map's decoded code (make map) and the root's bytes.
 MAP386_IN = --input tmp/map/COMANCHE.EXE.cls --input tmp/map/modes.bin --input tmp/map/stub.cls \
 	--input tools/sweep.py --input tools/root_model.py --input tools/unlzexe.py
@@ -233,18 +193,6 @@ t-m68k-prog386:
 	$(call RUN,m68k-prog386,python3 tests/m68k_prog386.py,$(PROG386_IN))
 t-sab-m68k-prog386:
 	$(call RUN,sabotage-m68k-prog386,python3 tests/m68k_prog386_sabotage.py,$(PROG386_IN))
-t-m68k-space:
-	$(call RUN,m68k-space,python3 tests/m68k_diff.py --only space --shard 0/1)
-# The boundary shard records its x86 side for the 68020 plants.
-t-m68k-boundary:
-	$(call RUN,m68k-boundary,python3 tests/m68k_diff.py --only boundary --shard 0/1 \
-		--record tmp/test/x86-side-boundary.pkl,$(ORACLE_IN))
-t-blocks:
-	$(call RUN,blocks,python3 tests/m68k_blocks.py)
-t-guards:
-	$(call RUN,guards,python3 tests/test_guards.py)
-t-sab-m68k: t-m68k-boundary
-	$(call RUN,sabotage-m68k,python3 tests/m68k_sabotage.py,$(ORACLE_IN) --input tmp/test/x86-side-boundary.pkl)
 t-ledger:
 	$(call RUN,ledger,python3 tools/test_ledger.py)
 t-sab-ledger:
@@ -257,33 +205,8 @@ t-sab-inspect: dos-disks
 affected:
 	@$(ENV) python3 tools/ledger.py affected
 
-# The host image for tests/host_run.py (copied from X-Wing's; its harness runs in P5).
 CROSS     = $${AMIGA_TOOLCHAIN}/bin/m68k-amiga-elf-
 VASMELF   = $${VASM} -quiet -m68020 -Felf -x -nowarn=62
-RT_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
-	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime -DCOM_SYNC \
-	-DCOM_RESUME -ffunction-sections -fdata-sections
-RUNTIME_C = $(wildcard src/runtime/*.c)
-HOST_OBJ  = build/host/host_s.o build/host/host.o build/host/rt_entry.o \
-	$(patsubst src/runtime/%.c,build/host/%.o,$(RUNTIME_C)) build/host/program.o
-build/host/program.o: build/gen/program.s $(wildcard build/gen/*.s)
-	@mkdir -p $(dir $@)
-	@$(ENV) cd build/gen && $(VASMELF) -DCOM_SYNC=1 -o ../host/program.o program.s
-build/host/rt_entry.o: src/runtime/rt_entry.s
-	@mkdir -p $(dir $@)
-	@$(ENV) $(VASMELF) -Isrc/runtime -o $@ $<
-build/host/host_s.o: src/platform/host/host.s
-	@mkdir -p $(dir $@)
-	@$(ENV) $(VASMELF) -o $@ $<
-build/host/host.o: src/platform/host/host.c src/runtime/runtime.h src/runtime/platform.h
-	@mkdir -p $(dir $@)
-	@$(ENV) $(CROSS)gcc $(RT_CFLAGS) -c -o $@ $<
-build/host/%.o: src/runtime/%.c src/runtime/runtime.h src/runtime/platform.h
-	@mkdir -p $(dir $@)
-	@$(ENV) $(CROSS)gcc $(RT_CFLAGS) -c -o $@ $<
-build/host/comanche.elf: $(HOST_OBJ)
-	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start -Map=$(@:.elf=.map) -o $@ $(HOST_OBJ)
-host: gen-fresh build/host/comanche.elf
 
 # Comanche's host image for tests/host386.py (P5): the root program (make gen386), the
 # runtime on the 386 contract (src/runtime386) and the host platform. tests/host386_sabotage.py
@@ -292,7 +215,7 @@ H386        ?= build/host386
 PLANT386    ?=
 RT386_C      = $(wildcard src/runtime386/*.c)
 RT386_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
-	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime386 -Isrc/runtime \
+	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime386 \
 	-Ibuild/gen -ffunction-sections -fdata-sections
 HOST386_OBJ  = $(H386)/host_s.o $(H386)/host386.o $(H386)/entry386.o \
 	$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) build/gen/root386.o
@@ -305,7 +228,7 @@ $(H386)/host_s.o: src/platform/host/host.s
 $(H386)/host386.o: src/platform/host/host386.c src/runtime386/rt386.h build/gen/state386.h
 	@mkdir -p $(dir $@)
 	@$(ENV) $(CROSS)gcc $(RT386_CFLAGS) $(PLANT386) -c -o $@ $<
-$(H386)/%.o: src/runtime386/%.c src/runtime386/rt386.h src/runtime/platform.h build/gen/state386.h
+$(H386)/%.o: src/runtime386/%.c src/runtime386/rt386.h src/runtime386/platform.h build/gen/state386.h
 	@mkdir -p $(dir $@)
 	@$(ENV) $(CROSS)gcc $(RT386_CFLAGS) $(PLANT386) -c -o $@ $<
 $(H386)/comanche386.elf: $(HOST386_OBJ)
@@ -313,7 +236,7 @@ $(H386)/comanche386.elf: $(HOST386_OBJ)
 host386: gen386
 	@$(MAKE) -s $(H386)/comanche386.elf
 # Gate 5's host lockstep (tests/host386.py) to m04-attract-external, and its plants.
-HOST386_IN = $(PROG386_IN) --input src/runtime386 --input src/platform/host --input src/runtime/platform.h \
+HOST386_IN = $(PROG386_IN) --input src/runtime386 --input src/platform/host \
 	--input tests/host386.py --input tests/uc.py \
 	$(foreach m,m01-boot m02-logo m03-title m04-attract-external,--input ref/dosbox/runs/host-$(m))
 t-host386: host386

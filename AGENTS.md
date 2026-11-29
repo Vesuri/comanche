@@ -8,8 +8,9 @@ reference DOSBox-X builds (`make dos-emulator`), and the original installs, conf
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
 measurements are in `docs/feasibility.md`. The owner chose little-endian guest RAM and a
-68030/AGA/8 MB target. P0 imported X-Wing's code with an empty scope: `make test` and
-`make test-sabotage` pass on the synthetic corpora. P1's reference loop reaches eleven milestones from
+68030/AGA/8 MB target. P0 imported X-Wing's translator, runtime and harness; the 386
+front end, back end and runtime written after them have replaced X-Wing's, which are
+retired. P1's reference loop reaches eleven milestones from
 boot to flight with reproducing pins and the image proof (`make dos-reference`). P2's
 static map agrees with their traces, maps the extender and the surface, and freezes the
 sync set (`make map`, `docs/static-map.md`). P3's 386 decoder and IR cover every opcode

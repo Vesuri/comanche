@@ -5,17 +5,16 @@
 #include <hardware/cia.h>
 #include <resources/cia.h>
 extern "C" {
-#include "runtime.h"
 #include "platform.h"
 #include "amiga_platform.h"
 }
 #include "Input.h"
 #include "AmigaHardware.h"
 
-// Raw keys to PC set 1 scan codes (US positions; RT_KEY_E0 for the grey
-// keys). Caps Lock reports its lock state, so both of its edges are a PC make
-// and break (one toggle each).
-#define E0 RT_KEY_E0
+// Raw keys to PC set 1 scan codes (US positions; E0, 100h, for the grey keys:
+// platform386.c sends their E0 prefix). Caps Lock reports its lock state, so both of
+// its edges are a PC make and break (one toggle each).
+#define E0 0x100
 static const uint16_t rawToScan[0x68] = {
     /* 00 */ 0x29, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x2b, 0, 0x52,
     /* 10 */ 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0, 0x4f, 0x50, 0x51,
@@ -51,29 +50,13 @@ static int32_t mouseDY = 0;
 static uint8_t mouseButtons = 0;
 static uint8_t scriptButtons = 0;
 
-// Sync builds post IRQ1 for each event; production has no keyboard interrupt,
-// the runtime drains the events at service entry (Secret Weapons of the Luftwaffe's docs/irq-plan.md I8).
-#ifdef COM_386
-extern "C" void amiga386_scan(uint16_t scan);   // platform386.c
+// The keyboard controller's model (platform386.c, src/runtime386/keyboard386.c).
+extern "C" void amiga386_scan(uint16_t scan);
 
 static void post(uint16_t scan)
 {
     amiga386_scan(scan);
 }
-#else
-static void post(uint16_t scan)
-{
-    Disable();                      // the rings are shared with the PIT interrupt
-    rt_key_ring[rt_key_tail % RT_KEY_RING] = scan;
-    ++rt_key_tail;
-#ifdef COM_SYNC
-    rt_irq_ring[rt_irq_tail % RT_IRQ_RING] = (scan & 0x80) ? 0x89 : 0x09;
-    ++rt_irq_tail;
-    RT_RAISE_IRQ();
-#endif
-    Enable();
-}
-#endif
 
 void Input::key(uint8_t raw, bool up)
 {
@@ -208,16 +191,8 @@ void Input::setScriptButtons(uint8_t buttons)
     scriptButtons = buttons;
 }
 
-#ifdef COM_REPLAY
-extern "C" uint32_t replay_mouse(int32_t*, int32_t*);
-#endif
-
 extern "C" uint32_t plat_mouse(int32_t* dx, int32_t* dy)
 {
-#ifdef COM_REPLAY
-    ++amiga_mouse_reads;
-    return replay_mouse(dx, dy);    // the reference's motion (tests/amiga_replay.c)
-#endif
     Input::sample();
     Disable();
     *dx = mouseDX;

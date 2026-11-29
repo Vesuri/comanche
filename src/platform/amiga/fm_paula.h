@@ -1,6 +1,6 @@
 /* Copied from X-Wing src/platform/amiga/fm_paula.h at eecf1ba (itself Secret Weapons of the Luftwaffe's; docs/upstream.md). */
 /* FM re-hoster (docs/sound-plan.md): the AdLib register file as the game
- * wrote it (runtime.h rt_opl) -> commands for the four Paula voices, once
+ * wrote it (rt386.h rt_opl) -> commands for the four Paula voices, once
  * per field (PAL, or NTSC with fm_ntsc). Plain C, no Amiga headers:
  * tools/fm_check.cpp runs it on the host against Nuked OPL. */
 #ifndef SWOTL_FM_PAULA_H

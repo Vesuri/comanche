@@ -86,7 +86,7 @@ int main(int argc, char **argv)
     return 0;
 }
 
-/* -- the runtime's platform (src/runtime/platform.h) --------------------------------- */
+/* -- the runtime's platform (src/runtime386/platform.h) --------------------------------- */
 int32_t plat_open(const char *path, int32_t mode)
 {
     if (mode != 0) {

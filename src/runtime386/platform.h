@@ -41,7 +41,7 @@ int32_t plat_dir_names(const char *dir, char *buffer, uint32_t size);
 struct plat_file_info { uint32_t size; uint16_t dos_time, dos_date; };
 int32_t plat_file_info(const char *path, struct plat_file_info *info);
 /* PIT channel 0 now fires every `divisor` input clocks (1..65536, 1193182 Hz):
- * per period the platform posts vector 08h (runtime.h rt_irq_ring). */
+ * per period the platform raises IRQ0 (rt386.h). */
 void plat_timer_rate(uint32_t divisor);
 /* Mouse counts since the last call (right and down positive) and the
  * buttons held (bit 0 left, 1 right, 2 middle). */

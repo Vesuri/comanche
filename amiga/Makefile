@@ -2,7 +2,7 @@
 # amiga/Makefile at 7d52e3c (itself from Secret Weapons of the Luftwaffe); the audio objects
 # after its Makefile at eecf1ba (docs/upstream.md).
 #
-#   . ./env.sh && make   — build out/Comanche.exe (SYNC=1: the sync image)
+#   . ./env.sh && make   — build out/Comanche.exe
 #   make clean           — remove obj/ and out/
 #   ./run.sh             — boot in FS-UAE (A1200, Kickstart 3.1)
 #   ./debug.sh [ROM] [fixture.gdb] — source-level debug via the FS-UAE GDB stub
@@ -21,8 +21,8 @@ REPO      = ..
 AMIGA_PYLIB ?= $(HOME)/.local/share/amiga/pylib
 AMIGA_SRC = $(REPO)/src/platform/amiga
 FRAMEWORK = $(AMIGA_SRC)/framework
-RUNTIME   = $(REPO)/src/runtime
 GEN       = $(REPO)/build/gen
+RT386     = $(REPO)/src/runtime386
 
 CCFLAGS  = -g -MP -MMD -m68020 -msoft-float -O2 -nostdlib \
 	-fomit-frame-pointer -fno-tree-loop-distribution \
@@ -33,10 +33,10 @@ CPPFLAGS = $(CCFLAGS) -fno-rtti -fno-exceptions -fno-use-cxa-atexit -fcheck-new 
 	-Wno-ignored-qualifiers -Wno-sign-compare \
 	-Wno-parentheses -Wno-unused-parameter \
 	-include "$(FRAMEWORK)/SASCCompat.h" \
-	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RUNTIME)"
+	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RT386)"
 ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
-# Generated code: vasm picks branch sizes (translator/emit.py output, never edited).
+# Generated code: vasm picks branch sizes (translator/prog386.py output, never edited).
 VASMGEN  = -m68020 -Felf -quiet -x -nowarn=62
 # EXTRA_CCFLAGS: a planted build (make smoke-sabotage), never a release.
 CCFLAGS += $(EXTRA_CCFLAGS)
@@ -55,11 +55,9 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 
 # The game on Comanche's 386 runtime, built live (RT_LIVE: the CIA clock, no replay;
 # src/platform/amiga/platform386.c), its objects apart from the diagnostic images'.
-RT386    = $(REPO)/src/runtime386
 O386I    = obj/386image
-CPPFLAGS += -DCOM_386
 
-# Release image: no diagnostic arguments or tool types (amiga_platform.c), and no
+# Release image: no diagnostic arguments or tool types (platform386.c), and no
 # disassembly listing.
 LISTING = 1
 ifneq ($(RELEASE),)
@@ -129,7 +127,7 @@ obj/gcc8_a_support.o: $(SUPPORT)/gcc8_a_support.s | obj
 obj/memory.o: $(AMIGA_SRC)/memory.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
-CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(RUNTIME)" -I"$(GEN)" -I"$(AMIGA_SRC)"
+CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(GEN)" -I"$(AMIGA_SRC)"
 obj/platform386.o: $(AMIGA_SRC)/platform386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
 	$(CC386I) -c -o $@ $<
 obj/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
@@ -169,14 +167,13 @@ $(OUT).exe: $(OUT).elf
 # the OS kept. A diagnostic image, never a release. tests/amiga_replay386_sabotage.py
 # builds planted images with O386 and OUT386 (under obj/ and out/) and PLANT386
 # (-DPLANT_...).
-RT386    = $(REPO)/src/runtime386
 O386    ?= obj/386
 OUT386  ?= out/Comanche386
 PLANT386 ?=
 OBJ386   = obj/start.o obj/GCCRuntime.o obj/gcc8_c_support.o obj/gcc8_a_support.o \
 	$(O386)/replay386.o $(O386)/entry386.o \
 	$(patsubst $(RT386)/%.c,$(O386)/rt386_%.o,$(wildcard $(RT386)/*.c)) $(O386)/root386.o
-CC386    = $(CC) $(CCFLAGS) -ffreestanding $(PLANT386) -I"$(RT386)" -I"$(RUNTIME)" -I"$(GEN)"
+CC386    = $(CC) $(CCFLAGS) -ffreestanding $(PLANT386) -I"$(RT386)" -I"$(GEN)"
 .PHONY: replay386
 replay386: $(OUT386).exe
 $(O386):

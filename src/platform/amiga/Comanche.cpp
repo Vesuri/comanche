@@ -10,7 +10,6 @@
 #include <hardware/dmabits.h>
 #include <hardware/intbits.h>
 extern "C" {
-#include "runtime.h"
 #include "platform.h"
 #include "amiga_platform.h"
 }
@@ -41,8 +40,8 @@ extern struct GfxBase* GfxBase;
 // on a CIA-B timer).
 #define TAKEOVER_INTERRUPTS (INTF_INTEN | INTF_VERTB | INTF_SOFTINT | INTF_PORTS | INTF_EXTER)
 
-// The frame as shown (tests/host_run.py --amiga and amiga/display_audit.gdb
-// read them back through the GDB fixture): the bitplanes, and the colour
+// The frame as shown (tests/amiga_smoke386.py reads them back through its GDB
+// fixture): the bitplanes, and the colour
 // table in LoadRGB32 layout from which the copper palette is built.
 extern "C" {
 struct BitMap amiga_bitmap;
@@ -133,18 +132,12 @@ static uint32_t ioKeyboardServer()
     return 0;
 }
 
-#ifdef COM_386
 extern "C" void amiga386_field(void);   // platform386.c: the VGA model's shown page
-#endif
 
 void Comanche::field()
 {
-#ifdef COM_386
     amiga386_field();
     Audio::service();
-#else
-    rt_video_refresh();
-#endif
 }
 
 static bool sameVector(const struct IntVector& a, const struct IntVector& b)
@@ -421,9 +414,6 @@ void Comanche::verticalBlank()
         Enable();
     }
     ++amiga_frames;
-#ifndef COM_386
-    ++rt_fields;
-#endif
     Input::verticalBlank();
     if (shown) {
         amiga_display_shown(display->queuedSerial);
@@ -472,9 +462,6 @@ void Comanche::endIO()
     takeVectors();
     uint32_t fields = GfxBase->VBCounter - ioFrames;
     amiga_frames += fields;
-#ifndef COM_386
-    rt_fields += fields;
-#endif
     amiga_io_frames += fields;
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);

@@ -1,5 +1,5 @@
 ; Copied from X-Wing src/platform/host/host.s at 7d52e3c and adapted (docs/upstream.md).
-; Host platform for tests/host_run.py (Unicorn 68020), copied from Secret
+; Host platform for tests/host386.py (Unicorn 68020), copied from Secret
 ; Weapons of the Luftwaffe's (manifest/references.tsv) and adapted: the
 ; harness hooks the first instruction of each plat_* stub, performs the call
 ; (arguments on the stack, 68020 C ABI), sets d0 and lets the stub return.

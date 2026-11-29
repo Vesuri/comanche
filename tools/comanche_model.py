@@ -2,8 +2,7 @@
 
 Adapted from X-Wing tools/xwing_model.py at 7d52e3c: the trace readers only. X-Wing's
 overlay manager, music drivers and their constants are dropped; Comanche has neither
-(docs/source-inventory.md). The scope is empty until P2 models COMANCHE.EXE's unpacked
-image, the 16-bit stub and the 32-bit protected-mode segment (docs/open-work.md).
+(docs/source-inventory.md). The root's unpacked image is tools/root_model.py's.
 
 Module address = module offset: (root, offset) in COMANCHE.EXE's unpacked load image.
 """
@@ -21,8 +20,6 @@ REPO = Path(__file__).resolve().parent.parent
 REF = REPO / 'tmp/dos/configured/COMANCHE'
 RUNS = REPO / 'ref/dosbox/runs'
 ROOT = 'COMANCHE.EXE'
-SCOPE: tuple[str, ...] = ()          # modules the translator takes: none before P2
-OUT_OF_SCOPE: tuple[str, ...] = ()
 
 
 @dataclass
@@ -40,14 +37,6 @@ def mz(path: Path) -> tuple[bytes, list[tuple[int, int]], tuple[int, int]]:
     relo = struct.unpack_from('<H', data, 0x18)[0]
     rels = [struct.unpack_from('<HH', data, relo + 4 * i) for i in range(nrel)]
     return data[hdr * 16: hdr * 16 + size], rels, (cs, ip)
-
-
-def load_modules(ref: Path = REF) -> dict[str, Module]:
-    """The modules in SCOPE. COMANCHE.EXE on disk is LZEXE-packed; its unpacked image
-    (tools/unlzexe.py, checked by make inspect) becomes the root in P2."""
-    if SCOPE:
-        raise NotImplementedError('MODEL / NO LOADER FOR A NON-EMPTY SCOPE YET (P2)')
-    return {}
 
 
 def relocated(m: Module, load: int) -> bytearray:

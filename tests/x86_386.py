@@ -49,7 +49,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import uc as U  # noqa: E402
-from x86_diff import port_value, spans, store_retry  # noqa: E402
 from translator.decode import DecodeError, Imm, Mem, Reg, decode  # noqa: E402
 from translator import interp as I  # noqa: E402
 from translator.interp import Sparse, State32, UndefinedFlag, step  # noqa: E402
@@ -86,6 +85,34 @@ EXCEPTIONS = {0, 1, 5, 6, 8, 10, 11, 12, 13, 14}
 HELD = (1 << 18) | (1 << 21)      # AC, ID: absent on the 386
 IMAGE = HELD | (1 << 16) | (1 << 17)   # and RF, VM: held clear in stack images
 
+
+
+# X-Wing's tests/x86_diff.py at 7d52e3c (retired here): the oracle conventions the 386
+# corpora keep.
+def port_value(port: int, size: int) -> int:
+    """What an IN reads from `port`, the same on both sides."""
+    return ((port * 0x9E37 + size * 0x55) ^ 0xA5C3) & (0xFF if size == 1 else 0xFFFF)
+
+
+def store_retry(addr, previous, attempted, before, now):
+    """A code-page write can re-enter the code hook before retiring.
+
+    Require an attempted store and unchanged architectural state. Real
+    self-jumps do not store; self-calls change SP. REP iterations are handled
+    separately. Never infer completion from the write hook alone.
+    """
+    return addr == previous and attempted and before == now
+
+
+def spans(addrs) -> list[tuple[int, int]]:
+    """Contiguous [a, b) runs of a set of addresses."""
+    out = []
+    for a in sorted(addrs):
+        if out and out[-1][1] == a:
+            out[-1][1] = a + 1
+        else:
+            out.append([a, a + 1])
+    return [(a, b) for a, b in out]
 
 class MMR(C.Structure):
     _fields_ = [("selector", C.c_uint16), ("base", C.c_uint64), ("limit", C.c_uint32),

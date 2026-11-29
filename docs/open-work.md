@@ -9,10 +9,10 @@ Steps 1–11 are done:
   `make dos-configure`; `make dos-play` and `make dos-shell` open it);
 - step 4's figures are in [feasibility](feasibility.md);
 - the owner's choices from the decision round are in [design](design.md);
-- P0 (step 6) imported X-Wing's translator, runtime, Amiga layer and harness with an
-  empty scope ([upstream](upstream.md)): `make test` and `make test-sabotage` pass on the
-  synthetic corpora, `make smoke` boots the empty image on the 68030 model, and every
-  check runs through the result ledger (`make affected`);
+- P0 (step 6) imported X-Wing's translator, runtime, Amiga layer and harness
+  ([upstream](upstream.md)), and every check runs through the result ledger (`make
+  affected`). The 386 front end, back end, runtime and harnesses below replace X-Wing's,
+  which are retired: `make test` and `make test-sabotage` are the 386 corpora;
 - P1 (step 7), the reference loop: `make dos-reference` reaches eleven milestones from boot
   to flight by guest state. Their RAM, VRAM, DAC and file pins reproduce, and
   every snapshot passes the image proof over the LZEXE unpack and the protected-mode
@@ -64,12 +64,10 @@ its m08-main-menu screen (`make t-live386`), and the A1200 image takes a key on 
 model (`make smoke`). The sound plays on Paula: the game's AdLib music through the FM
 re-hoster, checked against Nuked OPL on four sound references (`make t-fm`), and its
 Sound Blaster stream chained on one voice (`make t-sb-stream`), both running in the
-68030 smoke (`make smoke`); next:
-- X-Wing's back end, runtime and corpora retired ([upstream](upstream.md#deferred)): no
-  image links them now (`src/platform/amiga/amiga_platform.c` neither);
+68030 smoke (`make smoke`).
 
-[Upstream](upstream.md) lists what the imported code still models of X-Wing and the phase
-that adapts it. The efficiency rules F1–F11
+[Upstream](upstream.md) lists what came from the earlier ports and every local change.
+The efficiency rules F1–F11
 ([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
 Steps 10–16 of the [port plan](port-plan.md#steps) become items here as each phase starts

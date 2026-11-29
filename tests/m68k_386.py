@@ -37,7 +37,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uc as U  # noqa: E402
 import x86_386 as X  # noqa: E402
-from x86_diff import port_value  # noqa: E402
 from translator import lower386 as L  # noqa: E402
 from translator.decode import Reg  # noqa: E402
 from translator import interp as I  # noqa: E402
@@ -152,7 +151,7 @@ class M68k:
                 w = int(name.rstrip("0123456789")[-0:] and name[len(name.rstrip("0123456789")):])
                 port = self.r("d6") & 0xFFFF
                 if name.startswith("rt_in"):
-                    v = port_value(port, w // 8) if w < 32 else port_value(port, 2) * 0x10001
+                    v = X.port_value(port, w // 8) if w < 32 else X.port_value(port, 2) * 0x10001
                     self.e.reg_write(U.M68K["d7"], v)
                 else:
                     self.outs.append((port, w, self.r("d7") & ((1 << w) - 1)))

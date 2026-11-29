@@ -12,7 +12,7 @@ extern "C" {
 struct WBStartup;
 extern struct WBStartup *amiga_wb_startup;
 
-/* The translated program's lifetime (amiga_platform.c). open: dos.library,
+/* The translated program's lifetime (platform386.c). open: dos.library,
  * the arguments (from Workbench the icon's tool types and drawer), guest
  * memory, the machine model and the PIT; 0 on failure; call it before the
  * takeover. run: from the program entry until it stops;

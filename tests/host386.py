@@ -306,7 +306,7 @@ class Host:
             raise SystemExit("HOST386 FAIL: the replay blob does not fit the host map")
         return blob
 
-    # -- platform calls (src/runtime/platform.h) ------------------------------------------
+    # -- platform calls (src/runtime386/platform.h) ------------------------------------------
     def arg(self, k: int) -> int:
         return self.u32(self.e.reg_read(U.M68K["a7"]) + 4 + 4 * k)
 
