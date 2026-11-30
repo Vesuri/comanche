@@ -178,6 +178,71 @@ same files in every run (MEASURED, 20 calls, whole fields):
 | with the fall-through and DF-0 (`e46a19b`) | 93 (−11%) | 26 |
 | with a poll point's own live flags | 79 (−25% in all) | 21 |
 
+## The demo profile (step 16)
+
+**Instrument.** `tools/perf_flight.py OUT --after-open COMA.RLE --captures 25` on the 0.1
+release image (`amiga/out/Comanche-release.exe` with `build/amiga-release/out/Comanche.elf`,
+its code unchanged since `f1870cf`), on the machine of step 12's profile (the cycle-exact
+`a1200-030`, its MMU off, the FS-UAE build of `manifest/perf-tools.sha256`), with no input:
+25 consecutive 100-field profiles from the first page flip after the game opens
+`COMA.RLE`, the title's flight (`amiga/perf_window.gdb`). Each capture is reduced to its
+summary between captures (a 100-field capture of the flight is about 2 GB, its summary
+under 1 MB), and each phase is reported over its summaries by `tools/profile_report.py`
+(the c2p's own hunk attributed) and priced by lowering class by `tools/profile_lowering.py`
+(its classes checked against the generated root: 437 branches to the next label, 677 poll
+checks). Emulated fields; every figure MEASURED, 2026-11-30.
+
+**The window** (the flips at (root, 17487h) and the file opens of each capture):
+
+| Phase | Fields | Frames |
+|---|---|---|
+| the title's flight | 495–995 (captures 0–4) | 127 flips, 87 shown (the field task shows a page at most every other field): 5.7 fields (114 ms) a shown frame |
+| the demo's load | 1,066 (the title's last flip; `WIN3.PCX`) to 1,831 (the flight's first): 15.3 s; profiled 1,095–1,795 (captures 6–12) | none; 30 files opened, `DEMO1.SCR` at 1,804 |
+| the demo flight's first 20 s | 1,895–2,895 (captures 14–23) | 26, each shown: 38.4 fields (768 ms) a frame |
+
+**The demo flight** (999 fields): generated code 65.2%, the runtime and platform 29.4%, the
+c2p 3.0%, interrupt transitions and Kickstart 2.3%.
+
+| Where | Share | A frame |
+|---|---|---|
+| computed calls dispatched through compare chains (generated) | 16.6% | 128 ms |
+| the VGA model: string ops `rt_vga_string_c` 7.4%, byte stores `vga_wr` 5.2% through `rt_vga_st8` 1.2% and `rt_vga_st_c` 2.8%, port writes and the write modes' update (`port_out`, `vga_port_out`, `fast_update`, `rt_out16`, `rt_out_c`) 3.9% | about 20% | about 160 ms |
+| byte swaps of the little-endian contract (generated) | 6.4% | 49 ms |
+| partial registers through bit fields (`bfextu`, `bfins`; generated) | 4.4% | 34 ms |
+| the flags image (generated) | 4.2% | 32 ms |
+| the shown page's four planes to chunky (`amiga386_field`) | 3.4% | 26 ms |
+| the c2p | 3.0% | 23 ms |
+| sound (`fm_field`, `plat_sb_block`, `Audio`, `sb_arm`, `eg_advance`) | 2.2% | 17 ms |
+| poll checks (generated) | 1.8% | 14 ms |
+| the clock and the retrace (`plat_now`, `vga_status_at`) | 1.4% | 10 ms |
+
+The guest's time is the terrain: (root, 095B5h)–(root, 0F1DFh) 21.8%, its unrolled column
+steps, whose computed call into the column fill ((root, 087D0h) on, `annotations/computed-jumps.csv`)
+is lowered as a chain of `cmp.l #target` and `bne`, one link a target: 15.7% of the window
+(9,424 dispatches a frame, 38.2 links walked and 684 cycle units each); the ray loop
+(root, 06AB0h) 16.3% (byte swaps 4.3%, the flags image 1.8%: its variables at
+(root, 4206h–422Ch) are memory operands); and (root, 0F1E0h) on, 11.1%, nearly all the
+guest's own operations as lowered. 336 computed-target sites are lowered as chains (10,657
+links, the longest 53); 94.8% of the window's chain time is in these three.
+
+**The demo's load** (700 fields): generated code 66.6%: the RLE decoder (root, 17CDBh)
+34.1% and the nearest-colour search (root, 2D2F0h, 2D419h) 29.3% (above). By lowering class,
+the flags image 11.1% (10.3% in the RLE loop's compares at (root, 17CF4h) and (root,
+17D26h): PF and AF are materialised there because one successor calls the refill (root,
+17BE5h), and every flag is live where a successor is unknown: the call's return check),
+branches to the next instruction 4.0%, poll checks 3.5%, byte swaps 3.1%. The runtime
+28.2%: VGA string ops 10.8% (65,395), VGA reads 2.7%, and the interrupt poll 9%
+(`rt_poll_c` 4.3% in 33,626 calls, 48 a field; `plat_now`'s CIA reads 3.0%; the flags
+word 1.3%; the device dues 0.5%): a request held behind one in service raises `G_IRQ` again,
+so every poll point asks until the EOI (machine386.c `rt_poll_c`).
+
+**The title's flight** (497 fields): the display 39.9% (the c2p 20.0%, the planes to chunky
+19.9%: 87 conversions of the whole screen, the logo's rows with the view's), VGA string ops
+11.7%, the game's retrace wait 17.9% (`plat_now` 7.5%, `vga_status_at` 6.6%, the port
+reads 3.8%; a wait, not work), generated code 18.7% (the ray loop 15.2%).
+
+The step 12 figures above are of the 2026-11-27 image; these are of the 0.1 image.
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |

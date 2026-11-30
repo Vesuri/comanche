@@ -126,6 +126,8 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `src/platform/amiga/platform386.c` | a Workbench start makes the tool file's parent current (X-Wing's `wb_options`, `eecf1ba`) and reads the project icon's tool types; `amiga_report_stop`, a requester with the stop's line from Workbench; `PLANT_WB_DIR` (the tool's lock as the game's drawer) | the installed `Comanche.info`, default tool `data/Comanche` (step 15) |
 | `src/main.cpp`, `src/platform/amiga/Comanche.cpp`, `Comanche.h` | `run` tells a runtime stop from the game's exit (`RT_GUEST_EXIT`); a stop returns 20 and is reported (`amiga_report_stop`); `PLANT_STOP_RESULT` | WHDLoad's "stopped" requester and the Workbench start's reason (step 15) |
 | `amiga/debug.sh` | `COM_WORKBENCH`: an installed drawer started by Workbench from its `Comanche.info`, X-Wing's `XWING_WORKBENCH` at `eecf1ba` | `make test-release-workbench` |
+| `tools/profile_report.py` | several captures of one run reported as one window; `--save` reduces a capture to its per-field, per-PC sums (`.npz`, with the ELF's SHA-256), read as captures are; the program's other code hunks (the c2p's `code` section) mapped through the hunk bases the capture records, section symbols left out | step 16's long windows (a 100-field capture of the flight is about 2 GB); the c2p's cycles had been filed as outside the first hunk |
+| `tools/perf_flight.py` | `--after-open NAME`: consecutive captures from the first flip after the game opens a file (`amiga/perf_window.gdb`), each reduced between captures and reported apart and over the window; a runtime stop inside refuses it | step 16's demo profile |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
@@ -153,9 +155,11 @@ ring (`2029582`) and `tests/host386.py`; its 68030 images' clock
 Commander 2's `sb_load` and `sb_arm` (`amiga_platform.c` at `cbcc6b6`), with
 `tests/amiga_live386.py` and `tests/amiga_live386_sabotage.py`, written after
 `tests/amiga_replay386.py`. Step 12's profile tools: `tools/profile_report.py` (its decoder
-and hunk attribution unchanged), `tools/perf_flight.py` and `amiga/perf_flight.gdb`, adapted from
+unchanged), `tools/perf_flight.py` and `amiga/perf_flight.gdb`, adapted from
 Wing Commander 2's at `1367440` (an ancestor of the pinned `cbcc6b6`; itself X-Wing's `0d20bcd`).
-`tools/perf_replay.py` (the replay timed in the guest's field counter) is new here. Step 14's gameport
+`tools/perf_replay.py` (the replay timed in the guest's field counter) is new here, and
+step 16's `amiga/perf_window.gdb` (a long window, reduced capture by capture) and
+`tools/profile_lowering.py` (the generated code priced by lowering class). Step 14's gameport
 (`src/runtime386/gameport386.c`, written after DOSBox-X's `src/hardware/joystick.cpp` as the
 reference runs it) and `tests/test_gameport386.py` are new here.
 Step 13's coverage measure (`tools/route_gain.py`) is new here; the DOS create and write

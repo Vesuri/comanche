@@ -186,5 +186,51 @@ Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md))
   Workbench stop requester are not exercised by a test (no scripted key or requester on
   the model yet).
 
-Step 16 of the [port plan](port-plan.md#steps) becomes items here when its phase starts
-([phases](phases.md)).
+Step 16, P8 speed (gate 7, [phases](phases.md)), from the demo profile
+([feasibility](feasibility.md#the-demo-profile-step-16)): on the cycle-exact 68030 model the
+demo flight takes 768 ms a frame, its load 15.3 s, and the title's flight 114 ms a shown
+frame (MEASURED). The prices below are MEASURED shares of those windows; what a change
+removes is INFERRED until its A/B. Ordered by the flight's gain, the loads' after; a native
+twin comes after the translator and runtime changes that compete for its prize and is
+priced on what they leave (port plan F9). Every change keeps its fidelity gates (the
+differentials, their plants, the lockstep) green.
+- 16a, the meter (next): the A/B of every step (F9: kept only at twice the noise or more):
+  the window's flight fields per frame, the load's fields and the title's shown frames
+  without profiling, two runs per arm in one session, the parent the control; the noise
+  floor from two runs of one build; the profile window (`tools/perf_flight.py --after-open
+  COMA.RLE --captures 25`) to price and to confirm.
+- 16b, computed calls and jumps by table: 16.6% of the flight (128 ms a frame), 94.8% of it
+  in the terrain's column steps; the 336 chain sites dispatched by a bounded table instead
+  of walking a link a target (38.2 on average), an unknown target still a loud stop
+  (`translator/prog386.py`'s chains). Expected about −15% of the flight's frame.
+- 16c, the VGA model's paths: about 20% of the flight, 15% of the load, 12% of the title: a
+  store into the window from generated code without its four calls (the entry's own direct
+  path: 9.1% of the flight); the string direct path by longs where the map mask selects one
+  plane or all four (7.4%); a map-mask or write-mode write that updates only what it
+  changes (3.9%) (`src/runtime386/vga386.c`, `entry386.s`; `tests/test_vga386.py`).
+- 16d, byte swaps where byte order does not matter: up to 6.4% of the flight, 4.1% of the
+  title, 3.1% of the load, under the little-endian contract ([design](design.md)): and,
+  or, xor, test and equality compares with an immediate swapped at translation; a long
+  only copied between memory and memory unswapped. A census of the swaps by use first.
+- 16e, partial registers without bit fields: 4.4% of the flight (`bfextu`/`bfins` for AH,
+  BH, CH, DH).
+- 16f, flags through calls: 11.1% of the load (the RLE loop's PF and AF, (root, 17CF4h),
+  17D26h), 4.2% of the flight: a callee whose every path sets a flag before any exit leaves
+  that flag dead at its call sites (`translator/prog386.py` liveness, now all live at
+  the return check's unknown successor).
+- 16g, the display: 3.4% of the flight, 39.9% of the title: the c2p reading the shown
+  page's four planes itself, no chunky pass (`amiga386_field`: 3.4% of the flight, 19.9% of
+  the title); rows unchanged since last shown not converted (the title's logo).
+- 16h, the terrain's native twin (`annotations/hle.csv`, D17, with its boundary oracle),
+  priced after 16b–16f: today the ray loop (root, 06AB0h) 16.3% of the flight, (root,
+  0F1E0h) on 11.1%, and what 16b leaves of the column steps (about 6%).
+- 16i, held interrupt requests: about 9% of the load, 1% of the flight: a request held
+  behind one in service no longer re-raises `G_IRQ` at every poll point (the EOI, a mask
+  change, STI, IRET and the clock's alarm raise it; `src/runtime386/machine386.c`).
+- 16j, the loads' native twins, priced after 16f and 16i: the RLE decoder (root, 17CDBh)
+  34.1% of the load, the nearest-colour search (root, 2D2F0h, 2D419h) 29.3%.
+- 16k, branches to the next instruction: 4.0% of the load, 0.5% of the flight (437 sites,
+  the string ops' fall-through).
+- not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
+  1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
+  flight); the title's retrace wait (17.9%, a wait the game makes).
