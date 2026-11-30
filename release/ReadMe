@@ -23,9 +23,10 @@
  title, the attract flights, choosing a pilot, the main menu, a mission
  briefing and its start, flying the mission (forward flight, firing, every
  weapon selected, the radar display), calibrating a joystick and a
- Flightstick with throttle, the detail levels, the large pixels, the
- RAH-66 overview, the pilot statistics, the demo, the credits, aborting a
- mission and the exit to DOS. At each point the screen, the memory and
+ Flightstick with throttle (the game's side: see Input below), the
+ detail levels, the large pixels, the RAH-66 overview, the pilot
+ statistics, the demo, the credits, aborting a mission and the exit to
+ DOS. At each point the screen, the memory and
  every call the game made matched the original.
 
  What to expect when playing:
@@ -52,8 +53,12 @@
  - Sound: the game is set up as on a PC with a Sound Blaster: its AdLib
    music and its digitized sound effects play on the Amiga. The music is
    resynthesized, so it does not sound exactly like an AdLib card.
- - Input: the keyboard and a joystick. The 1992 release has no mouse
-   support.
+ - Input: the keyboard and a joystick, digital, or analog with a
+   throttle. The game's handling of both joystick types matched the
+   original, with the PC joystick's readings fed to it, but reading the
+   Amiga's joystick ports is untested beyond the fire button: the
+   directions, the second button, the analog mode and the throttle have
+   not been tried yet. The 1992 release has no mouse support.
 
 
  Requirements:

@@ -23,10 +23,15 @@ to try the port early and report what they find, not yet for playing.
   - the start, the logo, the title and the attract flights;
   - choosing a pilot, the main menu, a mission briefing and its start;
   - flying the mission: forward flight, firing, every weapon, the radar display;
-  - calibrating a joystick and a Flightstick with throttle;
+  - calibrating a joystick and a Flightstick with throttle, on the game's side (see
+    Joysticks below);
   - the detail levels and large pixels;
   - the RAH-66 overview, the pilot statistics, the demo and the credits;
   - aborting a mission and the exit to DOS.
+- **Joysticks:** the game's handling of a Normal Joystick and a Flightstick with
+  throttle matched the original, with the PC joystick's readings fed to it. Reading the
+  Amiga's joystick ports is untested beyond the fire button: the directions, the second
+  button, the analog mode and the throttle have not been tried yet.
 - **Speed:** a few frames per second on a 68030, and the menus and scene loads are
   slow too.
   There are plenty of known optimization opportunities, and future releases will

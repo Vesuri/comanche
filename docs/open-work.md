@@ -71,8 +71,8 @@ Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited:
     m14-flightstick (Flightstick w/Throttle), recorded on the patched reference with
     their calibration and flight (`make t-gameport`); the game's handling of it in the
     lockstep of both; port 2's joystick on the image, digital or analog with the
-    throttle on port 1 (the `ANALOG` option), reaching the game in the smoke. The 1992
-    release has no mouse support (MEASURED);
+    throttle on port 1 (the `ANALOG` option): only fire button 1 reaches the game in a
+    test (the smoke's `JOYAT`). The 1992 release has no mouse support (MEASURED);
   - the sound: the AdLib music against Nuked OPL on four sound references (`make t-fm`),
     the Sound Blaster blocks against the reference's DSP writes in the live host run
     (`make t-live386`) and chained on Paula (`make t-sb-stream`), both in the smoke.
@@ -179,8 +179,10 @@ Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md))
   installed `Comanche.info` by Workbench, with its plant (`make test-release-workbench`,
   `t-sab-release-workbench`); a stop's exit code and the Workbench start's requester;
   the package and its independent audit with its plant (`make release`);
-- left: the owner's retest of the hill on the 0.1 image; publishing `dist/Comanche-0.1.lha`
-  as a GitHub release, on the owner's word; the WHDLoad quit key (keypad `(`) and the
+- left: the owner's retest of the hill on the 0.1 image; the Amiga joystick's directions,
+  pin 9's button, the `ANALOG` pot counters and port 1's throttle reaching the gameport
+  in a test (an emulated port 2 with a scripted stick, then the owner's real hardware for
+  the analog stick and throttle); the WHDLoad quit key (keypad `(`) and the
   Workbench stop requester are not exercised by a test (no scripted key or requester on
   the model yet).
 
