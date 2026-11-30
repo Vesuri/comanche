@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport install-data test-install-data affected
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -47,6 +47,7 @@ help:
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
 	@echo 'make t-sb-stream    the Sound Blaster stream against a model of Paula; t-sab-sb-stream'
 	@echo 'make t-gameport     the gameport model against the joystick references; t-sab-gameport'
+	@echo 'make t-vga386       the VGA model: the shown rows over the game mode set; t-sab-vga386'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
@@ -331,6 +332,14 @@ t-gameport:
 	$(call RUN,gameport,python3 tests/test_gameport386.py,$(GAMEPORT_IN))
 t-sab-gameport:
 	$(call RUN,sabotage-gameport,python3 tests/test_gameport386.py --sabotage,$(GAMEPORT_IN))
+# The VGA model's displayed rows (the live builds' vga_view and vga_shown_changes) over the
+# game's mode set (tests/test_vga386.py): 240 rows, row 239 of each page shown.
+VGA386_IN = --input src/runtime386/vga386.c --input src/runtime386/rt386.h \
+	--input src/runtime386/platform.h --input build/gen/state386.h
+t-vga386: gen386
+	$(call RUN,vga386,python3 tests/test_vga386.py,$(VGA386_IN))
+t-sab-vga386: gen386
+	$(call RUN,sabotage-vga386,python3 tests/test_vga386.py --sabotage,$(VGA386_IN))
 
 # The release's install helper (tools/install-data/README.md): the user's three floppies
 # (images or the OVERKILL volumes) to the game files, checked against the original

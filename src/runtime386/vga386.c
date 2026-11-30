@@ -155,17 +155,35 @@ static uint8_t alu(uint8_t d, uint8_t l)
 }
 
 #ifdef RT_LIVE
+/* The displayed rows: the vertical display end over the scan lines a row takes (09h's
+ * maximum scan line, doubled by its bit 7). The game's mode is mode 12h's 480 lines with
+ * 09h = 41h: 240 rows (MEASURED: the CRTC indices its code writes, the reference's port
+ * log; (root, 174DDh)). Mode 13h gives 200. */
+static uint32_t shown_rows(void)
+{
+    uint32_t vdisp = (crtc[0x12] | (crtc[7] & 2u) << 7 | (crtc[7] & 0x40u) << 3) + 1u;
+#ifdef PLANT_VGA_SCAN
+    uint32_t scans = 1u << (crtc[9] >> 7);          /* tests/test_vga386.py: the maximum scan line ignored */
+#else
+    uint32_t scans = ((crtc[9] & 0x1fu) + 1u) << (crtc[9] >> 7);
+#endif
+    return vdisp / scans;
+}
+
 /* The displayed page's changes, for a platform that shows it (vga_view): a write inside
- * the page's 200 lines, the start address or the line stride (the DAC it compares). Live builds only; the sync
- * builds compare the planes at the snapshots. */
+ * the page's rows, the start address, the line stride or the rows (the DAC it compares).
+ * Live builds only; the sync builds compare the planes at the snapshots. */
 volatile uint32_t vga_shown_changes;
-#define SHOWN_LINES 200u
 static uint32_t shown_start, shown_bytes;   /* from the CRTC: shown_update */
 
 static void shown_update(void)
 {
     shown_start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
-    shown_bytes = (uint32_t)crtc[0x13] * 2u * SHOWN_LINES;
+#ifdef PLANT_SHOWN_ROWS
+    shown_bytes = (uint32_t)crtc[0x13] * 2u * 200u;   /* tests/amiga_smoke386_sabotage.py: changes below row 200 lost */
+#else
+    shown_bytes = (uint32_t)crtc[0x13] * 2u * shown_rows();
+#endif
 }
 
 static inline void mark(uint32_t o)
@@ -175,10 +193,12 @@ static inline void mark(uint32_t o)
     }
 }
 
-int vga_view(uint32_t *start, uint32_t *stride)
+int vga_view(uint32_t *start, uint32_t *stride, uint32_t *rows, uint8_t *border)
 {
     *start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
     *stride = (uint32_t)crtc[0x13] * 2u;
+    *rows = shown_rows();
+    *border = attr[0x11];               /* the overscan colour */
     /* 256 colours, unchained, byte addressing: the game's display (docs/feasibility.md) */
     return !(seq[4] & 8) && (attr[0x10] & 0x40) && !(crtc[0x14] & 0x40) && (crtc[0x17] & 0x40);
 }
@@ -358,7 +378,8 @@ void vga_port_out(uint16_t p, uint8_t v)
         if (crtc_i < 0x19 && !(crtc_i <= 7 && (crtc[0x11] & 0x80) && crtc_i != 7)) {
             crtc[crtc_i] = v;
 #ifdef RT_LIVE
-            if (crtc_i == 0x0c || crtc_i == 0x0d || crtc_i == 0x13) {
+            if (crtc_i == 0x0c || crtc_i == 0x0d || crtc_i == 0x13 || crtc_i == 0x07 ||
+                crtc_i == 0x09 || crtc_i == 0x12) {
                 ++vga_shown_changes;
                 shown_update();
             }

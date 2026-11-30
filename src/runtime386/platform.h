@@ -43,7 +43,7 @@ int32_t plat_file_info(const char *path, struct plat_file_info *info);
 /* PIT channel 0 now fires every `divisor` input clocks (1..65536, 1193182 Hz):
  * per period the platform raises IRQ0 (rt386.h). */
 void plat_timer_rate(uint32_t divisor);
-/* Publish rectangles of the 320x200 chunky frame (pixels, ends exclusive, x0
+/* Publish rectangles of the 320x240 chunky frame (pixels, ends exclusive, x0
  * and x1 multiples of 32); the rest of the frame is unchanged. The platform
  * may queue the completed image for its next safe display handoff. */
 struct plat_rect { uint16_t x0, y0, x1, y1; };

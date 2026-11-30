@@ -3,13 +3,14 @@
 #define COM_DISPLAY_QUEUE_H
 
 #include <stdint.h>
+#include "amiga_platform.h"
 
 // Main-thread dirty state for both physical bitmaps. The ISR only changes
 // shown/pending. Call begin(), queue() and flip() with interrupts excluded.
 // Withdrawing pending before conversion lets updates coalesce without ever
 // writing the bitmap DMA is reading, or waiting before a guest poll point.
 struct DisplayQueue {
-    struct Row { uint16_t lo, hi; } rows[2][200] = {};
+    struct Row { uint16_t lo, hi; } rows[2][AMIGA_SCREEN_ROWS] = {};
     volatile uint16_t shown = 0;
     volatile int16_t pending = -1;
 

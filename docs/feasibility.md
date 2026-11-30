@@ -37,7 +37,9 @@ does not scale motion by a measured frame rate: motion is per frame (DERIVED;
 [static map](static-map.md#the-frame-counter)).
 
 **The display.** Mode 12h timing (60 Hz), unchained 256 colours (sequencer memory mode
-06h), an 82-byte line stride (328 pixels, of which 320 are visible).
+06h), an 82-byte line stride (328 pixels, of which 320 are visible) and 240 rows: CRTC
+09h = 41h scans each row twice over mode 12h's 480 lines (MEASURED: the CRTC indices the
+game writes, the reference's port log; rows 200–239 hold the picture in its snapshots).
 
 **Instrument.** Probes at (root, 17411h), (root, 17479h) and (root, 17487h) log their
 emulated ms (`pc_run.py --probes`). Work is the time from one flip's end to the next

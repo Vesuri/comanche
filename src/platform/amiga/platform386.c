@@ -9,7 +9,8 @@
  * The display: the field task (Comanche::field, each vertical blank) shows the VGA
  * model's displayed page (vga_view: the CRTC start address and line stride) when its
  * pixels, its start or the DAC changed, at most every second field. The page's four
- * planes interleave into a 320x200 chunky frame, which Comanche::present converts to
+ * planes interleave into a 320x240 chunky frame (the model's rows; rows a mode does not
+ * have show its overscan colour, as a VGA's border), which Comanche::present converts to
  * the back bitplanes (c2p) and queues for the next vertical blank. The guest may draw
  * while the field task reads the page: that tears, as a PC display does, and changes
  * nothing the guest reads.
@@ -172,7 +173,7 @@ void plat_log(const char *line)
 }
 
 /* -- the display ------------------------------------------------------------------- */
-static uint8_t chunky[320 * 200];
+static uint8_t chunky[320 * AMIGA_SCREEN_ROWS];
 static uint8_t shown_dac[768];
 static uint32_t shown_changes = 0xffffffffu;
 static uint8_t field_phase;
@@ -285,8 +286,9 @@ void amiga386_field(void)
     if (!amiga386_guest || (++field_phase & 1)) {
         return;
     }
-    uint32_t start, stride;
-    if (!vga_view(&start, &stride)) {
+    uint32_t start, stride, rows;
+    uint8_t border;
+    if (!vga_view(&start, &stride, &rows, &border)) {
         return;
     }
     if (dac_changed()) {
@@ -301,8 +303,17 @@ void amiga386_field(void)
 #ifdef PLANT_STRIDE
     stride = 80;                        /* tests/amiga_smoke386_sabotage.py: the CRTC's stride ignored */
 #endif
+    /* More rows than the screen's only between the game's mode writes (its 256 colours
+     * at (root, 174B8h) before the row doubling at 174EDh: mode 12h's 480 lines, a few
+     * instructions long); the screen shows the first 240. */
+    if (rows > AMIGA_SCREEN_ROWS) {
+        rows = AMIGA_SCREEN_ROWS;
+    }
+#ifdef PLANT_ROWS_200
+    rows = 200;                         /* tests/amiga_smoke386_sabotage.py: the 200-row frame */
+#endif
     uint8_t *d = chunky;
-    for (uint32_t y = 0; y < 200; ++y) {
+    for (uint32_t y = 0; y < rows; ++y) {
         uint32_t row = start + y * stride;
         for (uint32_t x = 0; x < 80; ++x) {
             uint32_t o = (row + x) & 0xffff;
@@ -313,7 +324,10 @@ void amiga386_field(void)
             d += 4;
         }
     }
-    static const struct plat_rect all = {0, 0, 320, 200};
+    for (uint8_t *e = chunky + sizeof chunky; d < e; ++d) {
+        *d = border;
+    }
+    static const struct plat_rect all = {0, 0, 320, AMIGA_SCREEN_ROWS};
     ++amiga386_frames;
     plat_present(chunky, &all, 1);
 }

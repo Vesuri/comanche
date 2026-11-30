@@ -26,7 +26,12 @@ extern struct ExecBase* SysBase;
 extern struct GfxBase* GfxBase;
 
 #define SCREEN_WIDTH 320
-#define SCREEN_HEIGHT 200
+#define SCREEN_HEIGHT AMIGA_SCREEN_ROWS
+#ifdef PLANT_WINDOW_200
+#define WINDOW_HEIGHT 200   // tests/amiga_smoke386_sabotage.py: the 200-line window
+#else
+#define WINDOW_HEIGHT SCREEN_HEIGHT
+#endif
 #define SCREEN_PLANES 8
 #define PLANE_BYTES (SCREEN_WIDTH / 8 * SCREEN_HEIGHT)
 #define SCREEN_BYTES (PLANE_BYTES * SCREEN_PLANES)
@@ -208,12 +213,13 @@ Comanche::Comanche() :
         display->bitmap[b] = new Bitmap(display->screen[b], SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_PLANES, false);
         display->list[b] = new CopperList(display->copper[b], COPPER_LONGS);
         if (!display->bitmap[b] || !display->list[b]) return;
+        display->copper[b][0] = copperWait(AMIGA_COPPER_LINE, 0);
         InitBitMap(&display->bm[b], SCREEN_PLANES, SCREEN_WIDTH, SCREEN_HEIGHT);
         for (uint16_t plane = 0; plane < SCREEN_PLANES; ++plane) {
             display->bm[b].Planes[plane] = display->screen[b] + plane * PLANE_BYTES;
         }
-        uint32_t at = display->list[b]->setPlayfield(1, SCREEN_WIDTH, SCREEN_HEIGHT,
-            SCREEN_PLANES, false, false, false, false, false, true, AMIGA_TOP_LINE + SCREEN_HEIGHT / 2);
+        uint32_t at = display->list[b]->setPlayfield(1, SCREEN_WIDTH, WINDOW_HEIGHT,
+            SCREEN_PLANES, false, false, false, false, false, true, AMIGA_TOP_LINE + WINDOW_HEIGHT / 2);
         // The framework's AGA fetch ($20-$98) takes the DMA slots of sprites
         // 3-7; FMODE 3 fetches the same 320 pixels at the same place from $38.
         display->copper[b][at++] = copperMove(ddfstrt, 0x38);
@@ -420,7 +426,7 @@ void Comanche::verticalBlank()
         display->queue.flip();
         AmigaHardware::setCopperList(*display->list[next], true);
         amiga_display_line = beamLine();
-        if (amiga_display_line >= 16) ++amiga_display_late;
+        if (amiga_display_line >= AMIGA_COPPER_LINE) ++amiga_display_late;
         Enable();
         amiga_bitmap = display->bm[next];
         for (unsigned k = 0; k < 1 + 256 * 3 + 1; ++k) {

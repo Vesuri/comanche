@@ -7,8 +7,12 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
 --captures frames or --fields fields (by default 150 after the key). The run passes when:
 - the takeover ran at least 100 fields, with no runtime stop and no hand-back (the game
   never exits by itself);
+- the screen is the game's 320x240: both copper lists open a 240-line display window
+  (DIWSTRT, DIWSTOP and DIWHIGH), the game's 240 rows (CRTC 09h = 41h over mode 12h's
+  480 lines, MEASURED in the reference's port log; the logo has 187 pixels of text in
+  rows 231-238);
 - one shown frame equals the reference's m02-logo frame (the NovaLogic logo): every
-  pixel of the snapshot's displayed page (tools/snap_png.py's unchained layout, at the
+  pixel of the 240 rows of the snapshot's displayed page (tools/snap_png.py's unchained layout, at the
   start addresses the game's page flips write: 0001h and 7D01h, both pages holding the
   logo there, MEASURED) and every colour of its DAC, at the copper's 8 bits
   (Comanche.cpp buildPalette);
@@ -61,7 +65,7 @@ KEY_AT = 100                # the field at which Enter is pressed (the logo matc
                             # it leaves the logo for a still: no frame is shown after it
 JOY_AT = 60                 # the field at which joystick A's button 1 is held, for 5 fields
 JOY_EDGES = 0x19E82         # the IRQ0 handler's button 1 edge counter, (root, 03595h)
-WIDTH, STRIDE, ROWS = 320, 82, 200
+WIDTH, STRIDE, ROWS = 320, 82, 240
 COPPER_HEAD = 48            # the copper words read back: past the sprite pointers, short of the palette
 DMAF_SPRITE = 0x20
 
@@ -89,6 +93,22 @@ def sprite_problems(log: str) -> list[str]:
         if bad:
             problems.append(f"list {b} leaves sprites {bad} off the blank sprite")
     return ["the sprites: " + ", ".join(problems)] if problems else []
+
+
+def window_problems(log: str) -> list[str]:
+    """The display window's lines in both copper lists (DIWSTRT, DIWSTOP, DIWHIGH's V8-V10)."""
+    lists = re.findall(r"^COM_SMOKE_COPPER (\d) ((?:[0-9a-f]{8} ?)+)", log, re.M)
+    problems = []
+    for b, text in lists:
+        regs = {w >> 16: w & 0xffff for w in (int(x, 16) for x in text.split()) if not (w >> 16) & 1}
+        if not {0x08E, 0x090, 0x1E4} <= regs.keys():
+            problems.append(f"list {b} sets no display window")
+            continue
+        top = regs[0x08E] >> 8 | (regs[0x1E4] & 7) << 8
+        stop = regs[0x090] >> 8 | (regs[0x1E4] >> 8 & 7) << 8
+        if stop - top != ROWS:
+            problems.append(f"list {b}'s window is {stop - top} lines ({top:03X}h-{stop:03X}h)")
+    return ["the screen: " + ", ".join(problems)] if problems else []
 
 
 def reference_starts(ref: H.Reference) -> set[int]:
@@ -165,7 +185,7 @@ break amiga_display_shown
 commands
   silent
   set $b = amiga_bitmap
-  eval "dump binary memory {out}/%d-planes.bin %u %u", $k, $b.Planes[0], $b.Planes[0] + 64000
+  eval "dump binary memory {out}/%d-planes.bin %u %u", $k, $b.Planes[0], $b.Planes[0] + {WIDTH * ROWS}
   eval "dump binary memory {out}/%d-colours.bin %u %u", $k, &amiga_colours, &amiga_colours[770]
   printf "COM_CAPTURE %d field %u bpr %u planes %08x %08x\\n", $k, amiga_frames, $b.BytesPerRow, $b.Planes[0], $b.Planes[7]
   set $k = $k + 1
@@ -204,7 +224,7 @@ def linked(elf: Path) -> set[str]:
 
 
 def shown(planes: bytes, bpr: int) -> bytes:
-    """Chunky pixels from 8 consecutive bitplanes (Comanche.cpp: plane k at k * 8000)."""
+    """Chunky pixels from 8 consecutive bitplanes (Comanche.cpp: plane k at k * 9600)."""
     size = bpr * ROWS
     out = bytearray(WIDTH * ROWS)
     for y in range(ROWS):
@@ -323,6 +343,7 @@ def main() -> int:
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
     problems += sprite_problems(log)
+    problems += window_problems(log)
     if not match:
         c = (f"closest: capture {closest[0]} at field {closest[3]}, {closest[1]} pixels and "
              f"{closest[2]} colours differ" if closest else "no frame shown")

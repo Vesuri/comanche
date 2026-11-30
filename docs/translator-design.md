@@ -250,7 +250,7 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   DERIVED), posted by the host platform (`host_keys`, `rt_key`); its reference is the map
   corpus's run of the milestone, whose menu screens are static. It also needs every
   scan-code byte posted taken as IRQ1 (a key not taken by its release fails there), and
-  the last snapshot's two display pages (VGA bytes 0 and 7D00h, 200 lines of 82) and DAC
+  the last snapshot's two display pages (VGA bytes 0 and 7D00h, 240 lines of 82) and DAC
   equal to the reference's: the keys took the menus to the reference's screen. At
   m07-pilots 94 off-screen VGA bytes keep the attract flight's divergence and are
   reported. `make t-live386` runs m04-attract-external, m08-main-menu (enter, up, up,
@@ -286,13 +286,31 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
 - The A1200 image (`amiga/Makefile`, `make smoke`): Comanche.cpp's takeover with
   `src/platform/amiga/platform386.c` and the runtime built live. The clock is
   `clock386.c` (the live image's, shared). The field task shows the VGA model's displayed
-  page (`vga_view`: the CRTC start and stride) when its pixels, start or stride changed
-  (`vga_shown_changes`, live builds only) or the DAC did, at most every second field: the
-  four planes interleave to a chunky frame that `Comanche::present` converts (c2p) and
-  queues. The game's flips write start 0001h or 7D01h (MEASURED). `tests/amiga_smoke386.py`
-  captures each shown frame and passes on 100 live fields with no stop or exit and one
-  frame equal to the reference's m02-logo frame, every pixel and colour (MEASURED: frames
-  1–9 of the first run, from field 61). The Amiga's keys go from `Input.cpp` (raw key to
+  page (`vga_view`: the CRTC start, stride and rows) when its pixels, start, stride or
+  rows changed (`vga_shown_changes`, live builds only) or the DAC did, at most every
+  second field: the four planes interleave to a 320x240 chunky frame that
+  `Comanche::present` converts (c2p) and queues. The game's flips write start 0001h or
+  7D01h (MEASURED). The screen is the game's 240 rows: its code writes CRTC 09h = 41h
+  (each row scanned twice) over BIOS mode 12h's 480 lines and none of 06h, 07h, 10h or
+  12h (MEASURED: the reference's port log), and the pages hold the picture in rows
+  200–239 (the title's text, the terrain, the cockpit; MEASURED in the snapshots). The
+  rows are the CRTC's (the vertical display end over the scan doubling); for a few
+  instructions between the game's 256 colours, (root, 174B8h), and its row doubling,
+  174EDh, they are mode 12h's 480, of which the screen shows the first 240, and rows a
+  mode does not have show the overscan colour (attribute 11h). `tests/test_vga386.py`
+  (`make t-vga386`) builds the model natively and gives it the game's mode set in the
+  code's order with the reference's values: 480 rows after its 256 colours, then 240 at
+  the 82-byte stride, a write to row 239 of either page a shown change and one to row 240
+  not, mode 13h 200 rows; `make t-sab-vga386` plants changes below row 200 lost and the
+  maximum scan line ignored. The window is PAL lines
+  34h–123h, centred in the standard 256; NTSC lines 15h–104h, the first after the
+  vertical blank to the field's last (INFERRED: the smoke runs PAL). The copper's first
+  wait is 16 lines above it, so its moves (about 576, some 10 lines, DERIVED) load the
+  palette before the first row. `tests/amiga_smoke386.py`
+  captures each shown frame and passes on 100 live fields with no stop or exit, both
+  copper lists opening a 240-line window, and one
+  frame equal to the reference's m02-logo frame, every pixel of its 240 rows and every
+  colour (MEASURED: the logo has 187 pixels of text in rows 231–238). The Amiga's keys go from `Input.cpp` (raw key to
   set 1 scan code at the vertical blank, PC typematic repeat) to `rt_key`
   (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
   argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
@@ -306,7 +324,7 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   left where the OS had them showed moving garbage. `endIO` takes sprite DMA back and both
   copper lists load all eight `SPRxPT` with a cleared Chip RAM sprite ahead of the palette;
   at the end the smoke reads DMACONR and the lists back. `tests/amiga_smoke386_sabotage.py`
-  plants the stride ignored, the DAC cut to 5 bits, the guest returning at once, the keys
+  plants the stride ignored, 200 rows shown, a 200-line window, the DAC cut to 5 bits, the guest returning at once, the keys
   never reaching the controller, three sound faults (below), sprite DMA left on, the
   sprite pointers left out, the joystick never reaching the gameport and the gameport's
   buttons lost.

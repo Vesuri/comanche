@@ -39,9 +39,18 @@ void amiga_joystick_analog(int on);
  * takeover, whatever the Workbench screen's. Display, CIA timer, VGA status,
  * FM and key repeat follow it. */
 extern uint8_t amiga_ntsc;
-/* Beam line of the display's first row (Comanche.cpp window, Pointer.cpp
- * sprites): PAL $38; NTSC $2C, the standard 200-line window $2C-$F4. */
-#define AMIGA_TOP_LINE (amiga_ntsc ? 0x2c : 0x38)
+/* The screen: the game's 320x240 (the VGA model's rows, vga_view; tests/amiga_smoke386.py
+ * compares all of them). */
+#define AMIGA_SCREEN_ROWS 240
+/* Beam line of the display's first row (Comanche.cpp's window): PAL $34, the 240 rows
+ * centred in the standard 256-line window $2C-$12C; NTSC $15, the first line after the
+ * vertical blank, to $104, the field's last (INFERRED from the hardware's timing: the
+ * smoke runs PAL). */
+#define AMIGA_TOP_LINE (amiga_ntsc ? 0x15 : 0x34)
+/* The copper list's first wait: 16 lines above the window, so its moves (about 576 at 4
+ * colour clocks, some 10 lines with no bitplane DMA, DERIVED) load the palette before the
+ * first row. A flip at or after it restarts a list already running (amiga_display_late). */
+#define AMIGA_COPPER_LINE (AMIGA_TOP_LINE - 16)
 
 extern volatile uint32_t amiga_frames;
 extern volatile uint32_t amiga_io_frames;

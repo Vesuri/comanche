@@ -98,7 +98,7 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `amiga/run.sh`, `debug.sh` | `AMIGA_CPU` picks AmigaXDev's shared preset (68030: `a1200-030`), as X-Wing's `74cdaae` and Wing Commander 2's `ee235d4` | a bare `--cpu` emulated no data cache and booted the A600 ROM |
 | `tools/reference.py` | Comanche's sites (`entry`, `pm`, `frame`, `keys`); pins of all 4 MB of RAM, VRAM except in text mode, DAC and written files; split into `check` and `compare` for `tools/test_reference.py`; a passing run's directory is removed unless `--keep` | the 32-bit game uses XMS; the sabotage plants |
 | `tools/load_image.py` | the root's model is the LZEXE unpack (`tools/root_model.py`): the stub's writes must equal the model, system writers explain bytes, the GDT/IDT layout is checked; no overlays | Comanche has one module behind LZEXE |
-| `tools/snap_png.py` | unchained 256-colour pages with an 82-byte stride; `--chain4` for mode 13h | Comanche's display |
+| `tools/snap_png.py` | unchained 256-colour pages with an 82-byte stride and 240 rows; `--chain4` for mode 13h | Comanche's display |
 | `tools/pc_run.py` | C: is mounted as the relative `c` (cwd is the run); `--read-watch` (`COM_READ_WATCH`) | the absolute host path left a byte in guest RAM, so pins depended on the checkout path; the frame-counter readers (P2) |
 | `tools/reference.py` | `--read-watch` passed to every run | the map corpus (P2) |
 | `tools/surface.py` | one module in three code modes from `tools/sweep.py`; interrupts with their mode, protected mode included; a software interrupt matched by its return IP | Comanche's extender |
@@ -118,6 +118,7 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `tools/reference.py` | `--opl` passed to every run (`trace/opl.csv`) | the sound references |
 | `tools/patches/dosbox-x-com-joystick-b.patch` (new in the series, after `dosbox-x-com-joystick.patch`) | joystick B's axes (`kx`, `ky`) and its two buttons (`jb` masks to 15); both sticks enabled and centred at the arm under `COM_JOYSTICK` | the game's Flightstick w/Throttle reads joystick B's Y (step 14) |
 | `tools/reference.py` | a milestone whose keys set the joystick runs with `--joystick` | the joystick milestones (step 14) |
+| `src/platform/amiga/Comanche.cpp`, `DisplayQueue.h`, `amiga_platform.h` | the screen 320x240 (`AMIGA_SCREEN_ROWS`), the window centred on PAL and from line 15h on NTSC, the copper's first wait 16 lines above it (`AMIGA_COPPER_LINE`); `PLANT_WINDOW_200` | the game's 240 rows (owner's screenshots, 2026-11-29) |
 | `src/platform/amiga/Input.cpp`, `Input.h`, `amiga_platform.h` | the mouse (INT 33h counts, `plat_mouse`, its script calls) replaced by port 2's joystick to the gameport (digital, or analog on the pot counters with port 1's throttle: `amiga_joystick_analog`) and the smoke's held buttons (`amiga_joystick_script`) | Comanche has no mouse support; the joystick (owner, 2026-11-29) |
 | `src/runtime386/platform.h`, `src/platform/host/host.s` | `plat_mouse` removed | Comanche has no mouse support |
 

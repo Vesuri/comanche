@@ -62,7 +62,7 @@ KEY_HOLD = 7
 # The BIOS's INT 09h words for --boot-key (DOSBox-X scan_to_scanascii, no shift; the grey
 # arrows E0h in the low byte)
 BIOS_WORD = {"enter": 0x1C0D, "space": 0x3920, "esc": 0x011B, "e": 0x1265, "up": 0x48E0}
-PAGES, PAGE_BYTES = (0x0000, 0x7D00), 82 * 200     # the game's two display pages
+PAGES, PAGE_BYTES = (0x0000, 0x7D00), 82 * 240     # the game's two display pages
 SCAN = {"enter": 0x1C, "space": 0x39, "esc": 0x01, "e": 0x12,
         "up": 0x148, "down": 0x150, "left": 0x14B, "right": 0x14D}    # 100h: E0-prefixed
 
@@ -208,7 +208,7 @@ class LiveHost(H.Host):
         super().at_site(off)
 
     def screen_problems(self, name: str) -> list[str]:
-        """The two display pages (VGA bytes 0 and 7D00h, 200 lines of 82: tools/snap_png.py)
+        """The two display pages (VGA bytes 0 and 7D00h, 240 lines of 82: tools/snap_png.py)
         in all four planes, and the DAC, against the reference's snapshot. The rest of the
         VRAM is off screen: at m07-pilots 94 bytes there keep the attract flight's
         divergence (MEASURED), reported with the snapshot."""

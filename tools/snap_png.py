@@ -3,7 +3,8 @@
 """Render a snapshot's frame (vram.bin + dac.bin) as PNG.
 
 The game shows unchained 256-colour pages (sequencer memory mode 06h) with an 82-byte
-line stride, two pages 7D00h apart. DOSBox-X keeps plane p of VGA byte a at
+line stride and 240 rows (CRTC 09h = 41h over mode 12h's 480 lines), two pages 7D00h
+apart. DOSBox-X keeps plane p of VGA byte a at
 vram[a * 4 + p], so pixel (x, y) of the page at START is
 vram[(START + y * STRIDE + x // 4) * 4 + x % 4]. --chain4 reads mode 13h instead.
 """
@@ -15,7 +16,7 @@ import struct
 import zlib
 from pathlib import Path
 
-WIDTH, STRIDE, ROWS = 320, 82, 200
+WIDTH, STRIDE, ROWS = 320, 82, 240
 
 
 def write_png(path: Path, width: int, height: int, rgb: bytes) -> None:

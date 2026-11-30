@@ -19,6 +19,8 @@ LIMIT = "1800"              # seconds for one model run
 # name, what it breaks, words the verdict must carry
 PLANTS = [
     ("STRIDE", "the CRTC's line stride ignored (platform386.c amiga386_field)", "pixels"),
+    ("ROWS_200", "200 of the 240 rows shown (platform386.c amiga386_field)", "pixels"),
+    ("WINDOW_200", "a 200-line display window (Comanche.cpp's constructor)", "the screen:"),
     ("PALETTE", "the DAC cut to 5 bits in the copper's colours (Comanche.cpp buildPalette)",
      "colours differ"),
     ("EXIT", "the guest returns at once (platform386.c rt_run_guest)", "EARLY_EXIT"),

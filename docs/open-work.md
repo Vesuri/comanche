@@ -112,19 +112,6 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
 - resume (F2) is not built: with every milestone running from the entry in parallel, the
   longest takes about 210 s (MEASURED). It is built when a milestone makes it pay.
 
-The display shows 200 of the game's 240 rows (the owner's screenshots, 2026-11-29: the
-title's logo and the attract flight cut off at the bottom). The game's mode is BIOS mode
-12h's 480-line timing with its CRTC table at (root, 174DDh) written over it: 09h = 41h
-(each row scanned twice), 13h = 50h, then 29h, 14h = 00h, 17h = E3h; 06h, 07h, 10h and
-12h stay mode 12h's, so 240 rows of 320 (DERIVED from the code; the reference's CRTC
-state to be MEASURED). `vga386.c` (`SHOWN_LINES 200u`) and the Amiga display
-(`platform386.c`'s 320x200 chunky frame, `DisplayQueue.h`, `Comanche.cpp`'s
-`SCREEN_HEIGHT`) assume 200, so the bottom 40 rows never reach the screen. The
-lockstep compares all 256 KiB of VRAM and missed it; the smoke's frame check compares
-the shown rows. The fix: the shown height from the CRTC (vertical display end over the
-scan doubling), a 320x240 AGA screen, and a smoke frame check over all 240 rows against
-the reference's, with a plant that shows 200.
-
 The ledger's idle stop misses short-lived children: `group_cpu` samples `ps` every
 `CPU_POLL`, and a child that exits between two samples is never counted, so
 `tools/test_ledger.py`'s churn control (twelve `python -c pass` runs) is stopped as

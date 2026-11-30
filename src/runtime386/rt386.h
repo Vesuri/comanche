@@ -137,10 +137,11 @@ uint8_t vga_rd(uint32_t linear);
 void vga_wr(uint32_t linear, uint8_t v);
 uint8_t vga_port_in(uint16_t port);
 uint8_t vga_status_at(uint32_t now);         /* 3DAh from the CRTC's timing at PIT time now */
-/* Live builds: the displayed page's start and line stride (plane bytes), 1 while the
- * display is the game's unchained 256 colours; vga_shown_changes counts the page's
- * pixel, start and stride changes. */
-int vga_view(uint32_t *start, uint32_t *stride);
+/* Live builds: the displayed page's start and line stride (plane bytes), its rows (the
+ * CRTC's vertical display end over its scan doubling: 240 in the game's mode) and the
+ * overscan colour, 1 while the display is the game's unchained 256 colours;
+ * vga_shown_changes counts the page's pixel, start, stride and row changes. */
+int vga_view(uint32_t *start, uint32_t *stride, uint32_t *rows, uint8_t *border);
 extern volatile uint32_t vga_shown_changes;
 void vga_port_out(uint16_t port, uint8_t v);
 uint32_t rt_vga_ld_c(uint32_t w, uint32_t lin);
