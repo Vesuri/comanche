@@ -60,8 +60,9 @@ def check_emulator() -> str:
     return digest
 
 
-def run_fixture(args, out, run, text):
-    """The image under the fixture on its own run directory and gdb port: the gdb log's lines."""
+def run_fixture(args, out, run, text, extra=""):
+    """The image under the fixture on its own run directory and gdb port: the gdb log's lines.
+    EXTRA: more FS-UAE options (tools/perf_meter.py's plant: a slower clock)."""
     (out / "fixture.gdb").write_text(text)
     with socket.socket() as s:      # its own gdb stub port: fixtures may run side by side
         s.bind(("127.0.0.1", 0))
@@ -69,7 +70,7 @@ def run_fixture(args, out, run, text):
     env = dict(os.environ, DEBUG_PORT=str(port), FSUAE_PORT_PINNED="1",
                FSUAE_RUN=os.path.relpath(run, ROOT / "amiga"), FSUAE_CLAIM_STRICT="1",
                AMIGA_CPU="68030", AMIGA_SETUP="a1200-030", COM_ELF=str(args.elf.resolve()),
-               EXTRA_ARGS="--uae_mmu_model=0")
+               EXTRA_ARGS=f"--uae_mmu_model=0 {extra}".strip())
     for k in ("CPU", "FAST_KB", "FAST_MEMORY"):
         env.pop(k, None)
     with (out / "gdb.log").open("w") as log:

@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""The step 16 meter: the A/B of a speed change on the A1200 image, without profiling.
+
+  perf_meter.py OUT [--arm NAME EXE ELF]... [--runs 2] [--flight 1000] [--plant]
+
+Each arm (default: one, the release image amiga/out/Comanche-release.exe with
+build/amiga-release/out/Comanche.elf) runs RUNS times, all runs side by side, under
+amiga/perf_meter.gdb on the machine of the step 16 profile (tools/perf_flight.py: the
+cycle-exact a1200-030 without its MMU, the FS-UAE build of manifest/perf-tools.sha256),
+with no input. From each run's flips and file opens, in emulated fields (PAL, 20 ms):
+  title   fields per shown frame over the title's flight: its first flip after the open of
+          COMA.RLE to its last flip before the open of WIN3.PCX (the picture after it), over
+          the frames shown (amiga386_frames) between them
+  load    the demo's load: the title's last flip to the demo flight's first (after the
+          open of DEMO1.SCR), the picture's few flips included
+  flight  fields per frame over the demo flight's first FLIGHT fields: from its first flip,
+          the flips before FLIGHT fields have passed
+The noise of a measure is its largest spread between two runs of one arm, at least its
+quantum (one field over the span: 1/frames, or 1 for the load). The first arm is the
+control (the parent); each other arm's change in a measure counts (port plan F9) only at
+twice the noise or more: "faster", "slower" or "within noise". Output OUT/: NAME-K/ per
+run (gdb.log, fixture.gdb), meter.json.
+
+--plant: also runs the first arm on a 40 MHz 68030 (--uae_cpu_frequency) as arm "plant":
+the meter must call it slower in all three measures, or it exits 1.
+Written for this project.
+"""
+import argparse
+import json
+import statistics
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import perf_flight as F                                       # noqa: E402
+
+ROOT = F.ROOT
+TITLE, DEMO = "COMA.RLE", "DEMO1.SC"         # long compares: four or eight characters
+TITLE_END = "WIN3.PCX"                       # the picture after the title's flight
+PLANT = "--uae_cpu_frequency=40000000"
+MEASURES = ("title", "load", "flight")
+
+
+def cond(name):
+    path = "*(char **)($sp+4)"
+    return "(" + " && ".join(f"*(unsigned int *)({path} + {i}) == 0x{name[i:i + 4].encode().hex().upper()}"
+                             for i in range(0, len(name), 4)) + ")"
+
+
+def parse(lines, flight):
+    """One run's measures from its gdb log."""
+    flips, opens = [], []
+    for x in lines:
+        w = x.split()
+        if x.startswith("FLIP "):
+            flips.append((int(w[2]), int(w[4])))
+        elif x.startswith("OPEN "):
+            opens.append((int(w[2]), int(w[4]), w[8] if len(w) > 8 else ""))
+    title = next((o for o in opens if o[2].upper().startswith(TITLE)), None)
+    end = next((o for o in opens if title and o[0] >= title[0] and o[2].upper() == TITLE_END), None)
+    demo = next((o for o in opens if end and o[0] >= end[0] and o[2].upper().startswith(DEMO)), None)
+    if not demo:
+        sys.exit(f"perf_meter: no open of {TITLE}, then {TITLE_END}, then {DEMO}")
+    tflips = [f for f in flips if title[0] <= f[0] <= end[0]]
+    fflips = [f for f in flips if f[0] > demo[0]]
+    if len(tflips) < 2 or len(fflips) < 2:
+        sys.exit("perf_meter: too few flips in the title or the flight")
+    t0, t1, f0 = tflips[0], tflips[-1], fflips[0]
+    fl = [f for f in fflips if f[0] < f0[0] + flight]
+    if fflips[-1][0] < f0[0] + flight:
+        sys.exit("perf_meter: the run ended before the flight window did")
+    shown = t1[1] - t0[1]
+    return {"title_open": title[0], "title_end_open": end[0], "demo_open": demo[0], "title_first_flip": t0[0],
+            "title_last_flip": t1[0], "title_shown": shown, "title_flips": len(tflips),
+            "flight_first_flip": f0[0], "flight_frames": len(fl) - 1,
+            "title": (t1[0] - t0[0]) / shown, "title_q": 1 / shown,
+            "load": f0[0] - t1[0], "load_q": 1,
+            "flight": (fl[-1][0] - f0[0]) / (len(fl) - 1), "flight_q": 1 / (len(fl) - 1)}
+
+
+def run_one(out, arm, k, exe, elf, extra, text, timeout):
+    d = out / f"{arm}-{k}"
+    d.mkdir(parents=True)
+    a = SimpleNamespace(exe=Path(exe), elf=Path(elf), timeout=timeout)
+    return F.run_fixture(a, d, d / "run", text, extra)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--arm", nargs=3, action="append", metavar=("NAME", "EXE", "ELF"))
+    ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--flight", type=int, default=1000, help="fields of the demo flight measured")
+    ap.add_argument("--plant", action="store_true")
+    ap.add_argument("--timeout", type=int, default=7200)
+    args = ap.parse_args()
+    arms = args.arm or [["A", str(ROOT / "amiga/out/Comanche-release.exe"),
+                         str(ROOT / "build/amiga-release/out/Comanche.elf")]]
+    if len({a[0] for a in arms}) < len(arms) or any(a[0] == "plant" for a in arms):
+        sys.exit("perf_meter: arm names must be distinct and not 'plant'")
+    arms = [a + [""] for a in arms]
+    if args.plant:
+        arms.append(["plant", arms[0][1], arms[0][2], PLANT])
+    if args.runs < 2:
+        sys.exit("perf_meter: two runs an arm or more (the noise)")
+    emulator = F.check_emulator()
+    out = args.out.resolve()
+    if out.exists():
+        sys.exit(f"{out} exists; never overwrite a measurement")
+    text = (ROOT / "amiga/perf_meter.gdb").read_text()
+    text = text.replace("@TITLE@", TITLE).replace("@DEMO@", DEMO).replace("@FLIGHT@", str(args.flight))
+    text = text.replace("@TITLE_COND@", cond(TITLE)).replace("@DEMO_COND@", cond(DEMO))
+    jobs = [(a, k) for a in arms for k in range(args.runs)]
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        logs = list(pool.map(lambda j: run_one(out, j[0][0], j[1], j[0][1], j[0][2], j[0][3], text,
+                                               args.timeout), jobs))
+    runs = {}
+    for (a, k), lines in zip(jobs, logs):
+        runs.setdefault(a[0], []).append(parse(lines, args.flight))
+    noise = {m: max(max(max(r[m] for r in rs) - min(r[m] for r in rs), max(r[m + "_q"] for r in rs))
+                    for rs in runs.values()) for m in MEASURES}
+    names = [a[0] for a in arms]
+    res = {"fs-uae": emulator, "flight_fields": args.flight, "arms": {a[0]: a[1:] for a in arms},
+           "runs": runs, "noise": noise, "verdict": {}}
+    unit = {"title": "fields a shown frame", "load": "fields", "flight": "fields a frame"}
+    for m in MEASURES:
+        print(f"{m} ({unit[m]}; noise {noise[m]:.3f}):")
+        base = statistics.mean(r[m] for r in runs[names[0]])
+        for n in names:
+            v = [r[m] for r in runs[n]]
+            mean = statistics.mean(v)
+            line = f"  {n:10} " + " ".join(f"{x:.3f}" for x in v) + f"  mean {mean:.3f} ({mean * 20:.0f} ms)"
+            if n != names[0]:
+                d = mean - base
+                verdict = ("within noise" if abs(d) < 2 * noise[m] else "slower" if d > 0 else "faster")
+                res["verdict"].setdefault(n, {})[m] = {"change": d, "percent": 100 * d / base, "verdict": verdict}
+                line += f"  {100 * d / base:+.1f}% {verdict}"
+            print(line)
+    (out / "meter.json").write_text(json.dumps(res, indent=1) + "\n")
+    print(f"meter: {out / 'meter.json'}")
+    if args.plant:
+        missed = [m for m in MEASURES if res["verdict"]["plant"][m]["verdict"] != "slower"]
+        if missed:
+            print(f"PLANT MISSED: the 40 MHz arm not slower in {' '.join(missed)}")
+            return 1
+        print("plant: the 40 MHz arm slower in all three measures")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

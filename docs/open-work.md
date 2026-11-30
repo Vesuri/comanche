@@ -193,13 +193,11 @@ frame (MEASURED). The prices below are MEASURED shares of those windows; what a 
 removes is INFERRED until its A/B. Ordered by the flight's gain, the loads' after; a native
 twin comes after the translator and runtime changes that compete for its prize and is
 priced on what they leave (port plan F9). Every change keeps its fidelity gates (the
-differentials, their plants, the lockstep) green.
-- 16a, the meter (next): the A/B of every step (F9: kept only at twice the noise or more):
-  the window's flight fields per frame, the load's fields and the title's shown frames
-  without profiling, two runs per arm in one session, the parent the control; the noise
-  floor from two runs of one build; the profile window (`tools/perf_flight.py --after-open
-  COMA.RLE --captures 25`) to price and to confirm.
-- 16b, computed calls and jumps by table: 16.6% of the flight (128 ms a frame), 94.8% of it
+differentials, their plants, the lockstep) green. Each step is judged by the meter
+([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
+parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
+--after-open COMA.RLE --captures 25`).
+- 16b, computed calls and jumps by table (next): 16.6% of the flight (128 ms a frame), 94.8% of it
   in the terrain's column steps; the 336 chain sites dispatched by a bounded table instead
   of walking a link a target (38.2 on average), an unknown target still a loud stop
   (`translator/prog386.py`'s chains). Expected about −15% of the flight's frame.

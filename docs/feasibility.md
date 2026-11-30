@@ -243,6 +243,37 @@ reads 3.8%; a wait, not work), generated code 18.7% (the ray loop 15.2%).
 
 The step 12 figures above are of the 2026-11-27 image; these are of the 0.1 image.
 
+## The meter (step 16a)
+
+**Instrument.** `tools/perf_meter.py OUT --arm NAME EXE ELF ...` runs each arm twice side by
+side under `amiga/perf_meter.gdb`, on the profile's machine, with no input and no profile:
+a gdb stop at every page flip and file open (no emulated time passes in one) records the
+field, the frames shown and the IRQ0 periods. Three measures a run, in emulated fields:
+the title's flight in fields a shown frame (the open of `COMA.RLE` to that of `WIN3.PCX`),
+the demo's load (the title's last flip to the demo flight's first), and the demo flight's
+first 1,000 fields in fields a frame. The first arm is the control: a step's parent,
+built and kept before the change. Another arm's change in a measure counts only at
+twice the noise or more (port plan F9), the noise being the largest spread of two runs
+of one arm in that session. Four runs take 90 s.
+
+**The noise** (the 0.1 release image, eight runs over three sessions, MEASURED
+2026-11-30). The runs diverge from the boot's first file loads (by a field at the open
+of `6.MIS`), so two runs of one build are not the same run:
+
+| Measure | Eight runs | Spread |
+|---|---|---|
+| the title | 5.63–6.02 fields (113–120 ms) a shown frame | 6.7% |
+| the load | 758–763 fields (15.2 s) | 0.7% |
+| the flight | 38.2–39.0 fields (764–780 ms) a frame | 2.1% |
+
+So a step shows in the flight at about 4% or more, in the load at about 1.5%, and in the
+title only at about 13%. These agree with the profile window, which was measured
+independently (5.7 fields a shown frame, a load of 765 fields, 38.4 fields a frame).
+**Its plants:** `--plant` runs the control's image on a 40 MHz 68030 as an extra arm. The
+meter called it slower in all three: +27.3% for the title, +25.3% for the load and +31.4%
+for the flight. One build entered as both arms came out within noise in all three (+1.4%,
++0.1%, +0.8%).
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |
