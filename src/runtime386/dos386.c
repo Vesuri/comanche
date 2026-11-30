@@ -6,7 +6,8 @@
  * Up to the attract flight the game calls INT 21h 09h, 25h, 35h, 3Dh, 3Eh, 3Fh, 48h and
  * 4Ah, INT 2Fh 4300h and 4310h, INT 10h 00h and INT 08h (docs/feasibility.md, "The host
  * references"), and the XMS driver by far call; aborting a mission creates and writes
- * the pilot roster, COMANCHE.NAM (3Ch, 40h; m18-abort). Anything else stops loudly. */
+ * the pilot roster, COMANCHE.NAM (3Ch, 40h; m18-abort); the exit to DOS sets INT 10h
+ * mode 3, prints and ends with 4Ch (m19-exit). Anything else stops loudly. */
 #include "rt386.h"
 #include "platform.h"
 
@@ -399,6 +400,17 @@ int dos_int21(void)
             teletype(rd8(a + n));
             ++n;
         }
+        if (n) {
+            /* DOSBox-X's console calls the BIOS's INT 10h for each character from its
+             * stub at F000:DA62, on the caller's stack: the last call's frame stays over
+             * the saved registers, IP, CS and the FLAGS (the caller's: MEASURED in
+             * m19-exit, 3202h at 9A40h + 0BF0h) */
+#ifndef PLANT_PRINT_FRAME
+            wr16(stack_lin(-12), 0xda62);
+            wr16(stack_lin(-10), 0xf000);
+            wr16(stack_lin(-8), flags_word());
+#endif
+        }
         plat_console(rt_guest + a, n);
         set_lo8(&rt_r.eax, '$');
         return 0;
@@ -414,6 +426,11 @@ int dos_int21(void)
         return 0;
     }
     case 0x3c: return dos_create();
+    case 0x4c:                         /* terminate: the game's own exit, its code */
+#ifdef PLANT_EXIT_CODE
+        plat_exit(2);                   /* tests/host386_sabotage.py: the exit taken for a stop */
+#endif
+        plat_exit(RT_GUEST_EXIT | AL);
     case 0x3d: return dos_open();
     case 0x3e: return dos_close();
     case 0x3f: return dos_read();
@@ -462,15 +479,54 @@ int bios_int2f(void)
 }
 
 /* -- the XMS driver (a far call to its entry) ---------------------------------------- */
-static uint8_t xms_allocated, xms_locked;
+/* Results as DOSBox-X's src/ints/xms.cpp gives them (DERIVED): AX 1 and BL 0 on success,
+ * AX 0 and BL the error otherwise. The exit to DOS unlocks and frees the block and
+ * disables A20 locally (m19-exit, (root, 0CC0h)); the guest RAM stays flat, as nothing
+ * after that reaches above 1 MB before the exit. */
+static uint8_t xms_allocated, xms_locked, xms_local;
+
+static void xms_result(uint8_t err)
+{
+    set16(&rt_r.eax, err ? 0 : 1);
+    set_lo8(&rt_r.ebx, err);
+}
 
 int xms_call(void)
 {
     switch (AH) {
     case 0x03:                          /* global enable A20: the guest RAM is flat */
+        xms_result(0);
+        return 0;
     case 0x05:                          /* local enable A20 */
-        set16(&rt_r.eax, 1);
-        set_lo8(&rt_r.ebx, 0);
+        ++xms_local;
+        xms_result(0);
+        return 0;
+    case 0x06:                          /* local disable A20 */
+#ifdef PLANT_XMS_A20
+        xms_local = 0;                  /* tests/host386_sabotage.py: the local enable lost */
+#endif
+        if (!xms_local) {
+            xms_result(0x82);
+            return 0;
+        }
+        --xms_local;
+        xms_result(0);
+        return 0;
+    case 0x0a:                          /* free handle DX */
+        if (!xms_allocated || DX != 1 || xms_locked) {
+            xms_result(!xms_allocated || DX != 1 ? 0xa2 : 0xab);
+            return 0;
+        }
+        xms_allocated = 0;
+        xms_result(0);
+        return 0;
+    case 0x0d:                          /* unlock handle DX */
+        if (!xms_allocated || DX != 1 || !xms_locked) {
+            xms_result(!xms_allocated || DX != 1 ? 0xa2 : 0xaa);
+            return 0;
+        }
+        --xms_locked;
+        xms_result(0);
         return 0;
     case 0x08:                          /* query free extended memory */
         set16(&rt_r.eax, xms_allocated ? 0 : XMS_KB);
@@ -508,21 +564,30 @@ int bios_int10(void)
 {
     switch (AH) {
     case 0x00:
-        /* the BIOS data of mode 12h as the reference leaves it (MEASURED: the m02-logo host
-         * reference): the page size, the eight cursor positions cleared, 30 rows of an
-         * 8x16 font and INT 43h at that font in the VGA BIOS (C000:1916) */
-        if ((AL & 0x7f) != 0x12) {
-            rt_stop("a video mode other than 12h set (its BIOS data is not measured)", AL, 0);
+        /* the BIOS data of each mode as the reference leaves it: the page size, the eight
+         * cursor positions cleared, the rows and INT 43h at the mode's font in the VGA
+         * BIOS. Mode 12h: 30 rows of 8x16 at C000:1916 (MEASURED: the m02-logo host
+         * reference). Mode 3, the exit to DOS: 25 rows, C000:01E9 (MEASURED: m19-exit's
+         * RAM against the call's) */
+        if ((AL & 0x7f) != 0x12 && (AL & 0x7f) != 0x03) {
+            rt_stop("a video mode other than 12h and 3 set (its BIOS data is not measured)", AL, 0);
         }
-        vga_reset(0x12);
-        wr8(0x449, 0x12);
-        wr16(0x44c, 0xa000);
-        for (uint32_t a = 0x450; a < 0x460; ++a) {
-            wr8(a, 0);
+        {
+            const int text = (AL & 0x7f) == 0x03;
+            vga_reset(text ? 0x03 : 0x12);
+            wr8(0x449, text ? 0x03 : 0x12);
+            wr16(0x44c, text ? 0x1000 : 0xa000);
+            for (uint32_t a = 0x450; a < 0x460; ++a) {
+                wr8(a, 0);
+            }
+#ifdef PLANT_TEXT_ROWS
+            wr8(0x484, 29);             /* tests/host386_sabotage.py: mode 3 keeps 12h's rows */
+#else
+            wr8(0x484, text ? 24 : 29);
+#endif
+            wr16(0x43 * 4, text ? 0x01e9 : 0x1916);
+            wr16(0x43 * 4 + 2, 0xc000);
         }
-        wr8(0x484, 29);
-        wr16(0x43 * 4, 0x1916);
-        wr16(0x43 * 4 + 2, 0xc000);
         return 0;
     default:
         return -1;

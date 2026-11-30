@@ -17,3 +17,4 @@ m15-weapons,m11-flight,frame#60=f3 frame#30=f4 frame#30=f5 frame#30=f6 frame#30=
 m16-detail-low,m11-flight,frame#60=esc keys#2000=right keys#2000=down keys#2000=down keys#2000=down keys#2000=enter keys#2000=esc,frame#60 frame#30,240,12,
 m17-large-pixels,m11-flight,frame#60=esc keys#2000=right keys#2000=down keys#2000=down keys#2000=down keys#2000=down keys#2000=enter keys#2000=esc,frame#60 frame#30,240,12,
 m18-abort,m11-flight,frame#60=alt+a,keys#500000 keys#100000,240,12,COMANCHE.NAM
+m19-exit,m11-flight,frame#60=alt+q/50000,COMANCHE.EXE+c06 COMANCHE.EXE+c63,120,3,

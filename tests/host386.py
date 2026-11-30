@@ -39,6 +39,7 @@ import argparse
 import csv
 import gzip
 import io
+import re
 import struct
 import sys
 import time
@@ -177,6 +178,25 @@ def triggers(milestone: str) -> list[tuple[str, int, int, bool]]:
     return out
 
 
+EXIT = re.compile(rb"\xfb\xb8(.)\x4c\xcd\x21", re.S)    # sti; mov ax, 4Cxxh; int 21h
+
+
+def exit_code(ref: Reference) -> int | None:
+    """The exit to DOS (m19-exit): the reference stops at its last snapshot, just short of
+    the game's INT 21h 4Ch. A milestone whose last snapshot's CS:IP holds sti, mov ax,
+    4Cxxh, int 21h (real mode, in that snapshot's RAM) runs on to the runtime's plat_exit,
+    which must carry the game's code xx."""
+    if not ref.snaps:
+        return None
+    snap = ref.snap(ref.snaps[-1])
+    r = regs_of(snap)
+    if r.get("pmode") == "1" or "cs" not in r:
+        return None
+    at = int(r["cs"], 16) * 16 + int(r["ip"], 16)
+    m = EXIT.match((snap / "ram.bin").read_bytes(), at)
+    return m.group(1)[0] if m else None
+
+
 class Host:
     def __init__(self, ref: Reference, verbose: bool, elf: Path = ELF):
         self.ref = ref
@@ -190,6 +210,8 @@ class Host:
         self.problem = None
         self.done = False
         self.svc_at = 0
+        self.exit_code = exit_code(ref)
+        self.exited = False
         self.files: dict[int, object] = {}
         self.created: dict[int, str] = {}       # open handles of files the run created
         self.written: dict[str, bytes] = {}     # their contents at close, by path
@@ -398,8 +420,13 @@ class Host:
             self.log.append(line)
             print(f"runtime: {line}", flush=True)
         elif name == "plat_exit":
-            if not self.done:
-                self.fail(f"the runtime stopped (exit {self.arg(0)}): {self.log[-1] if self.log else ''}")
+            code = self.arg(0)
+            if self.exit_code is not None and self.done and code == 0x100 | self.exit_code:
+                self.exited = True
+            elif self.exit_code is not None and self.done:
+                self.fail(f"the run ended with {code:#x}, not the game's exit {0x100 | self.exit_code:#x}")
+            elif not self.done:
+                self.fail(f"the runtime stopped (exit {code}): {self.log[-1] if self.log else ''}")
             self.e.stop()
         else:
             self.fail(f"a platform call the host does not serve: {name}")
@@ -415,6 +442,9 @@ class Host:
         names = ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "ds", "es", "ss", "flags")
         got = dict(zip(names, struct.unpack(">12H", self.e.read(self.elf.sym("rt_service_regs"), 24))))
         k = self.svc_at
+        if k >= len(self.ref.services) and self.done and self.exit_code is not None and not ret \
+                and vec == 0x21 and got["ax"] == 0x4C00 | self.exit_code:
+            return                              # the game's exit, past the reference's end
         if k >= len(self.ref.services):
             self.fail(f"service event {k} past the reference's {len(self.ref.services)}")
             return
@@ -485,6 +515,23 @@ class Host:
                 problems.append("DAC differs")
         return problems
 
+    def exit_problem(self) -> str | None:
+        """The game's exit to DOS: the runtime ended at its INT 21h 4Ch with its code, and the
+        console ends with the reference's last INT 21h 09h string (DS:DX to '$', real mode,
+        in the last snapshot's RAM)."""
+        if not self.exited:
+            return "the run ended before the game's exit (INT 21h 4Ch)"
+        prints = [r for k, v, r, _ in self.ref.services if k == "svc" and v == 0x21 and r["ax"] >> 8 == 9]
+        if not prints:
+            return "the reference prints nothing before its exit"
+        ram = (self.ref.snap(self.ref.snaps[-1]) / "ram.bin").read_bytes()
+        at = prints[-1]["ds"] * 16 + prints[-1]["dx"]
+        want = ram[at:ram.index(b"$", at)]
+        if not bytes(self.console).endswith(want):
+            return f"the console does not end with the reference's exit message {want[:40]!r}"
+        print(f"the game's exit: code {self.exit_code}, the console ends with its {len(want)}-byte message")
+        return None
+
     def compare_files(self, milestone: str) -> str | None:
         """Each file of the milestone's `files` (reference/milestones.csv) as the run left it
         (written, or the install's) against the reference run's copy; and every file the run
@@ -546,7 +593,8 @@ class Host:
                 self.fail(f"snapshot {name} differs")
             elif not self.pending:
                 self.done = True
-                self.e.stop()
+                if self.exit_code is None:
+                    self.e.stop()               # an exit milestone runs on to the game's exit
 
     def run(self, milestone: str, limit_s: float) -> int:
         self.load_entry()
@@ -665,6 +713,8 @@ class Host:
         print(f"services {self.svc_at} of {len(self.ref.services)}, {dt:.1f} s")
         if self.problem is None and self.done:
             self.problem = self.compare_files(milestone)
+        if self.problem is None and self.done and self.exit_code is not None:
+            self.problem = self.exit_problem()
         if self.problem or not self.done:
             print(f"HOST386 FAIL {milestone}: {self.problem or 'the run ended before its last snapshot'}")
             return 1

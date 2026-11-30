@@ -23,6 +23,10 @@ static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer
 enum { FAST_NONE, FAST_PLAIN, FAST_LATCH };
 static uint32_t win_base = 0xa0000, win_size = 0x20000;
 static uint8_t w_fast, w_mask, r_fast;
+/* Text mode 3: the game sets it only on its way out to DOS, then prints through DOS and
+ * exits (m19-exit, MEASURED), touching no VGA port or memory. The model has no text mode:
+ * it maps no window, so any access stops, as any port access does. */
+static uint8_t text_mode;
 
 #ifdef RT_LIVE
 static void shown_update(void);
@@ -77,6 +81,14 @@ static void copy(uint8_t *d, const uint8_t *s, int n)
 
 void vga_reset(int mode)
 {
+    text_mode = 0;
+    if (mode == 0x03) {
+        text_mode = 1;
+        win_size = 0;
+        w_fast = FAST_NONE;
+        r_fast = 0;
+        return;
+    }
     if (mode == 0x12) {
         copy(seq, SEQ12, 5); copy(gc, GC12, 9); copy(crtc, CRTC12, 0x19); copy(attr, ATTR12, 0x15);
         misc = 0xe3;
@@ -109,7 +121,8 @@ uint8_t vga_rd(uint32_t lin)
 {
     int32_t w = window(lin);
     if (w < 0) {
-        rt_stop("a VGA read outside the mapped window", lin, gc[6]);
+        rt_stop(text_mode ? "a VGA read in text mode (the model has none)"
+                          : "a VGA read outside the mapped window", lin, gc[6]);
     }
     uint32_t off = (uint32_t)w;
     if (r_fast) {
@@ -200,7 +213,7 @@ int vga_view(uint32_t *start, uint32_t *stride, uint32_t *rows, uint8_t *border)
     *rows = shown_rows();
     *border = attr[0x11];               /* the overscan colour */
     /* 256 colours, unchained, byte addressing: the game's display (docs/feasibility.md) */
-    return !(seq[4] & 8) && (attr[0x10] & 0x40) && !(crtc[0x14] & 0x40) && (crtc[0x17] & 0x40);
+    return !text_mode && !(seq[4] & 8) && (attr[0x10] & 0x40) && !(crtc[0x14] & 0x40) && (crtc[0x17] & 0x40);
 }
 #define MARK(o) mark(o)
 #else
@@ -236,7 +249,8 @@ void vga_wr(uint32_t lin, uint8_t v)
 {
     int32_t w = window(lin);
     if (w < 0) {
-        rt_stop("a VGA write outside the mapped window", lin, gc[6]);
+        rt_stop(text_mode ? "a VGA write in text mode (the model has none)"
+                          : "a VGA write outside the mapped window", lin, gc[6]);
     }
     uint32_t off = (uint32_t)w;
     if (w_fast) {
@@ -283,6 +297,9 @@ void vga_wr(uint32_t lin, uint8_t v)
 
 uint8_t vga_port_in(uint16_t p)
 {
+    if (text_mode) {
+        rt_stop("a VGA port read in text mode (the model has none)", p, 0);
+    }
     switch (p) {
     case 0x3c1: return attr[attr_i & 0x1f];
     case 0x3c4: return seq_i;
@@ -328,6 +345,9 @@ uint8_t vga_port_in(uint16_t p)
 
 void vga_port_out(uint16_t p, uint8_t v)
 {
+    if (text_mode) {
+        rt_stop("a VGA port write in text mode (the model has none)", p, v);
+    }
     switch (p) {
     case 0x3c0:
         if (!attr_ff) {
@@ -411,6 +431,9 @@ static uint32_t status_last, status_phase;
 
 uint8_t vga_status_at(uint32_t now)
 {
+    if (text_mode) {
+        rt_stop("a VGA status read in text mode (the model has none)", now, 0);
+    }
     uint32_t khz = (misc & 0x0c) == 0x04 ? 28322u : 25175u;
     uint32_t dots = (seq[1] & 1) ? 8u : 9u;
     uint32_t htotal = (crtc[0] + 5u) * dots;

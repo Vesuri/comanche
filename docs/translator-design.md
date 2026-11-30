@@ -62,7 +62,7 @@ they are for the imported back end, which P4 rewrites; the 386 forms run beside 
   and null-selector accesses are traps: loud stops the game never reaches. An IRETD
   enters virtual-8086 mode only in protected mode; in real mode it keeps VM (Intel's
   real-address-mode IRET), so there the VM bit of its image is ignored, not trapped.
-- `tests/test_decode386.py`: every decoded start of the map (34,161: 668 real-mode, 490
+- `tests/test_decode386.py`: every decoded start of the map (34,170: 677 real-mode, 490
   16-bit and 33,003 32-bit protected-mode) and the opcode space at both sizes match
   Capstone. Capstone's own deviations are named in the test.
 - `tests/x86_386.py`: the differential against Unicorn's x86-16 engine (real mode) and its
@@ -120,7 +120,7 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, every executed start of the map in a block, and no
   `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
-  gives the HLE share: 0 of 30,328 executed starts, MEASURED).
+  gives the HLE share: 0 of 30,453 executed starts, MEASURED).
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
   encodings, boundary cases, blocks), lowered in test mode and run on Unicorn's 68020
   against Unicorn's x86. The port's deviations are counted, not compared (a null
@@ -131,8 +131,8 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   them, by the test's own liveness. `tests/m68k_prog386_sabotage.py`: plants in the
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
-The root's numbers (`make gen386`, MEASURED): 4,973 blocks of 33,667 instructions, 677
-poll checks, 383 dispatcher exits, 629 live operands (the self-modified fields), 331 push
+The root's numbers (`make gen386`, MEASURED): 4,977 blocks of 33,676 instructions, 677
+poll checks, 389 dispatcher exits, 629 live operands (the self-modified fields), 331 push
 calls, 75 returns past inline data, 177 VGA sites (90 accesses, 87 string operations) and
 59 trace entries (executed starts nothing static reaches: handlers the game installs at
 run time, targets of self-modified branches). Most spills are AF's operand byte while AF
@@ -157,12 +157,22 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
 - DOS (`dos386.c`): INT 21h saves the caller's registers below SP and the PSP's SS:SP as
   DOSBox-X does, and returns through a frame at SP−6 holding the final flags; a close
   returns the SFT reference count before it (the game closes handle 2 once, MEASURED AL
-  06h); names lose spaces and quotes (DOS_MakeName without LFN); INT 10h sets mode 12h
-  only, with the reference's BDA and INT 43h. Create (3Ch) and write (40h) serve the
+  06h); names lose spaces and quotes (DOS_MakeName without LFN); INT 10h sets mode 12h,
+  and mode 3 on the way out, each with the reference's BDA and INT 43h. A print (09h)
+  leaves DOSBox-X's console frame where its BIOS calls ran, on the caller's stack: IP
+  DA62h, CS F000h and the caller's FLAGS at SP−12 (MEASURED, m19-exit). Create (3Ch) and write (40h) serve the
   roster a mission's end rewrites, `COMANCHE.NAM` (m18-abort): the host harness keeps
   what the run writes beside the install and, at the run's end, compares each file of the
   milestone's `files` with the reference run's copy (`tests/host386.py`); the Amiga
-  writes it in the game's directory.
+  writes it in the game's directory. The exit to DOS (m19-exit) frees the XMS block
+  (0Dh unlock, 0Ah free, 06h local disable A20, as DOSBox-X's `xms.cpp` returns them;
+  the guest RAM stays flat) and ends with 4Ch: `plat_exit(RT_GUEST_EXIT | AL)`, the
+  Amiga's hand-back, the closing message already in the Shell. The reference stops at its
+  last snapshot, just short of the 4Ch, so the host harness takes the exit from the
+  snapshot's own bytes (sti; mov ax, 4Cxxh; int 21h at its CS:IP), runs on, and passes
+  only on that code with the console ending in the reference's last 09h string. After
+  mode 3 the VGA model maps no window and stops on any port or memory access: it has no
+  text mode, and the game touches neither before it exits (MEASURED).
 - VGA (`vga386.c`): the 177 VGA sites of the map (`tmp/map/vga-sites.csv`, `tools/surface.py`)
   lower to `rt_vga_ld*`, `rt_vga_st*` and `rt_vga_string`; generated code never touches the
   window (the host run fails on any access). Unchained planes, latches, write modes 0–3,
@@ -408,17 +418,19 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
 - `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs every
-  milestone, m01-boot to m18-abort, each from the entry, `JOBS` at a time (gates 5
+  milestone, m01-boot to m19-exit, each from the entry, `JOBS` at a time (gates 5
   and 6; the longest, m06-attract-second and m15-weapons, about 210 s each, MEASURED). In
-  the keyed milestones (m07–m18) the keys are the reference's IRQ1s and 60h reads, and in
+  the keyed milestones (m07–m19) the keys are the reference's IRQ1s and 60h reads, and in
   m13-joystick and m14-flightstick the joystick is its 201h reads. The reference counts the
   first snapshot after the keys from the last key's release, which the replay cannot see:
   the run counts from the release's IRQ1 (`replay386.c`'s interrupt cursor) and compares
   at each of the last 9 counts; the later snapshots count exactly from the first.
-  `tests/host386_sabotage.py` (`make t-sab-host386`) builds 23 planted runtimes (among
+  `tests/host386_sabotage.py` (`make t-sab-host386`) builds 27 planted runtimes (among
   them the loader's four, the device models' five, every 60h byte read as a break, joystick A's X one-shot
   ended in every 201h byte, and a file write a byte short with its count still reported,
-  which only the file comparison sees) and
+  which only the file comparison sees, and on the exit to DOS: the 4Ch taken for a stop,
+  the print's console frame left out, mode 3's rows left at 12h's, the XMS local enable
+  lost) and
   plants the harness twice (the loader's read watch, a key count from the make code), and
   needs each caught on its milestone.
 - The DOS loader (`load386.c`, step 12): DOSBox-X's EXEC of COMANCHE.EXE from its shell

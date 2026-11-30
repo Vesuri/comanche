@@ -20,15 +20,15 @@ The tracer's map features are `tools/patches/dosbox-x-com-map.patch`:
 
 ## Coverage
 
-MEASURED on the corpus, 18 milestones from boot to flight, the radar display (F2), the
-joystick's calibration and flight (m13, m14) and the gameplay milestones (m15–m18: every
-weapon and display, Detail Low, the large pixels, Abort Mission), against the
+MEASURED on the corpus, 19 milestones from boot to flight, the radar display (F2), the
+joystick's calibration and flight (m13, m14) and the gameplay milestones (m15–m19: every
+weapon and display, Detail Low, the large pixels, Abort Mission, Exit to DOS), against the
 387,591-byte root:
 
 | Pass | Decoded bytes | Executed bytes |
 |---|---|---|
 | Static seeds only: the entries, the protected-mode entry, the IDT's 256 gates and `annotations/entries.csv` | 105,686 | — |
-| Static and traced starts | 121,671 | 107,368 |
+| Static and traced starts | 121,703 | 107,748 |
 
 The static descent alone decodes 89% of the executed instruction starts (`tools/sweep.py`'s
 static-only pass against the traced classes). It follows:
@@ -60,7 +60,7 @@ a `call reg` loaded from `[index*4+table]`:
 rows its other undecoded entries are dwords past the tables (zeros and data), so no
 further bounded table has an undecoded entry (DERIVED); the other indirect sites take
 targets set at run time, which only milestones cover: `tools/route_gain.py` counts the
-decoded starts and indirect sites no milestone reaches (3,670 starts and 3 of 374 sites,
+decoded starts and indirect sites no milestone reaches (3,554 starts and 1 of 377 sites,
 MEASURED; [open work](open-work.md)).
 
 Agreement (`tools/sweep.py`, MAP PASS):
@@ -71,13 +71,16 @@ Agreement (`tools/sweep.py`, MAP PASS):
 - every executed byte outside the root and the LZEXE stub is in the BIOS area: DOSBox-X's
   callbacks and BIOS at C0000h and above, the XMS entry at C4000h among them.
 
-The static map has 374 indirect sites (`tmp/map/indirect.csv`, with their traced targets),
+The static map has 377 indirect sites (`tmp/map/indirect.csv`, with their traced targets),
 50 mode switches and 578 loop heads.
 
 ## The extender
 
 MEASURED (traces) and DERIVED (decoded code). The game is its own DOS extender, with three code modes:
-- **Real mode:** the startup, XMS and A20 (below), and the DOS calls.
+- **Real mode:** the startup, XMS and A20 (below), the DOS calls, and the exit to DOS:
+  (root, 0C06h) leaves protected mode, restores the vectors (14F0h), frees the XMS block
+  through a routine reached by `call ax` from cs:[872h] ((root, 0CC0h), m19-exit), restores
+  INT 24h (1552h) and ends with INT 21h 4Ch at 0C67h.
 - **16-bit protected mode:** selector 10h, base at load. The thunks and reflector gates.
 - **32-bit protected mode:** selector 20h, base at load + 1800h. The game.
 
@@ -141,7 +144,7 @@ The target's 8 MB covers this (design).
 
 MEASURED (`tools/code_writes.py`, CODE WRITES PASS). Each write into an executed
 instruction's bytes is classed as:
-- the LZEXE stub's unpack: 105,752 bytes;
+- the LZEXE stub's unpack: 106,132 bytes;
 - DOS or BIOS: none;
 - inside an `annotations/self-modifying.csv` region: 1,616 bytes in 626 instructions, all
   of them immediates or displacements (no opcode or ModRM byte is written).
@@ -207,8 +210,10 @@ which takes hardware interrupts only at these points:
 - it reports the same `polls=` digest;
 - it runs the m11 route from boot to flight, m12's on to the radar display, m13's
   and m14's through the joystick's calibration to flight on the stick and the throttle,
-  and m15–m18's through the weapons, both detail renderers and the abort to the title;
+  m15–m18's through the weapons, both detail renderers and the abort to the title, and
+  m19's out to DOS;
 - it takes 1,967 interrupts in m11, 2,118 in m12, 2,930 in m13, 3,160 in m14, 4,028 in
-  m15, 2,153 in m16, 2,161 in m17 and 1,915 in m18 (MEASURED, `make host-ref`).
+  m15, 2,153 in m16, 2,161 in m17, 1,915 in m18 and 1,901 in m19 (MEASURED, `make
+  host-ref`).
 
 The translator's poll points (P3, P4) are this set.

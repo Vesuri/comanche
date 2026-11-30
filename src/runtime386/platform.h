@@ -58,6 +58,9 @@ void plat_service(void);
 void plat_log(const char *line);
 /* The game's console output (DOS writes to CON), as written. */
 void plat_console(const void *buffer, uint32_t length);
+/* The run ends: a runtime stop (2), or the game's own exit to DOS (INT 21h 4Ch:
+ * RT_GUEST_EXIT | its code). The platform hands the machine back. */
+#define RT_GUEST_EXIT 0x100
 void plat_exit(int32_t code) __attribute__((noreturn));
 
 #endif

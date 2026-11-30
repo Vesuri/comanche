@@ -276,7 +276,7 @@ chose LE on these counts.
 
 ## The reference loop and the root image (gate 1)
 
-`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs eighteen
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs nineteen
 milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
 Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
 - `frame` (root, 17408h), the page flip, runs once per displayed frame;
@@ -314,6 +314,7 @@ A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.p
 | m16-detail-low | after m11's keys: Esc, Detail, the third item | in flight with no clouds (the low detail's renderer) |
 | m17-large-pixels | after m11's keys: Esc, Detail, the fourth item | in flight at half resolution (the large-pixel renderer, self-modified: [static map](static-map.md)) |
 | m18-abort | after m11's keys: Alt-A (Abort Mission) | back at the title; the roster `COMANCHE.NAM` rewritten (1,450 bytes, pinned) |
+| m19-exit | after m11's keys: Alt-Q (Exit to DOS), held 50,000 instructions (the game is gone 170,000 after the press, before the default hold's release, which arms the snapshots) | in real mode on the way out: at (root, 0C06h), the switch back from protected mode, and at (root, 0C63h), just short of the INT 21h 4Ch; text mode 3, the closing message printed |
 
 m13 and m14 run with a joystick (`pc_run.py --joystick`, the owner's choice of
 2026-11-29): a four-axis gameport, both sticks centred at the arm, its axes and buttons set
@@ -329,7 +330,7 @@ then again (MEASURED, frames counted at the flip).
 The gameplay milestones m15–m18 were chosen by coverage (port plan F6): each runs code no
 earlier milestone ran (`tools/route_gain.py`, [open work](open-work.md)).
 
-**Reproduction.** Two invocations with different run names give all 55 pins equal
+**Reproduction.** Two invocations with different run names give all 57 pins equal
 (MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
 the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
 host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at
@@ -371,7 +372,7 @@ image.
 ## The host references (gate 5)
 
 `make host-ref` (`tools/reference.py --host`) records every milestone, m01-boot to
-m18-abort, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
+m19-exit, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
 - hardware interrupts only at the frozen poll points (`COM_POLLS`), each logged as an
   `irq` event with its service-event index and the poll point's visits since that event;
 - every 3DAh read (`retrace.csv`) and every other port read by module code
@@ -379,7 +380,7 @@ m18-abort, as the generated program's references, kept as `ref/dosbox/runs/host-
 - the service log (`svc`, `svc_ret`) and the file reads, as in gate 1.
 
 Their RAM, VRAM and DAC pins are `manifest/host-milestones.sha256`; two recordings gave
-all 55 pins equal (MEASURED, under different names). The game runs with interrupts gated
+all 57 pins equal (MEASURED, under different names). The game runs with interrupts gated
 this way. In m04-attract-external (MEASURED): 3,813 interrupts at poll points (3,542
 IRQ0, 271 IRQ7), 849 service events each way, 2,333 port-read runs (PIT channel 2, port
 61h, the gameport, the PIC mask, the Sound Blaster DSP, the OPL status and VGA register
@@ -388,4 +389,10 @@ reads) and 892,218 retrace runs (21.9 M reads).
 Up to m04 the game calls, in real mode: INT 21h functions 09h, 25h, 35h, 3Dh, 3Eh, 3Fh,
 48h and 4Ah, INT 2Fh 4300h and 4310h (XMS), INT 10h 00h, and INT 08h twice (MEASURED,
 the service log). Aborting a mission (m18-abort) adds INT 21h 3Ch and 40h: the roster
-`COMANCHE.NAM` created and written whole, 1,450 bytes, then closed (MEASURED).
+`COMANCHE.NAM` created and written whole, 1,450 bytes, then closed (MEASURED). The exit
+to DOS (m19-exit) adds INT 10h 00h with mode 3 (its BIOS data: mode 03h, page size
+1000h, 25 rows, INT 43h at C000:01E9h; MEASURED), INT 21h 09h's closing message (a
+thank-you and the publisher's copyright and trademark lines, 144 bytes, at (root,
+083EBh)), INT 21h 2524h, the XMS driver's 0Dh, 0Ah and 06h through its far entry (root,
+0CC0h), and INT 21h 4C00h at (root, 0C67h). The reference stops at its last snapshot,
+two instructions (sti, mov ax, 4C00h) short of the 4Ch.

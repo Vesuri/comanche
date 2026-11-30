@@ -1,12 +1,12 @@
 counter,expected,reason
-dispatcher exit,383,the map's indirect sites and far transfers without a static target fall back to the dispatcher after their traced targets (translator/prog386.py); and the three self-modified jmp 20h:offset thunks (each in both 16-bit versions; the third the real-mode IRQ1 handler's at (root; 15D9h))
+dispatcher exit,389,the map's indirect sites and far transfers without a static target fall back to the dispatcher after their traced targets (translator/prog386.py); and the three self-modified jmp 20h:offset thunks (each in both 16-bit versions; the third the real-mode IRQ1 handler's at (root; 15D9h)); the exit's three XMS calls through cs:[6Ch] (root; 0CC7h 0CD3h 0CDAh; both versions)
 full-flag materialization,24,pushf and pushfd build the FLAGS image (__flags_word); the real-mode IRQ1 handler's pushfd (root; 15CBh) in both 16-bit versions
 trace entry,59,executed starts no static transfer reaches: interrupt handlers the game installs at run time and targets of self-modified branches; the return points past inline file names the abort's loads resume at (root; 2A37Dh 2A394h 2A3A6h)
 unmapped exit,0,every static target and fall-through is a decoded start
 spill: adc,384,X from the stored CF (move.w G_FL then lsr) and AF's operand byte
 spill: add,164,AF's operand byte while AF is live (an unknown successor reads every flag)
 spill: call,64,the target across the guest push of an indirect call
-spill: callf,32,the far pointer across the pushes of CS and EIP
+spill: callf,56,the far pointer across the pushes of CS and EIP (the exit's XMS calls at (root; 0CC7h 0CD3h 0CDAh) 24 of them)
 spill: cmp,684,AF's operand byte while AF is live (an unknown successor reads every flag)
 spill: dec,112,AF's operand byte while AF is live
 spill: inc,24,AF's operand byte while AF is live (also through a mul or imul, which keeps AF on the reference)

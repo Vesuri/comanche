@@ -13,14 +13,14 @@ Steps 1–12 and 14 are done:
   ([upstream](upstream.md)), and every check runs through the result ledger (`make
   affected`). The 386 front end, back end, runtime and harnesses below replace X-Wing's,
   which are retired: `make test` and `make test-sabotage` are the 386 corpora;
-- P1 (step 7), the reference loop: `make dos-reference` reaches eighteen milestones from boot
-  to flight by guest state, two of them on the joystick and four on gameplay chosen by
+- P1 (step 7), the reference loop: `make dos-reference` reaches nineteen milestones from boot
+  to flight by guest state, two of them on the joystick and five on gameplay chosen by
   coverage. Their RAM, VRAM, DAC and file pins reproduce, and
   every snapshot passes the image proof over the LZEXE unpack and the protected-mode
   layout. `make dos-reference-sabotage` catches 13 planted defects
   ([feasibility](feasibility.md#the-reference-loop-and-the-root-image-gate-1)).
 - P2 (step 8), the static and live map ([static map](static-map.md)): `make map`
-  decodes the root in its three code modes, agrees with the traces of eighteen milestones
+  decodes the root in its three code modes, agrees with the traces of nineteen milestones
   (boot to flight and the gameplay) with no executed byte unclassified, and maps:
   - the extender, both modes' interrupts, the surface, the memory above 1 MB and the
     self-modified code;
@@ -29,7 +29,7 @@ Steps 1–12 and 14 are done:
   `make map-sabotage` catches 14 planted defects.
 - P3 (step 9), x86 semantics ([translator design](translator-design.md#comanches-front-end-p3)):
   the 386 decoder and IR cover every opcode of the map in its three code modes. The
-  decoder matches Capstone on all 34,161 decoded starts (`tests/test_decode386.py`), and
+  decoder matches Capstone on all 34,170 decoded starts (`tests/test_decode386.py`), and
   the differential against Unicorn is clean (`tests/x86_386.py`; real mode on x86-16, 16-
   and 32-bit protected mode on x86-32 under the game's GDT). `tests/x86_386_sabotage.py`
   catches one planted defect per opcode (274) and 17 targeted ones. All three run in
@@ -37,7 +37,7 @@ Steps 1–12 and 14 are done:
 - P4 (step 10), the 68020 back end ([translator design](translator-design.md#comanches-back-end-p4)):
   every form of the map lowers to 68020 under the little-endian contract, and gate 3's
   corpora match Unicorn's x86 on Unicorn's 68020 (`tests/m68k_386.py`, 84,853 cases).
-  `make gen386` generates the root as one program (4,973 blocks, every executed start
+  `make gen386` generates the root as one program (4,977 blocks, every executed start
   covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
   block matches the oracle from random states (`tests/m68k_prog386.py`, 14,928 cases, the
   self-modified fields random).
@@ -78,37 +78,41 @@ Steps 1–12 and 14 are done:
     (`make t-live386`) and chained on Paula (`make t-sb-stream`), both in the smoke.
 
 Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
-- done: the lockstep against the host references is clean over all eighteen milestones,
-  m01-boot to m18-abort, each from the entry (`make t-host386`, the longest about 210 s,
-  MEASURED), the keyed ones (m07–m18) on the reference's IRQ1s and 60h reads, the
-  joystick's (m13, m14) on its 201h reads, and m18's roster file equal to the reference's;
-  the program covers every executed start of them, and the audit reports the HLE share:
-  0 of 30,328 executed starts, `annotations/hle.csv` holding only the LZEXE stub (`make
-  gen386`). m12-flight-f2 (F2 in flight, the radar display) is the route that crashed the
-  image: its code was untraced until it joined the map's corpus;
-- done: the first gameplay milestones, chosen by coverage (port plan F6, owner
-  2026-11-29): `tools/route_gain.py` measures what a candidate run executes beyond the
-  corpus, and each milestone was kept for its gain. m15-weapons (both displays' modes,
-  every weapon fired, the target, the HUD toggles), m16-detail-low, m17-large-pixels and
-  m18-abort (Abort Mission to the title) took the corpus from 20,739 to 30,328 executed
-  starts, and the indirect sites reached from 272 of 373 to 371 of 374 (MEASURED). They
-  found and settled three things the image would have stopped on: the large-pixel
-  renderer is self-modified (an `annotations/self-modifying.csv` row); a key during the
-  abort's DOS call enters a real-mode IRQ1 handler the map had not decoded (the sync set
-  re-frozen once for its two mode switches, every host reference re-recorded, the
-  fourteen earlier pins equal); the abort rewrites `COMANCHE.NAM` (DOS 3Ch and 40h in the
-  runtime and on the Amiga);
-- the next gameplay milestones, by the same measure: 3,670 decoded starts and 3 indirect
-  sites no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs are
+- done: the lockstep against the host references is clean over all nineteen milestones,
+  m01-boot to m19-exit, each from the entry (`make t-host386`, the longest about 210 s,
+  MEASURED), the keyed ones (m07–m19) on the reference's IRQ1s and 60h reads, the
+  joystick's (m13, m14) on its 201h reads, m18's roster file equal to the reference's,
+  and m19 run on to the game's own exit; the program covers every executed start of
+  them, and the audit reports the HLE share: 0 of 30,453 executed starts,
+  `annotations/hle.csv` holding only the LZEXE stub (`make gen386`). m12-flight-f2 (F2 in
+  flight, the radar display) is the route that crashed the image: its code was untraced
+  until it joined the map's corpus;
+- done: the gameplay milestones, chosen by coverage (port plan F6, owner 2026-11-29):
+  `tools/route_gain.py` measures what a candidate run executes beyond the corpus, and
+  each milestone was kept for its gain. m15-weapons (both displays' modes, every weapon
+  fired, the target, the HUD toggles), m16-detail-low, m17-large-pixels, m18-abort (Abort
+  Mission to the title) and m19-exit (Exit to DOS) took the corpus from 20,739 to 30,453
+  executed starts, and the indirect sites reached from 272 of 373 to 376 of 377
+  (MEASURED). They found and settled what the image would have stopped on: the
+  large-pixel renderer is self-modified (an `annotations/self-modifying.csv` row); a key
+  during the abort's DOS call enters a real-mode IRQ1 handler the map had not decoded
+  (the sync set re-frozen once for its two mode switches, every host reference
+  re-recorded, the fourteen earlier pins equal); the abort rewrites `COMANCHE.NAM` (DOS
+  3Ch and 40h in the runtime and on the Amiga); the exit sets text mode 3, prints its
+  closing message, frees its XMS block and ends with DOS 4Ch (the runtime's mode 3, XMS
+  0Ah, 0Dh and 06h, 4Ch to the platform's hand-back);
+- the next gameplay milestones, by the same measure: 3,554 decoded starts and 1 indirect
+  site no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs are
   (root, 1E347h–1F07Bh), 781 starts beside the second unrolled renderer; the 16-bit gates
-  and thunks (root, 0C06h–1574h), 524; and the object routines around (root, 081D5h),
-  325, whose types 4, 5, 8 and 9 no milestone meets. Candidates: combat (a target hit
-  and destroyed), being shot down and crashing, a mission completed and its debrief,
-  other missions, the remaining menu items (sound and music off, Detail High, Save Menu
-  Settings, which writes a file) and Exit to DOS, whose exploratory run executed
-  real-mode bytes at (root, 0CC0h–0CDFh) the map does not decode yet (MEASURED). A
-  recorder of the owner's play (`make dos-record`) is built only if one of them cannot
-  be scripted;
+  and thunks (root, 0E00h–13EDh), 436; and the object routines (root, 08480h–086CAh),
+  294. Candidates: combat (a target hit and destroyed), being shot down and crashing, a
+  mission completed and its debrief, other missions. Scripted keys alone have not yet
+  reached them: from m11's flight Up held never gives airspeed (SPEED 000), `d` lowers
+  the collective to a soft landing, firing at the cycled targets destroys none, and Esc,
+  down, down, Enter (Save Menu Settings) leaves the menu open and writes no file (each run
+  at most 27 new starts, MEASURED). The routes need the flight controls found in the
+  code first; a recorder of the owner's play (`make dos-record`) is built only if one of
+  them cannot be scripted;
 - resume (F2) is not built: with every milestone running from the entry in parallel, the
   longest takes about 210 s (MEASURED). It is built when a milestone makes it pay.
 
