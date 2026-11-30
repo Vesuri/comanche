@@ -46,8 +46,8 @@ to try the port early and report what they find, not yet for playing.
     what you were doing.
 - **Saving:** the pilot roster is written as on the PC, but saving has not been tried
   under WHDLoad yet. Keep a copy of `COMANCHE.NAM` if your pilots matter to you.
-- **Testing:** only on an emulated A1200 with a 68030; not yet on real hardware, a
-  68040 or 68060, or with WHDLoad's `MMU` option.
+- **Testing:** on an emulated A1200 with a 50 MHz 68030, and run on a real A1200 with a
+  40 MHz 68040 at about the same speed; not yet on a 68060 or with WHDLoad's `MMU` option.
 - **Sound:** the AdLib music is resynthesised, so it does not sound exactly like an
   AdLib card.
 
