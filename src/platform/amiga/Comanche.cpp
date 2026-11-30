@@ -179,6 +179,8 @@ void Comanche::restoreVectors()
 Comanche::Comanche() :
     display(0),
     oldActiView(0),
+    handBackView(0),
+    handBackDMAChannels(0),
     oldCopperList(0),
     oldEnabledDMAChannels(0),
     oldEnabledInterrupts(0),
@@ -349,6 +351,24 @@ void Comanche::takeOver()
 
 void Comanche::handBack()
 {
+    // The view the OS shows now: the takeover loaded none, so a view here is one the OS
+    // loaded since, in an I/O window (Intuition's, when the first console output opened
+    // its screen: a game started by run.sh's startup-sequence has none before). Loading
+    // the takeover's own (none then) would blank that screen to copinit's COLOR00.
+#ifdef PLANT_HANDBACK_VIEW
+    handBackView = oldActiView;         // tests/amiga_stop386.py --sabotage: the takeover's view
+#else
+    handBackView = GfxBase->ActiView ? GfxBase->ActiView : oldActiView;
+#endif
+    // The DMA channels as found, and the display's if the OS loaded a view since: with no
+    // view at the takeover, graphics had bitplane and sprite DMA off (DMACONR 02D0h after
+    // the hand-back, MEASURED), and the screen Intuition opened since needs both.
+    handBackDMAChannels = oldEnabledDMAChannels & DMA_ALL;
+#ifndef PLANT_HANDBACK_DMA                  // tests/amiga_stop386.py --sabotage: as found only
+    if (handBackView && handBackView != oldActiView) {
+        handBackDMAChannels |= DMAF_RASTER | DMAF_SPRITE;
+    }
+#endif
     Input::end();
     Audio::handBack();
     AmigaHardware::setInterrupts(INTF_ALL, false);
@@ -368,13 +388,13 @@ void Comanche::handBack()
     }
     active = 0;
     AmigaHardware::setDMAChannels(DMA_ALL, false);
-    AmigaHardware::setDMAChannels(oldEnabledDMAChannels & DMA_ALL, true);
+    AmigaHardware::setDMAChannels(handBackDMAChannels, true);
     AmigaHardware::clearInterruptRequests(INTF_ALL);
     *intreqPointer = INTF_SETCLR | INTF_SOFTINT;    // Exec's queue (restoreVectors)
     AmigaHardware::setInterrupts(INTF_ALL, false);
     AmigaHardware::setInterrupts(oldEnabledInterrupts & INTF_ALL, true);
     Permit();
-    LoadView(oldActiView);
+    LoadView(handBackView);
     WaitTOF();
     WaitTOF();
     amiga_restore_status = restoreStatus();
@@ -388,15 +408,14 @@ uint16_t Comanche::restoreStatus() const
     if (!active && !vectorTaken) {
         status |= 1;
     }
-    if (GfxBase->ActiView == oldActiView) {
+    if (GfxBase->ActiView == handBackView) {
         status |= 2;
     }
     if (sameVector(SysBase->IntVects[INTB_VERTB], oldVerticalBlankVector) &&
         sameVector(SysBase->IntVects[INTB_SOFTINT], oldSoftwareVector)) {
         status |= 4;
     }
-    if ((AmigaHardware::enabledDMAChannels() & DMA_ALL) ==
-        (oldEnabledDMAChannels & DMA_ALL)) {
+    if ((AmigaHardware::enabledDMAChannels() & DMA_ALL) == handBackDMAChannels) {
         status |= 8;
     }
     if ((AmigaHardware::enabledInterrupts() & INTF_ALL) ==

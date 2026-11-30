@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 install-data test-install-data affected
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -21,12 +21,12 @@ help:
 	@echo 'make dos-play       play the configured original in a window (CYCLES=, SOUND=adlib|none)'
 	@echo 'make dos-shell      the same machine at a DOS prompt in C:\COMANCHE'
 	@echo 'make dos-run RUN=name ARGS="..."   one headless traced run (tools/pc_run.py)'
-	@echo 'make dos-reference  gate 1: the eleven milestones, image proof and pins; MILESTONES PASS'
+	@echo 'make dos-reference  gate 1: the twenty-six milestones, image proof and pins; MILESTONES PASS'
 	@echo 'make dos-reference-sabotage  every planted defect of dos-reference must be caught'
 	@echo 'make map-corpus     gate 2: the milestones kept as traces with the frame-counter read watch'
 	@echo 'make map            gate 2: static map, code writes and surface against the corpus; MAP PASS'
 	@echo 'make map-sabotage   every planted defect of make map must be caught'
-	@echo 'make host-ref       gates 5 and 6: the host references m01-m19 (poll points, port reads); pinned'
+	@echo 'make host-ref       gates 5 and 6: the host references m01-m26 (poll points, port reads); pinned'
 	@echo 'make contract-probe the memory-contract timing probe on a1200-030 and a1200-060'
 	@echo 'make gen386         translate the root -> build/gen/root386.s, assembled and audited'
 	@echo 'make test           decoder, x86 and 68020 differentials, the program, unit tests'
@@ -42,6 +42,7 @@ help:
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo, a key and the joystick reach it'
+	@echo 'make t-amiga-stop386 a runtime stop raised mid-game hands the machine back (STOPAT); t-sab-amiga-stop386 its plant'
 	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites, joystick) must each fail it'
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
@@ -128,7 +129,8 @@ map-corpus:
 # frozen poll points and every port read logged, kept as ref/dosbox/runs/host-m*.
 HOST_MILESTONES = m01-boot m02-logo m03-title m04-attract-external m05-attract-cockpit \
 	m06-attract-second m07-pilots m08-main-menu m09-briefing m10-mission-start m11-flight m12-flight-f2 \
-	m13-joystick m14-flightstick m15-weapons m16-detail-low m17-large-pixels m18-abort m19-exit
+	m13-joystick m14-flightstick m15-weapons m16-detail-low m17-large-pixels m18-abort m19-exit \
+	m20-overview m21-detail-high m22-detail-low m23-about m24-stats m25-demo m26-credits
 host-ref:
 	@$(ENV) python3 tools/ledger.py run host-ref $(REF_IN) --input manifest/host-milestones.sha256 \
 		--input tmp/map/poll-points.csv -- python3 tools/reference.py --host --jobs $(JOBS) \
@@ -297,6 +299,12 @@ smoke: gen386
 	$(call RUN,smoke386,python3 tests/amiga_smoke386.py,$(SMOKE386_IN))
 smoke-sabotage: gen386
 	$(call RUN,sabotage-smoke386,python3 tests/amiga_smoke386_sabotage.py,$(SMOKE386_IN) --input tests/amiga_smoke386_sabotage.py)
+# A runtime stop's hand-back on the 68030 model (STOPAT: a stop raised from the guest).
+STOP386_IN = $(SMOKE386_IN) --input tests/amiga_stop386.py
+t-amiga-stop386: gen386
+	$(call RUN,amiga-stop386,python3 tests/amiga_stop386.py,$(STOP386_IN))
+t-sab-amiga-stop386: gen386
+	$(call RUN,sabotage-amiga-stop386,python3 tests/amiga_stop386.py --sabotage,$(STOP386_IN))
 
 # The sound on Paula (docs/translator-design.md, Sound). The FM re-hoster
 # (src/platform/amiga/fm_paula.c) on the OPL logs of four milestone runs (make

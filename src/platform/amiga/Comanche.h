@@ -54,6 +54,8 @@ private:
     uint32_t buildPalette(uint16_t back);
     DisplayState* display;
     struct View* oldActiView;
+    struct View* handBackView;
+    uint16_t handBackDMAChannels;
     uint32_t* oldCopperList;
     struct IntVector oldVerticalBlankVector;
     struct IntVector oldSoftwareVector;

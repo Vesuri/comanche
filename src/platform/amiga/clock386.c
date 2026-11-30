@@ -144,8 +144,20 @@ void plat_alarm(uint32_t when)
     Enable();
 }
 
+#ifndef COM_RELEASE
+/* STOPAT (platform386.c's field task arms it; here, in every image's 3DAh path, the stop
+ * is raised from the guest's context: tests/amiga_stop386.py) */
+volatile uint8_t amiga_test_stop;
+#endif
+
 uint8_t plat_vga_status_at(uint32_t now)
 {
+#ifndef COM_RELEASE
+    if (amiga_test_stop) {
+        amiga_test_stop = 0;
+        rt_stop("the test's stop (STOPAT)", now, 0);
+    }
+#endif
     return vga_status_at(now);
 }
 

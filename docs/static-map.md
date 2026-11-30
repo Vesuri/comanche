@@ -20,15 +20,17 @@ The tracer's map features are `tools/patches/dosbox-x-com-map.patch`:
 
 ## Coverage
 
-MEASURED on the corpus, 19 milestones from boot to flight, the radar display (F2), the
-joystick's calibration and flight (m13, m14) and the gameplay milestones (m15–m19: every
-weapon and display, Detail Low, the large pixels, Abort Mission, Exit to DOS), against the
+MEASURED on the corpus, 26 milestones from boot to flight, the radar display (F2), the
+joystick's calibration and flight (m13, m14), the gameplay milestones (m15–m19: every
+weapon and display, the clouds, the large pixels, Abort Mission, Exit to DOS) and the
+menus' other screens (m20–m26: the overview, Detail High and Low, About, Your Stats, the
+demo, the credits), against the
 387,591-byte root:
 
 | Pass | Decoded bytes | Executed bytes |
 |---|---|---|
 | Static seeds only: the entries, the protected-mode entry, the IDT's 256 gates and `annotations/entries.csv` | 105,686 | — |
-| Static and traced starts | 121,703 | 107,748 |
+| Static and traced starts | 121,703 | 108,419 |
 
 The static descent alone decodes 89% of the executed instruction starts (`tools/sweep.py`'s
 static-only pass against the traced classes). It follows:
@@ -60,7 +62,7 @@ a `call reg` loaded from `[index*4+table]`:
 rows its other undecoded entries are dwords past the tables (zeros and data), so no
 further bounded table has an undecoded entry (DERIVED); the other indirect sites take
 targets set at run time, which only milestones cover: `tools/route_gain.py` counts the
-decoded starts and indirect sites no milestone reaches (3,554 starts and 1 of 377 sites,
+decoded starts and indirect sites no milestone reaches (3,408 starts and 1 of 377 sites,
 MEASURED; [open work](open-work.md)).
 
 Agreement (`tools/sweep.py`, MAP PASS):
@@ -144,7 +146,7 @@ The target's 8 MB covers this (design).
 
 MEASURED (`tools/code_writes.py`, CODE WRITES PASS). Each write into an executed
 instruction's bytes is classed as:
-- the LZEXE stub's unpack: 106,132 bytes;
+- the LZEXE stub's unpack: 106,803 bytes;
 - DOS or BIOS: none;
 - inside an `annotations/self-modifying.csv` region: 1,616 bytes in 626 instructions, all
   of them immediates or displacements (no opcode or ModRM byte is written).
@@ -165,7 +167,8 @@ The other annotations:
 - `annotations/inline-args.csv`: the callees that return past a file name after the
   call. Four are MEASURED; (root, 175D0h), the file write, is DERIVED.
 - `annotations/computed-jumps.csv`: the renderer's `jmp ebx` table at (root, 8480h),
-  with 256 entries (109 traced, all of them decoded through the row).
+  with 256 entries (109 traced, all of them decoded through the row; the generator makes
+  each a leader).
 
 The map fails if a row matches no decoded site, or if a traced target lies outside its table.
 
@@ -210,10 +213,11 @@ which takes hardware interrupts only at these points:
 - it reports the same `polls=` digest;
 - it runs the m11 route from boot to flight, m12's on to the radar display, m13's
   and m14's through the joystick's calibration to flight on the stick and the throttle,
-  m15–m18's through the weapons, both detail renderers and the abort to the title, and
-  m19's out to DOS;
+  m15–m18's through the weapons, both detail renderers and the abort to the title,
+  m19's out to DOS, and m20–m26's through the menus' other screens;
 - it takes 1,967 interrupts in m11, 2,118 in m12, 2,930 in m13, 3,160 in m14, 4,028 in
-  m15, 2,153 in m16, 2,161 in m17, 1,915 in m18 and 1,901 in m19 (MEASURED, `make
-  host-ref`).
+  m15, 2,153 in m16, 2,161 in m17, 1,915 in m18, 1,901 in m19, 1,217 in m20, 2,234 in m21, 2,146
+  in m22, 1,915 in m23, 1,046 in m24, 1,476 in m25 and 1,145 in m26 (MEASURED, `make
+  host-ref`: its `irq` events).
 
 The translator's poll points (P3, P4) are this set.

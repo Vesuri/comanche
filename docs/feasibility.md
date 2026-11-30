@@ -276,7 +276,7 @@ chose LE on these counts.
 
 ## The reference loop and the root image (gate 1)
 
-`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs nineteen
+`make dos-reference` (`tools/reference.py`, `reference/milestones.csv`) runs twenty-six
 milestones, each a `pc_run.py --services` run on a fresh copy of the configured install.
 Keys and snapshots fire on visit counts of the game's own code, never on emulated time:
 - `frame` (root, 17408h), the page flip, runs once per displayed frame;
@@ -311,10 +311,17 @@ A passing run is deleted. `make dos-reference-sabotage` (`tools/test_reference.p
 | m13-joystick | after m11's keys: Esc, Control, Normal Joystick; J and the calibration (centre, Space, the stick to each extreme, Space); the stick right (+600), button 1, F1 | in flight on the joystick: its type '2', calibrated 18–960 with the centre at 489, the stick reading 771 |
 | m14-flightstick | as m13 with Flightstick w/Throttle, the throttle (joystick B's Y) swirled too; the throttle down (−1000), the stick forward (−400), button 1, F1 | in flight on the throttle: type '1', axis mask 0Bh, the throttle reading 18, the stick 300 |
 | m15-weapons | after m11's keys: F3–F10 (both displays' modes), Z, X, C, V, B, N (each weapon) each fired with Space, Tab twice (the target), keypad 5 (fire), then Options' three toggles (horizon, HUD indicators, compass) | in flight with the HUD off; both weapon routines no milestone had run (0 and 5) and the F4–F6 displays run |
-| m16-detail-low | after m11's keys: Esc, Detail, the third item | in flight with no clouds (the low detail's renderer) |
+| m16-detail-low | after m11's keys: Esc, Detail, the third item (Clouds, by the menu's order: INFERRED; the name is older) | in flight with no clouds |
 | m17-large-pixels | after m11's keys: Esc, Detail, the fourth item | in flight at half resolution (the large-pixel renderer, self-modified: [static map](static-map.md)) |
 | m18-abort | after m11's keys: Alt-A (Abort Mission) | back at the title; the roster `COMANCHE.NAM` rewritten (1,450 bytes, pinned) |
 | m19-exit | after m11's keys: Alt-Q (Exit to DOS), held 50,000 instructions (the game is gone 170,000 after the press, before the default hold's release, which arms the snapshots) | in real mode on the way out: at (root, 0C06h), the switch back from protected mode, and at (root, 0C63h), just short of the INT 21h 4Ch; text mode 3, the closing message printed |
+| m20-overview | after m08's keys: down ×3, Enter (RAH-66 Overview) | the overview's first page: its picture loaded by a call with the name inline |
+| m21-detail-high | after m11's keys: Esc, Detail, Detail High, Esc | in flight at high detail, applied on leaving the menu |
+| m22-detail-low | after m11's keys: Esc, Detail, down ×2 (Detail Low), Enter, Esc | in flight at low detail, applied on leaving the menu |
+| m23-about | after m11's keys: Esc, Enter (Game, About Comanche) | the about box over the flight |
+| m24-stats | after m08's keys: down, Enter (Your Stats), then Esc at its key wait (root, 2A6D6h) | back at the main menu after the pilot's record (the stats screen's wait changes no RAM, so its snapshots cannot advance) |
+| m25-demo | after m08's keys: down ×4, Enter (Demo) | the demo flight from the menu |
+| m26-credits | after m08's keys: down ×5, Enter (Credits) | the credits page at its key wait (root, 2A8AFh): no frame or menu poll runs there |
 
 m13 and m14 run with a joystick (`pc_run.py --joystick`, the owner's choice of
 2026-11-29): a four-axis gameport, both sticks centred at the arm, its axes and buttons set
@@ -327,10 +334,11 @@ With no input the attract loop is: the logo (frames 100–200), the title helico
 (300–800), flight 1 (900–1600), the RAH-66 info screen (1700–1900), flight 2 (2000–2800),
 then again (MEASURED, frames counted at the flip).
 
-The gameplay milestones m15–m18 were chosen by coverage (port plan F6): each runs code no
-earlier milestone ran (`tools/route_gain.py`, [open work](open-work.md)).
+The gameplay milestones m15–m19 were chosen by coverage (port plan F6): each runs code no
+earlier milestone ran (`tools/route_gain.py`, [open work](open-work.md)). m20–m26 are the
+menus' other screens, after the owner's report that several stopped the image.
 
-**Reproduction.** Two invocations with different run names give all 57 pins equal
+**Reproduction.** Two invocations with different run names give all 78 pins equal
 (MEASURED). The run's C: is mounted by the relative path `c` from the run directory. With
 the absolute path, one byte of shell residue below the game, at 66FA8h, varied with the
 host path (MEASURED by diffing RAM across run names). So pins taken in a checkout at
@@ -372,7 +380,7 @@ image.
 ## The host references (gate 5)
 
 `make host-ref` (`tools/reference.py --host`) records every milestone, m01-boot to
-m19-exit, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
+m26-credits, as the generated program's references, kept as `ref/dosbox/runs/host-<milestone>`:
 - hardware interrupts only at the frozen poll points (`COM_POLLS`), each logged as an
   `irq` event with its service-event index and the poll point's visits since that event;
 - every 3DAh read (`retrace.csv`) and every other port read by module code
@@ -380,7 +388,7 @@ m19-exit, as the generated program's references, kept as `ref/dosbox/runs/host-<
 - the service log (`svc`, `svc_ret`) and the file reads, as in gate 1.
 
 Their RAM, VRAM and DAC pins are `manifest/host-milestones.sha256`; two recordings gave
-all 57 pins equal (MEASURED, under different names). The game runs with interrupts gated
+all 78 pins equal (MEASURED, under different names). The game runs with interrupts gated
 this way. In m04-attract-external (MEASURED): 3,813 interrupts at poll points (3,542
 IRQ0, 271 IRQ7), 849 service events each way, 2,333 port-read runs (PIT channel 2, port
 61h, the gameport, the PIC mask, the Sound Blaster DSP, the OPL status and VGA register

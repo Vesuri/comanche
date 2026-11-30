@@ -200,8 +200,13 @@ static int dac_changed(void)
  * button 1 through Input.cpp's joystick (amiga_joystick_script) from JOYAT for 5 fields.
  * Not in a release image. */
 #define TEST_KEY_RAW 0x44               /* Return */
-static uint32_t test_key_at, test_joy_at;
+static uint32_t test_key_at, test_joy_at, test_stop_at;
 static uint16_t test_key_fields, test_joy_fields;
+/* tests/amiga_stop386.py: at STOPAT fields the field task arms a runtime stop, which the
+ * next 3DAh read raises from the guest's own context (clock386.c plat_vga_status_at), as
+ * the dispatcher's stops are raised: the stop's log and hand-back then run as a real
+ * stop's do, after the game has run. */
+extern volatile uint8_t amiga_test_stop;   /* clock386.c */
 
 static void test_key(void)
 {
@@ -233,11 +238,11 @@ static void test_joy(void)
 #endif
 
 /* The options: ANALOG (the joystick's pot counters, Input.cpp), from the Shell or as the
- * icon's tooltype; a test image also takes KEYAT and JOYAT. */
+ * icon's tooltype; a test image also takes KEYAT, JOYAT and STOPAT. */
 #ifdef COM_RELEASE
 #define OPTIONS "ANALOG/S"
 #else
-#define OPTIONS "ANALOG/S,KEYAT/K/N,JOYAT/K/N"
+#define OPTIONS "ANALOG/S,KEYAT/K/N,JOYAT/K/N,STOPAT/K/N"
 #endif
 static int options(void)
 {
@@ -258,7 +263,7 @@ static int options(void)
         }
         return 1;
     }
-    LONG values[3] = {0, 0, 0};
+    LONG values[4] = {0, 0, 0, 0};
     struct RDArgs *args = ReadArgs((CONST_STRPTR)OPTIONS, values, 0);
     if (!args) {
         PrintFault(IoErr(), (CONST_STRPTR)"Comanche");
@@ -272,6 +277,9 @@ static int options(void)
     if (values[2]) {
         test_joy_at = (uint32_t)*(LONG *)values[2];
     }
+    if (values[3]) {
+        test_stop_at = (uint32_t)*(LONG *)values[3];
+    }
 #endif
     FreeArgs(args);
     return 1;
@@ -282,6 +290,10 @@ void amiga386_field(void)
 #ifndef COM_RELEASE
     test_key();
     test_joy();
+    if (test_stop_at && amiga_frames >= test_stop_at) {
+        test_stop_at = 0;
+        amiga_test_stop = 1;
+    }
 #endif
     if (!amiga386_guest || (++field_phase & 1)) {
         return;

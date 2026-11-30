@@ -120,7 +120,7 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, every executed start of the map in a block, and no
   `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
-  gives the HLE share: 0 of 30,453 executed starts, MEASURED).
+  gives the HLE share: 0 of 30,599 executed starts, MEASURED).
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
   encodings, boundary cases, blocks), lowered in test mode and run on Unicorn's 68020
   against Unicorn's x86. The port's deviations are counted, not compared (a null
@@ -131,11 +131,18 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   them, by the test's own liveness. `tests/m68k_prog386_sabotage.py`: plants in the
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
-The root's numbers (`make gen386`, MEASURED): 4,977 blocks of 33,676 instructions, 677
+The root's numbers (`make gen386`, MEASURED): 5,163 blocks of 33,975 instructions, 677
 poll checks, 389 dispatcher exits, 629 live operands (the self-modified fields), 331 push
 calls, 75 returns past inline data, 177 VGA sites (90 accesses, 87 string operations) and
-59 trace entries (executed starts nothing static reaches: handlers the game installs at
-run time, targets of self-modified branches). Most spills are AF's operand byte while AF
+64 trace entries (executed starts nothing static reaches: handlers the game installs at
+run time, targets of self-modified branches, and the return points past the inline file
+names of the loads in the abort, the Detail menu, the credits and the overview; until a
+milestone executes such a point it is no leader, and the runtime stops on reaching it:
+m20–m22 and m26 were the owner's crashes). Every entry of an
+`annotations/computed-jumps.csv` table is a leader, traced or not: the renderer enters its
+unrolled run at a span's height, and the traces reach 109 of its 256 entries (a hill
+flown into reached (root, 0878Ch), the owner's crash of 2026-11-30); the audit checks each
+has a block. Most spills are AF's operand byte while AF
 is live.
 
 ## Comanche's runtime (P5)
@@ -275,6 +282,23 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   code wrong (m08-main-menu: up as down) and the BIOS's INT 09h buffering no key. The PIC's mask, IF at a poll
   point with an interrupt due and held IRQ0 periods are not exercised on the host and
   have no plant there.
+- `tests/amiga_stop386.py` (`make t-amiga-stop386`): a runtime stop's hand-back on the
+  68030 model. The test image's Shell argument `STOPAT` arms a stop at that field, which
+  the next 3DAh read raises from the guest's context (`clock386.c`), as the dispatcher's
+  stops are; the stop's log, `plat_exit`'s unwind and `Comanche::handBack` then run in
+  full, and at the destructor every check of `restoreStatus` must hold (the vectors, the
+  OS's view, Exec's vectors, DMA, interrupts, the LED filter), and the view shown must be
+  Intuition's own while Intuition has a screen open, before the program returns to the
+  Shell. Started by `amiga/run.sh`'s startup-sequence, the OS shows no view at the
+  takeover; the boot shell's console window opens when the game's first output is written
+  in an I/O window, and Intuition loads its view then (MEASURED). The hand-back loads the
+  view the OS has at that point, not the takeover's, and with a view loaded since it turns
+  bitplane and sprite DMA on, which graphics had off with no view (DMACONR 02D0h after
+  the hand-back, MEASURED): either alone left copinit's grey background, the screen every
+  stop and the exit left (owner, 2026-11-30). The test reads Intuition's view and DMACONR
+  after the hand-back; `make t-sab-amiga-stop386` plants the takeover's view
+  (`PLANT_HANDBACK_VIEW`) and the DMA as found (`PLANT_HANDBACK_DMA`) and must see each
+  fail.
 - `tests/amiga_live386.py` (`make t-amiga-live386`): the live image on the 68030 model
   (`amiga/Makefile` `live386`, `src/platform/amiga/live386.c`, a Shell program without a
   display). PIT channel 0 runs on CIA-B timer A, continuous, at the game's divisor scaled
@@ -322,7 +346,9 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   frame equal to the reference's m02-logo frame, every pixel of its 240 rows and every
   colour (MEASURED: the logo has 187 pixels of text in rows 231–238). The Amiga's keys go from `Input.cpp` (raw key to
   set 1 scan code at the vertical blank, PC typematic repeat) to `rt_key`
-  (`amiga386_scan`). The smoke presses Enter at field 100 through that path (the Shell
+  (`amiga386_scan`). The Amiga has no F11, F12 or Insert: Del sends F11 and Help F12 (the
+  right display's modes 4 and 5, (root, 1AEC5h)), and keypad '.' and 0 are the rudder, as
+  the PC's keypad (the game drops Delete's E0 prefix: one key to it; owner 2026-11-30). The smoke presses Enter at field 100 through that path (the Shell
   argument `KEYAT`, not in a release image; the debugger's writes do not reach the model)
   and needs both events in the controller and both bytes taken as IRQ1 (MEASURED: the
   game leaves the logo for a still). It holds joystick A's button 1 for 5 fields from
@@ -418,9 +444,9 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
 - `tests/host386.py`: the lockstep from m01-boot's entry snapshot against the host
   references (`make host-ref`): every service event's registers, and at each snapshot
   the registers, 4 MiB of RAM, the VGA planes and the DAC. `make t-host386` runs every
-  milestone, m01-boot to m19-exit, each from the entry, `JOBS` at a time (gates 5
+  milestone, m01-boot to m26-credits, each from the entry, `JOBS` at a time (gates 5
   and 6; the longest, m06-attract-second and m15-weapons, about 210 s each, MEASURED). In
-  the keyed milestones (m07–m19) the keys are the reference's IRQ1s and 60h reads, and in
+  the keyed milestones (m07–m26) the keys are the reference's IRQ1s and 60h reads, and in
   m13-joystick and m14-flightstick the joystick is its 201h reads. The reference counts the
   first snapshot after the keys from the last key's release, which the replay cannot see:
   the run counts from the release's IRQ1 (`replay386.c`'s interrupt cursor) and compares

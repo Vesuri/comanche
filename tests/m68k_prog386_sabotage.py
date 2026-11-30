@@ -182,7 +182,15 @@ def root_hle(prog):
     prog.hle = prog.hle + [{"module": "root", "first": f"{x:X}", "last": f"{x:X}"}]
 
 
-AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle]
+def lose_table_entry(prog):
+    """An untraced entry of the renderer's computed-jump table left without a block."""
+    x = min(prog.table_entries - prog.executed)
+    prog.table_entries = prog.table_entries - {x}
+    prog.build_blocks()
+    prog.liveness()
+
+
+AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry]
 
 
 def main() -> int:

@@ -13,15 +13,15 @@ Steps 1–12 and 14 are done:
   ([upstream](upstream.md)), and every check runs through the result ledger (`make
   affected`). The 386 front end, back end, runtime and harnesses below replace X-Wing's,
   which are retired: `make test` and `make test-sabotage` are the 386 corpora;
-- P1 (step 7), the reference loop: `make dos-reference` reaches nineteen milestones from boot
-  to flight by guest state, two of them on the joystick and five on gameplay chosen by
-  coverage. Their RAM, VRAM, DAC and file pins reproduce, and
+- P1 (step 7), the reference loop: `make dos-reference` reaches twenty-six milestones from boot
+  to flight by guest state, two of them on the joystick, five on gameplay chosen by
+  coverage and seven on the menus' other screens. Their RAM, VRAM, DAC and file pins reproduce, and
   every snapshot passes the image proof over the LZEXE unpack and the protected-mode
   layout. `make dos-reference-sabotage` catches 13 planted defects
   ([feasibility](feasibility.md#the-reference-loop-and-the-root-image-gate-1)).
 - P2 (step 8), the static and live map ([static map](static-map.md)): `make map`
-  decodes the root in its three code modes, agrees with the traces of nineteen milestones
-  (boot to flight and the gameplay) with no executed byte unclassified, and maps:
+  decodes the root in its three code modes, agrees with the traces of twenty-six milestones
+  (boot to flight, the gameplay and the menus) with no executed byte unclassified, and maps:
   - the extender, both modes' interrupts, the surface, the memory above 1 MB and the
     self-modified code;
   - the frame counter: written, never read, so motion is per frame.
@@ -37,12 +37,12 @@ Steps 1–12 and 14 are done:
 - P4 (step 10), the 68020 back end ([translator design](translator-design.md#comanches-back-end-p4)):
   every form of the map lowers to 68020 under the little-endian contract, and gate 3's
   corpora match Unicorn's x86 on Unicorn's 68020 (`tests/m68k_386.py`, 84,853 cases).
-  `make gen386` generates the root as one program (4,977 blocks, every executed start
-  covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
+  `make gen386` generates the root as one program (5,163 blocks, every executed start
+  and every entry of the computed-jump table covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
   block matches the oracle from random states (`tests/m68k_prog386.py`, 14,928 cases, the
   self-modified fields random).
   The sabotage catches one plant per opcode (274), 22 targeted plants, 10 program plants
-  and 5 audit plants.
+  and 6 audit plants.
 - P5 (step 11), the first vertical slice ([translator
   design](translator-design.md#comanches-runtime-p5)): the host references (`make
   host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on the
@@ -78,12 +78,12 @@ Steps 1–12 and 14 are done:
     (`make t-live386`) and chained on Paula (`make t-sb-stream`), both in the smoke.
 
 Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
-- done: the lockstep against the host references is clean over all nineteen milestones,
-  m01-boot to m19-exit, each from the entry (`make t-host386`, the longest about 210 s,
-  MEASURED), the keyed ones (m07–m19) on the reference's IRQ1s and 60h reads, the
+- done: the lockstep against the host references is clean over all twenty-six milestones,
+  m01-boot to m26-credits, each from the entry (`make t-host386`, the longest about 210 s,
+  MEASURED), the keyed ones (m07–m26) on the reference's IRQ1s and 60h reads, the
   joystick's (m13, m14) on its 201h reads, m18's roster file equal to the reference's,
   and m19 run on to the game's own exit; the program covers every executed start of
-  them, and the audit reports the HLE share: 0 of 30,453 executed starts,
+  them, and the audit reports the HLE share: 0 of 30,599 executed starts,
   `annotations/hle.csv` holding only the LZEXE stub (`make gen386`). m12-flight-f2 (F2 in
   flight, the radar display) is the route that crashed the image: its code was untraced
   until it joined the map's corpus;
@@ -101,7 +101,19 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
   3Ch and 40h in the runtime and on the Amiga); the exit sets text mode 3, prints its
   closing message, frees its XMS block and ends with DOS 4Ch (the runtime's mode 3, XMS
   0Ah, 0Dh and 06h, 4Ch to the platform's hand-back);
-- the next gameplay milestones, by the same measure: 3,554 decoded starts and 1 indirect
+- done: the menus' other screens (the owner's report of 2026-11-30: Credits, RAH-66
+  Overview, and Detail High and Low applied with Esc stopped the image): m20-overview,
+  m21-detail-high, m22-detail-low, m23-about (Game, About Comanche), m24-stats (Your
+  Stats, back to the menu), m25-demo and m26-credits. Each loads a file by a call with
+  its name inline, and resumes past the name: an executed start no static transfer
+  reaches, so no leader until a milestone executed it (the runtime's "a transfer to an
+  image offset that is no leader", MEASURED in the host lockstep at (root, 2A8E1h, 27AC5h,
+  27AFEh)). The corpus took them to 30,599 executed starts, the program five trace entries
+  more (`tests/audit386.csv`); the sync set held (677 points). m16-detail-low, by the
+  menu's order (Detail High, Medium, Low, then Clouds and Small Pixels, the cursor on the
+  first: m17's four downs are Small Pixels), toggles Clouds (INFERRED; its name kept
+  until a snapshot's state confirms it);
+- the next gameplay milestones, by the same measure: 3,408 decoded starts and 1 indirect
   site no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs:
   - (root, 1E347h–1F07Bh), 781 starts: the sky routine entered at 1E1B0h (the attract
     flights draw it) and its plain fill when the sky picture's pointer (19D34h, loaded
@@ -125,7 +137,10 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
   0 starts; flying at an enemy and firing four Hellfires 0 (combat's code is in the
   attract flights); Detail entries 1, 2, 5 and 6, 12; nose down with the collective
   lowered, a soft landing, 4 (the collective's lower clamp); nose down at full
-  collective 0. Candidates left: a crash (taller spans), being shot down, a mission
+  collective 0. A hill flown into stopped the image
+  at an untraced entry of the renderer's unrolled run (root, 0878Ch; the owner, 2026-11-30):
+  every entry of `annotations/computed-jumps.csv` is now a leader. Candidates left: a
+  crash itself, being shot down, a mission
   completed and its debrief, other missions; a recorder of the owner's play (`make
   dos-record`) is built only if one of them cannot be scripted;
 - resume (F2) is not built: with every milestone running from the entry in parallel, the

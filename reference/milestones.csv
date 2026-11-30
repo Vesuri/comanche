@@ -18,3 +18,10 @@ m16-detail-low,m11-flight,frame#60=esc keys#2000=right keys#2000=down keys#2000=
 m17-large-pixels,m11-flight,frame#60=esc keys#2000=right keys#2000=down keys#2000=down keys#2000=down keys#2000=down keys#2000=enter keys#2000=esc,frame#60 frame#30,240,12,
 m18-abort,m11-flight,frame#60=alt+a,keys#500000 keys#100000,240,12,COMANCHE.NAM
 m19-exit,m11-flight,frame#60=alt+q/50000,COMANCHE.EXE+c06 COMANCHE.EXE+c63,120,3,
+m20-overview,m08-main-menu,keys#500000=down keys#500000=down keys#500000=down keys#500000=enter,frame#100 frame#30,120,12,
+m21-detail-high,m11-flight,frame#60=esc keys#2000=right keys#2000=enter keys#2000=esc,frame#60 frame#30,240,12,
+m22-detail-low,m11-flight,frame#60=esc keys#2000=right keys#2000=down keys#2000=down keys#2000=enter keys#2000=esc,frame#60 frame#30,240,12,
+m23-about,m11-flight,frame#60=esc keys#2000=enter,keys#500000 keys#100000,240,12,
+m24-stats,m08-main-menu,keys#500000=down keys#500000=enter COMANCHE.EXE+2a6d6#500000=esc,keys#500000 keys#100000,120,12,
+m25-demo,m08-main-menu,keys#500000=down keys#500000=down keys#500000=down keys#500000=down keys#500000=enter,frame#200 frame#100,150,12,
+m26-credits,m08-main-menu,keys#500000=down keys#500000=down keys#500000=down keys#500000=down keys#500000=down keys#500000=enter,COMANCHE.EXE+2a8af#500000 COMANCHE.EXE+2a8af#100000,120,12,

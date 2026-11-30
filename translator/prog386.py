@@ -11,7 +11,9 @@ become constants, as X-Wing's LOADSEG).
 Blocks: a leader is an entry (the unpacked entry, each IDT gate of the map's snapshot,
 each annotations/entries.csv row, an executed start that nothing in the program reaches:
 build), a poll point, a
-direct, far or traced indirect target, or the instruction after a transfer, a mode switch
+direct, far or traced indirect target, each entry of an annotations/computed-jumps.csv
+table (the renderer's unrolled run: its entry follows a span's height, which the traces
+reach only up to their tallest), or the instruction after a transfer, a mode switch
 (mov cr0), an SS load, an interrupt or a self-modified instruction. A block runs from its
 leader to its first transfer or the next leader. Labels: R_<offset> (the image offset, 5
 hex digits); 16-bit code has two versions, R_<offset>_w on a 16-bit stack and _b on a
@@ -185,6 +187,20 @@ class Program:
                     if self.mode.get(off) != r["mode"]:
                         raise ValueError(f"annotations/entries.csv {off:05X}: no decoded {r['mode']} start")
                     self.entries.add(off)
+        # annotations/computed-jumps.csv: every entry of a `lea reg,[reg*stride+EIP]; jmp reg`
+        # table is a leader, traced or not
+        self.table_entries: set[int] = set()
+        with (REPO / "annotations/computed-jumps.csv").open() as f:
+            for r in csv.DictReader(f):
+                if r["module"] != ROOT:
+                    continue
+                base, stride = int(r["base"], 16), int(r["stride"])
+                for k in range(int(r["entries"])):
+                    off = base + k * stride
+                    if self.mode.get(off) != "pm32":
+                        raise ValueError(f"annotations/computed-jumps.csv {base:05X}: entry {k} "
+                                         f"({off:05X}) is no decoded pm32 start")
+                    self.table_entries.add(off)
         self.build()
 
     # -- addresses ---------------------------------------------------------------------
@@ -238,7 +254,7 @@ class Program:
     def build_blocks(self) -> None:
         if not hasattr(self, "push_calls"):
             self.push_calls = self.find_push_calls()
-        lead = set(self.entries) | self.polls | set(self.push_calls.values())
+        lead = set(self.entries) | self.polls | set(self.push_calls.values()) | self.table_entries
         lead |= {t for ts in self.indirect.values() for t in ts}
         lead |= {t for _, t in self.far.values()}
         for off, i in self.insn.items():
@@ -644,6 +660,15 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
              if o not in prog.indirect and o not in far_dyn and o not in inline]
     checks.append((not stray, f"dispatcher exits outside the map's indirect and far sites: "
                               f"{' '.join(f'{o:05X}' for o in stray) or 'none'}"))
+    # annotations/computed-jumps.csv, read again here: each entry a leader, traced or not
+    tabled = set()
+    with (REPO / "annotations/computed-jumps.csv").open() as f:
+        for r in csv.DictReader(f):
+            if r["module"] == ROOT:
+                tabled |= {int(r["base"], 16) + k * int(r["stride"]) for k in range(int(r["entries"]))}
+    unled = sorted(tabled - set(prog.blocks))
+    checks.append((not unled, f"computed-jump entries without a block: {len(unled)} of {len(tabled)}"
+                              f" {' '.join(f'{o:05X}' for o in unled[:12])}"))
     covered = {o for b in prog.blocks.values() for o in b.offs}
     missing = sorted(prog.executed - covered)
     checks.append((not missing, f"executed starts outside the program: {len(missing)}"
@@ -679,6 +704,7 @@ def main() -> int:
               "poll-points.csv", "vga-sites.csv"):
         h.update((MAP / f).read_bytes())
     h.update(HLE.read_bytes())
+    h.update((REPO / "annotations/computed-jumps.csv").read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
                       "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",
