@@ -102,17 +102,32 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
   closing message, frees its XMS block and ends with DOS 4Ch (the runtime's mode 3, XMS
   0Ah, 0Dh and 06h, 4Ch to the platform's hand-back);
 - the next gameplay milestones, by the same measure: 3,554 decoded starts and 1 indirect
-  site no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs are
-  (root, 1E347h–1F07Bh), 781 starts beside the second unrolled renderer; the 16-bit gates
-  and thunks (root, 0E00h–13EDh), 436; and the object routines (root, 08480h–086CAh),
-  294. Candidates: combat (a target hit and destroyed), being shot down and crashing, a
-  mission completed and its debrief, other missions. Scripted keys alone have not yet
-  reached them: from m11's flight Up held never gives airspeed (SPEED 000), `d` lowers
-  the collective to a soft landing, firing at the cycled targets destroys none, and Esc,
-  down, down, Enter (Save Menu Settings) leaves the menu open and writes no file (each run
-  at most 27 new starts, MEASURED). The routes need the flight controls found in the
-  code first; a recorder of the owner's play (`make dos-record`) is built only if one of
-  them cannot be scripted;
+  site no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs:
+  - (root, 1E347h–1F07Bh), 781 starts: the sky routine entered at 1E1B0h (the attract
+    flights draw it) and its plain fill when the sky picture's pointer (19D34h, loaded
+    from SKY2.RLE at (root, 080D0h)) is null; the sky routines are picked through a table
+    by the Detail settings (18750h in m17, the fill at 18E0Eh in m16, which m16 reaches
+    though its snapshots hold the pointer: untraced) (DERIVED);
+  - the 16-bit gates and thunks (root, 0E00h–13EDh), 436;
+  - (root, 08480h–086CAh), 294: the head of a 255-step unrolled column fill (mov
+    [ecx],al; inc ch) that the terrain renderer's `jmp ebx` sites (root, 0C805h ...)
+    enter by span height; the corpus reaches spans of 108 rows, the rest needs taller
+    ones (terrain filling most of a column) (MEASURED: tmp/map's classes and indirect
+    targets).
+  The flight controls are found (DERIVED, the code): the IRQ1 handler (root, 03390h)
+  keeps a byte per scan code at 1A80h (held below 80h); E and D step the collective
+  (19E15h) by 16; the keypad and arrows set the cyclic (roll 19E58h, pitch 19E5Ch) to
+  +-350 while held, self-centring; the pitch attitude (19D58h) reaches its cap in about
+  35 frames; 19F60h selects the attract's playback of recorded keys and cyclic (buffer
+  2DDF0h) or a recording mode. Scripted flight works: Up held 400M instructions gives
+  SPEED 175 a frame after its release (m11's 20M is too short, and the speed is gone by
+  200 frames on). Each of these routes adds next to nothing (MEASURED): forward flight
+  0 starts; flying at an enemy and firing four Hellfires 0 (combat's code is in the
+  attract flights); Detail entries 1, 2, 5 and 6, 12; nose down with the collective
+  lowered, a soft landing, 4 (the collective's lower clamp); nose down at full
+  collective 0. Candidates left: a crash (taller spans), being shot down, a mission
+  completed and its debrief, other missions; a recorder of the owner's play (`make
+  dos-record`) is built only if one of them cannot be scripted;
 - resume (F2) is not built: with every milestone running from the entry in parallel, the
   longest takes about 210 s (MEASURED). It is built when a milestone makes it pay.
 
