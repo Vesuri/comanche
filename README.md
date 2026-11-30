@@ -27,8 +27,8 @@ to try the port early and report what they find, not yet for playing.
   - the detail levels and large pixels;
   - the RAH-66 overview, the pilot statistics, the demo and the credits;
   - aborting a mission and the exit to DOS.
-- **Speed:** a slide show. Flight frames took 1.8–2.9 s each on an emulated 50 MHz
-  68030 before the first speed work, and the menus and scene loads are slow too.
+- **Speed:** a few frames per second on a 68030, and the menus and scene loads are
+  slow too.
   There are plenty of known optimization opportunities, and future releases will
   address them: making it faster is the port's next step.
 - **Unsupported paths stop the game:** where the game does something the port does not

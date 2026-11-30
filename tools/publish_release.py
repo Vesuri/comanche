@@ -79,7 +79,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ('**Early alpha, unoptimized.** Expect a slide show (seconds per flight frame), '
+    notice = ('**Early alpha, unoptimized.** Expect a few frames per second on a 68030, '
               'with plenty of known optimization opportunities that future releases will '
               'address, and the game to stop, with its reason, on paths the tests have not reached: '
               'crashing, being shot down and completing a mission are untested. It needs an AGA '
