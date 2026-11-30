@@ -29,7 +29,8 @@ to try the port early and report what they find, not yet for playing.
   - aborting a mission and the exit to DOS.
 - **Speed:** a slide show. Flight frames took 1.8–2.9 s each on an emulated 50 MHz
   68030 before the first speed work, and the menus and scene loads are slow too.
-  Making it faster is the port's next step.
+  There are plenty of known optimization opportunities, and future releases will
+  address them: making it faster is the port's next step.
 - **Unsupported paths stop the game:** where the game does something the port does not
   support yet, it stops rather than guessing. The tests do not cover every mission:
   crashing, being shot down and completing a mission are not tested yet.

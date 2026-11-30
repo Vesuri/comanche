@@ -32,7 +32,9 @@
  - Speed: nothing has been optimized beyond the first steps. On a 68030
    the game is a slide show: flight frames took 1.8 to 2.9 seconds each
    on an emulated 50 MHz 68030 before the first speed work, and the menus
-   and scene loads are slow too. Making it faster is the port's next step.
+   and scene loads are slow too. There are plenty of known optimization
+   opportunities, and future releases will address them: making it faster
+   is the port's next step.
  - Unsupported paths: the port stops rather than guessing when the game
    does something it does not support yet. The tests cover the points
    above, not every mission: crashing, being shot down and completing a

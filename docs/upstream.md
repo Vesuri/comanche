@@ -169,8 +169,8 @@ and tests adapted from Wing Commander 2's `tools/install-data` at `cbcc6b6`.
 Step 15's release ([release](release.md), [whdload](whdload.md)): `whdload/` (the slave
 and its Makefile), `tools/test_whdload.py`, `tools/check_release.py`,
 `tools/test_release_installer.py`, the two game icons of `release/Install` and
-`amiga/workbench.gdb` from X-Wing's at `eecf1ba`, adapted (Comanche's sizes, quit key,
-three floppies, little-endian guest RAM; the MemFree `FASTSIZE` variants as Wing Commander
+`amiga/workbench.gdb` and `tools/publish_release.py` from X-Wing's at `eecf1ba`, adapted (Comanche's sizes, quit key,
+three floppies, the repository and notice, little-endian guest RAM; the MemFree `FASTSIZE` variants as Wing Commander
 2's); `release/Install`, `ReadMe`, `release/icons/` and `tools/package_release.py` from
 Wing Commander 2's at `cbcc6b6`, adapted (no PC floppy drive branch; WHDLoad told, not
 required); `tools/test_release_workbench.sh` is new here, after X-Wing's

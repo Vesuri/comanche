@@ -65,4 +65,15 @@ make test-whdload     # the slave's smoke, boot, load and run on the 68030 model
 make test-release-installer   # Installer 43, every mode
 make release          # dist/Comanche-$(cat VERSION).lha and its .sha256, audited; clean tree only
 make release-check    # the audit again, with its plant
+make publish          # the GitHub release: a dry run; PUBLISH=1 publishes
 ```
+
+## Publishing
+
+`make publish PUBLISH=1` (`tools/publish_release.py`, after X-Wing's at eecf1ba) rebuilds
+the release image, audits the archive again and checks it against its `.sha256`: the
+image must be the one the archive holds. It tags HEAD with the version (HEAD must be on
+`main` on GitHub, the tag and release new), creates the GitHub release "Comanche
+<version> (<date>)" marked latest, with the early-alpha notice and the ReadMe's history
+entry as its notes, uploads the archive and its `.sha256`, and downloads the archive
+again to compare. Without `PUBLISH=1` it prints the tag, title and notes only.

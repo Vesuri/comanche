@@ -7,7 +7,7 @@ ENV := . amiga/env.sh &&
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
 	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
 	amiga-release whdload test-whdload test-release-installer t-sab-release-installer \
-	test-release-workbench t-sab-release-workbench release release-check
+	test-release-workbench t-sab-release-workbench release release-check publish
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -60,6 +60,7 @@ help:
 	@echo 'make test-release-workbench  the installed Comanche.info started by Workbench on the 68030; t-sab-release-workbench its plant'
 	@echo 'make release        package and audit dist/Comanche-$$(cat VERSION).lha (clean tree only)'
 	@echo 'make release-check  audit the existing archive again, with its plant'
+	@echo 'make publish        the GitHub release of the archive (dry run; PUBLISH=1 publishes)'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
 
 verify-input:
@@ -414,3 +415,11 @@ release:
 release-check:
 	python3 tools/check_release.py $(RELEASE_ARCHIVE)
 	python3 tools/check_release.py $(RELEASE_ARCHIVE) --plant BACK.DTA
+# GitHub release of the archive make release built (docs/release.md, "Publishing"):
+# a dry run unless PUBLISH=1. After X-Wing's at eecf1ba.
+publish:
+	@git diff --quiet HEAD || { echo "publish needs a clean tree: commit or stash first"; exit 1; }
+	$(MAKE) amiga-release whdload install-data
+	python3 tools/check_release.py $(RELEASE_ARCHIVE)
+	cd dist && shasum -a 256 -c Comanche-$$(cat ../VERSION).lha.sha256
+	PUBLISH=$(PUBLISH) python3 tools/publish_release.py
