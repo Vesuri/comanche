@@ -3,7 +3,7 @@
 `call reg` or `jmp reg` of tmp/map/indirect.csv whose register is loaded, a few decoded
 instructions before, by `mov reg, [index*4 + table]`, with the table's dwords read as
 code pointers while they point into the root, and those entries the map has not decoded.
-A candidate needs its index range derived from the code before it becomes an
+Entry 0 may be unused (an index from 1). A candidate needs its index range derived from the code before it becomes an
 annotations/entries.csv row; dwords past the real table (data, zeros) are listed too.
 Run after make map."""
 
@@ -63,6 +63,8 @@ def main() -> int:
         for e in range(64):
             v = struct.unpack_from("<I", img, table + 4 * e)[0] + PM_BASE
             if not PM_BASE <= v < len(img):
+                if e == 0:          # a table indexed from 1: the view table at (root 9459h)
+                    continue
                 break
             entries.append(v)
         missing = [v for v in entries if cls[v] not in DECODED]

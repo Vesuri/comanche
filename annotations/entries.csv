@@ -9,3 +9,7 @@ COMANCHE.EXE,24C4F,pm32,"object type 9's routine: (root 081D5h) call [type*4+223
 COMANCHE.EXE,24C87,pm32,"object type 5's routine: the table at (root 23BACh), entry 5 (DERIVED, as for 24C4Fh); no milestone meets type 5"
 COMANCHE.EXE,24CA3,pm32,"object type 8's routine: the table at (root 23BACh), entry 8 (DERIVED, as for 24C4Fh); no milestone meets type 8"
 COMANCHE.EXE,24CB4,pm32,"object type 4's routine: the table at (root 23BACh), entry 4 (DERIVED, as for 24C4Fh); no milestone meets type 4"
+COMANCHE.EXE,9490,pm32,"view 2's routine: (root 09602h, 1207Dh) call [view*4+7C59h EIP], the eight-entry table at (root 945Dh, views 1-8); the view byte [19E16h EIP] is stored only as the constants 1-7 at (root 08229h, 1AF26h-1B175h), the number keys' handler (DERIVED); views 1, 6 and 7 are traced, view 2 stopped the A1200 image (the owner's key 2, 2026-11-30)"
+COMANCHE.EXE,94A0,pm32,"view 3's routine: the table at (root 945Dh), entry 3 (DERIVED, as for 9490h); no milestone selects view 3"
+COMANCHE.EXE,94B0,pm32,"view 4's routine: the table at (root 945Dh), entry 4 (DERIVED, as for 9490h); no milestone selects view 4"
+COMANCHE.EXE,94B5,pm32,"views 5 and 8's routine (a ret): the table at (root 945Dh), entries 5 and 8 (DERIVED, as for 9490h); no milestone selects view 5"

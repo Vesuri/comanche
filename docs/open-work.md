@@ -139,9 +139,23 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
   lowered, a soft landing, 4 (the collective's lower clamp); nose down at full
   collective 0. A hill flown into stopped the image
   at an untraced entry of the renderer's unrolled run (root, 0878Ch; the owner, 2026-11-30):
-  every entry of `annotations/computed-jumps.csv` is now a leader. Candidates left: a
-  crash itself, being shot down, a mission
-  completed and its debrief, other missions; a recorder of the owner's play (`make
+  every entry of `annotations/computed-jumps.csv` is now a leader. Accepting Operation
+  Maximum Overkill's Werewolves on Patrol stopped it at an unexecuted object handler
+  (root, 250D0h; the owner, 2026-11-30): the stored code pointers and the resume points
+  past inline names are leaders too: 16 unexecuted entries became leaders, the mission's load and
+  losing one among them ([translator design](translator-design.md#comanches-back-end-p4)).
+  No mission is a milestone yet: each mission's briefing and first flight, the training
+  ones and Operation Maximum Overkill's selectable ones, is the next route to record
+  (`tools/route_gain.py`); the locked (red) ones load the same `mission.dta` code with
+  other object types (INFERRED). Key 2 in flight stopped it at view 2's routine (root,
+  9490h; the owner, 2026-11-30): views 2–5 are `annotations/entries.csv` seeds. The keys
+  the game handles whose handlers no milestone runs (DERIVED, tmp/map and the program's
+  blocks, 2026-11-30): ' ; 2–5 8 KP* F11 F12 I O and the event forms of Q A W S M, and Alt-P (a
+  screenshot to SNAP_001.PCX: DOS 3Ch, 40h, 3Eh and the VGA read ports, all in the
+  runtime); none reaches an untraced interrupt or port, and every indirect target they
+  can reach is a leader. Ctrl-Alt-Del resets the machine (64h FEh), a named stop. A key
+  milestone per view and for Alt-P would turn this into MEASURED. Candidates left: a crash itself, being shot down, a
+  mission completed and its debrief; a recorder of the owner's play (`make
   dos-record`) is built only if one of them cannot be scripted;
 - resume (F2) is not built: with every milestone running from the entry in parallel, the
   longest takes about 210 s (MEASURED). It is built when a milestone makes it pay.

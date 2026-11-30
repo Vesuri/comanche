@@ -47,7 +47,7 @@ stub at (root, 309Ch), `int 41h; iretd`: until
 (root, 30FDh) installs the game's keyboard handler, gate 09h leads there, and INT 41h's
 gate (root, 0E00h) reflects the interrupt to real mode's `int 09h`, the BIOS's handler
 (the live runtime's keyboard, [translator design](translator-design.md#comanches-runtime-p5)).
-The other nine are the entries of three code-pointer tables whose index range the code
+The other thirteen are the entries of four code-pointer tables whose index range the code
 bounds (DERIVED, each row's reason). An untraced entry of such a table was a stop in
 play: F2's radar at (root, 8FA0h), now in the m12 route, stopped the A1200 image. Each is
 a `call reg` loaded from `[index*4+table]`:
@@ -56,11 +56,21 @@ a `call reg` loaded from `[index*4+table]`:
 - the weapon's routine (root, 1AAB7h), indexed by the weapon (0–5, stepped with wraps):
   weapons 0 and 5, traced since m15-weapons;
 - an object type's routine (root, 081D5h), indexed by a type stored only below 0Ah:
-  types 4, 5, 8 and 9, which no milestone meets.
+  types 4, 5, 8 and 9, which no milestone meets;
+- the view's coordinate routine (root, 09602h, 1207Dh), indexed from 1 by the view the
+  number keys select (1–8; entry 0 unused): views 2–5, which no milestone selects (the
+  owner's key 2 stopped the A1200 image at (root, 9490h), 2026-11-30).
 
-`tools/table_survey.py` lists every indirect site fed by such a table load. After these
-rows its other undecoded entries are dwords past the tables (zeros and data), so no
-further bounded table has an undecoded entry (DERIVED); the other indirect sites take
+`tools/table_survey.py` lists every indirect site fed by such a table load (`mov reg,
+[index*4+table]`, entry 0 allowed unused). After these rows its other undecoded entries
+are dwords past the tables (zeros and data), so no further bounded table has an undecoded
+entry (DERIVED). Two sites it does not parse are bounded by hand (DERIVED, 2026-11-30):
+(root, 2D6BBh) `jmp [ebx*4+2C9D5h EIP]` after `cmp bl,5`, whose undecoded entries 1, 4
+and 5 are other sound devices' routines (INFERRED: the traced one drives the AdLib's
+388h) that the installed configuration ([546Ah EIP],
+read only) does not select; and the command dispatcher's `call [ebx+2C8B9h EIP]` (root,
+2D4BAh), passed only commands 30h–80h, whose undecoded entries 0–2 and 7 no caller
+selects; the other indirect sites take
 targets set at run time, which only milestones cover: `tools/route_gain.py` counts the
 decoded starts and indirect sites no milestone reaches (3,408 starts and 1 of 377 sites,
 MEASURED; [open work](open-work.md)).

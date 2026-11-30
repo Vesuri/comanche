@@ -118,7 +118,9 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   expectation fails) counts spills by guest operation, full-flag materializations,
   dispatcher exits, live operands, VGA sites and trace entries. Its exact checks: a poll
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
-  indirect and non-static far sites, every executed start of the map in a block, and no
+  indirect and non-static far sites, every executed start of the map in a block, every
+  computed-jump entry, resume point past an inline name and stored code pointer in a
+  block (below), and no
   `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
   gives the HLE share: 0 of 30,599 executed starts, MEASURED).
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
@@ -131,18 +133,30 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   them, by the test's own liveness. `tests/m68k_prog386_sabotage.py`: plants in the
   program's liveness, control flow, stack-size selection and fusion, and in its audit.
 
-The root's numbers (`make gen386`, MEASURED): 5,163 blocks of 33,975 instructions, 677
+The root's numbers (`make gen386`, MEASURED): 5,183 blocks of 34,017 instructions, 677
 poll checks, 389 dispatcher exits, 629 live operands (the self-modified fields), 331 push
-calls, 75 returns past inline data, 177 VGA sites (90 accesses, 87 string operations) and
-64 trace entries (executed starts nothing static reaches: handlers the game installs at
-run time, targets of self-modified branches, and the return points past the inline file
-names of the loads in the abort, the Detail menu, the credits and the overview; until a
-milestone executes such a point it is no leader, and the runtime stops on reaching it:
-m20–m22 and m26 were the owner's crashes). Every entry of an
-`annotations/computed-jumps.csv` table is a leader, traced or not: the renderer enters its
-unrolled run at a span's height, and the traces reach 109 of its 256 entries (a hill
-flown into reached (root, 0878Ch), the owner's crash of 2026-11-30); the audit checks each
-has a block. Most spills are AF's operand byte while AF
+calls, 77 returns past inline data, 177 VGA sites (90 accesses, 87 string operations) and
+4 trace entries (executed starts nothing static reaches: the handlers the game installs
+at run time, (root, 01590h, 01620h, 016B0h, 03098h)). A start that no static transfer
+names and no milestone executes is no leader, and the runtime stops on reaching it, so
+three classes of derived entry are leaders, traced or not, each checked by the audit:
+- every entry of an `annotations/computed-jumps.csv` table: the renderer enters its
+  unrolled run at a span's height, and the traces reach 109 of its 256 entries (a hill
+  flown into reached (root, 0878Ch), the owner's crash of 2026-11-30);
+- the resume point past the name of every direct call to an `annotations/inline-args.csv`
+  callee (77; the loads in the abort, the Detail menu, the credits and the overview were
+  the owner's crashes at m20–m22 and m26; 15 are unexecuted, among them the mission's
+  `mission.dta` at (root, 07CB9h), `lose4.dta` at 2A4CBh and the consoles at 1B017h–1B193h);
+- every code pointer stored as an immediate into a slot or table that an indirect call
+  or jump reads (32, the map's `pointer_stores` rule): the object handlers the type
+  routines (root, 24B27h–24D1Bh) assign, called through [202D4h EIP] (an object of
+  type 4 in Operation Maximum Overkill's Werewolves on Patrol reached the unexecuted
+  (root, 250D0h), the owner's crash of 2026-11-30; type 9's 253E0h is the other).
+The indirect sites' other sources are bounded (DERIVED, 2026-11-30): the 328 `jmp reg`
+after `lea reg,[reg*4+6C80h]` are the renderer's table; the call tables' static entries
+are leaders; the command dispatcher at (root, 2D49Fh), whose `call [ebx+2C8B9h EIP]` (2D4BAh) is
+indexed by AH, is passed only 30h–80h (its entries 3–6 and 8), the stores to its command
+word (19E80h) being 40h and 50h; the view table's undecoded entries are `annotations/entries.csv` rows ([static map](static-map.md)). Most spills are AF's operand byte while AF
 is live.
 
 ## Comanche's runtime (P5)

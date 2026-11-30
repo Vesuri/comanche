@@ -13,7 +13,9 @@ each annotations/entries.csv row, an executed start that nothing in the program 
 build), a poll point, a
 direct, far or traced indirect target, each entry of an annotations/computed-jumps.csv
 table (the renderer's unrolled run: its entry follows a span's height, which the traces
-reach only up to their tallest), or the instruction after a transfer, a mode switch
+reach only up to their tallest), the resume point past the name of each call to an
+annotations/inline-args.csv callee, a code pointer stored as an immediate where an
+indirect transfer reads its target (the object handlers), or the instruction after a transfer, a mode switch
 (mov cr0), an SS load, an interrupt or a self-modified instruction. A block runs from its
 leader to its first transfer or the next leader. Labels: R_<offset> (the image offset, 5
 hex digits); 16-bit code has two versions, R_<offset>_w on a 16-bit stack and _b on a
@@ -201,7 +203,75 @@ class Program:
                         raise ValueError(f"annotations/computed-jumps.csv {base:05X}: entry {k} "
                                          f"({off:05X}) is no decoded pm32 start")
                     self.table_entries.add(off)
+        self.resumes = self.inline_resumes()
+        self.stored = self.stored_pointers()
         self.build()
+
+    def inline_resumes(self) -> set[int]:
+        """annotations/inline-args.csv: the callee returns past the name after the call, so
+        the resume point of each direct call to it is a leader, executed or not (a mission's
+        load, losing one, the consoles: no milestone passes them)."""
+        with (REPO / "annotations/inline-args.csv").open() as f:
+            callees = {int(r["callee"], 16): r["kind"] for r in csv.DictReader(f) if r["module"] == ROOT}
+        if set(callees.values()) - {"asciiz"}:
+            raise ValueError("annotations/inline-args.csv: a kind other than asciiz")
+        out: set[int] = set()
+        for off, i in self.insn.items():
+            o = i.operands[0] if i.operands else None
+            if i.op != "call" or not isinstance(o, Rel) or self.off_of(i, o.target) not in callees:
+                continue
+            ret = self.image.index(b"\0", off + i.size) + 1
+            if self.mode.get(ret) != self.mode[off]:
+                raise ValueError(f"{off:05X}: the call's resume point past its name ({ret:05X}) is "
+                                 f"no decoded {self.mode[off]} start")
+            out.add(ret)
+        return out
+
+    def stored_pointers(self) -> set[int]:
+        """Code pointers stored as immediates (`mov dword [slot], imm`, `mov dword
+        [idx*4+table], imm`) into a slot or table that an indirect call or jump reads its
+        target from, directly or by `mov reg,[...]` within three instructions before it:
+        the object handlers the game assigns by type (root, 24B27h-24D1Bh). Each is a
+        leader, executed or not; tools/sweep.py's pointer_stores decodes the same ones."""
+        slots, tables = set(), set()
+
+        def note(m) -> None:
+            if isinstance(m, Mem) and m.base is None:
+                if m.index is None:
+                    slots.add(m.disp)
+                elif m.scale == 4:
+                    tables.add(m.disp)
+        before = {off + i.size: off for off, i in self.insn.items()}
+        for site in self.indirect:
+            i = self.insn.get(site)
+            if i is None or self.mode[site] != "pm32" or i.op not in ("call", "jmp"):
+                continue
+            o = i.operands[0]
+            if isinstance(o, Mem):
+                note(o)
+                continue
+            at = site
+            for _ in range(3):
+                p = before.get(at)
+                if p is None:
+                    break
+                q = self.insn[p]
+                if q.op == "mov" and q.operands[0] == o and isinstance(q.operands[1], Mem):
+                    note(q.operands[1])
+                    break
+                at = p
+        out = set()
+        for off, i in self.insn.items():
+            if self.mode[off] != "pm32" or i.op != "mov" or len(i.operands) != 2:
+                continue
+            d, s = i.operands
+            if not (isinstance(d, Mem) and d.width == 32 and d.base is None and isinstance(s, Imm)):
+                continue
+            if (d.index is None and d.disp in slots) or (d.index and d.scale == 4 and d.disp in tables):
+                t = (s.value & 0xFFFFFFFF) + PM_BASE
+                if self.mode.get(t) == "pm32":
+                    out.add(t)
+        return out
 
     # -- addresses ---------------------------------------------------------------------
     @staticmethod
@@ -255,6 +325,7 @@ class Program:
         if not hasattr(self, "push_calls"):
             self.push_calls = self.find_push_calls()
         lead = set(self.entries) | self.polls | set(self.push_calls.values()) | self.table_entries
+        lead |= self.resumes | self.stored
         lead |= {t for ts in self.indirect.values() for t in ts}
         lead |= {t for _, t in self.far.values()}
         for off, i in self.insn.items():
@@ -669,6 +740,13 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
     unled = sorted(tabled - set(prog.blocks))
     checks.append((not unled, f"computed-jump entries without a block: {len(unled)} of {len(tabled)}"
                               f" {' '.join(f'{o:05X}' for o in unled[:12])}"))
+    # the resume points past inline names and the stored code pointers: each a leader
+    # recomputed here, not the sets the leaders came from
+    for name, want in (("resume points past an inline name", prog.inline_resumes()),
+                       ("code pointers stored as immediates", prog.stored_pointers())):
+        unled = sorted(want - set(prog.blocks))
+        checks.append((not unled, f"{name} without a block: {len(unled)} of {len(want)}"
+                                  f" {' '.join(f'{o:05X}' for o in unled[:12])}"))
     covered = {o for b in prog.blocks.values() for o in b.offs}
     missing = sorted(prog.executed - covered)
     checks.append((not missing, f"executed starts outside the program: {len(missing)}"
@@ -705,6 +783,7 @@ def main() -> int:
         h.update((MAP / f).read_bytes())
     h.update(HLE.read_bytes())
     h.update((REPO / "annotations/computed-jumps.csv").read_bytes())
+    h.update((REPO / "annotations/inline-args.csv").read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
                       "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",

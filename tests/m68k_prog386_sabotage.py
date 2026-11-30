@@ -190,7 +190,28 @@ def lose_table_entry(prog):
     prog.liveness()
 
 
-AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry]
+def lose_resume(prog):
+    """An unexecuted resume point past an inline name (a mission's load) left without a block."""
+    x = min(prog.resumes - prog.executed)
+    prog.resumes = prog.resumes - {x}
+    prog.build_blocks()
+    prog.liveness()
+
+
+def lose_stored_pointer(prog):
+    """An unexecuted object handler stored as an immediate left without a block."""
+    # one that is a leader only by its store (1E360h is one for other reasons too)
+    for x in sorted(prog.stored - prog.executed):
+        prog.stored = prog.stored - {x}
+        prog.build_blocks()
+        if x not in prog.blocks:
+            break
+        prog.stored = prog.stored | {x}
+    prog.liveness()
+
+
+AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry,
+                lose_resume, lose_stored_pointer]
 
 
 def main() -> int:
