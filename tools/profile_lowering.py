@@ -22,6 +22,10 @@ program's own equates (the `G_` offsets off a6 at the head of the generated root
   dispatch chain  a computed call or jump (annotations/computed-jumps.csv) lowered as a
                   chain of cmp.l #target,d7 and bne to the next link, and the bra back to
                   the site after the call: one link a target, walked in order
+  dispatch table  a computed transfer through a computed-jump table (prog386 chain): the
+                  index from d7 (move.l d7,d6 to the bhi), the lea of the table (CJ_), the
+                  entry's load (movea.l (0,a0,d6.l*4),a0), the jsr (a0) or jmp (a0) and the
+                  bra back to the site
   host call       jsr/bsr to generated code and rts (the guest's call and ret)
   runtime call    jsr to the runtime (the callee's own time is in the report's
                   runtime/platform class)
@@ -83,6 +87,18 @@ def classify(code, eq):
     addrs = sorted(code)
     nxt = {a: b for a, b in zip(addrs, addrs[1:])}
     cls = {}
+    for k, a in enumerate(addrs):           # the table dispatches first (prog386 chain)
+        mn, ops, _ = code[a]
+        # the entry's load (objdump names the table's address by any label it holds)
+        if mn == "movea.l" and ops == "(0,a0,d6.l:4),a0" and k and code[addrs[k - 1]][0] == "lea":
+            j = k
+            while j > 0 and code[addrs[j]][:2] != ("move.l", "d7,d6"):
+                j -= 1
+            for x in addrs[j:k + 2]:
+                cls[x] = "dispatch table"
+            after = addrs[k + 2] if k + 2 < len(addrs) else None
+            if after is not None and code[after][0].startswith("bra") and "_back>" in code[after][1]:
+                cls[after] = "dispatch table"
     for a in addrs:
         mn, ops, _ = code[a]
         b = nxt.get(a)
@@ -159,7 +175,7 @@ def main():
     print("\n## Generated code by lowering class (share of the window / of generated code)")
     for k, c in by_cls.most_common():
         print(f"{100 * c / total:6.2f}%  {100 * c / gen:6.2f}%  {k}")
-    overhead = ("dispatch chain", "flags image", "byte swap", "branch to next", "poll check",
+    overhead = ("dispatch chain", "dispatch table", "flags image", "byte swap", "branch to next", "poll check",
                 "return check")
     print(f"\n## Blocks by overhead ({', '.join(overhead)}; share of the window; top {args.top})")
     rank = sorted(by_block.items(), key=lambda kv: -sum(kv[1][k] for k in overhead))

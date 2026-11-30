@@ -274,6 +274,24 @@ meter called it slower in all three: +27.3% for the title, +25.3% for the load a
 for the flight. One build entered as both arms came out within noise in all three (+1.4%,
 +0.1%, +0.8%).
 
+## The steps' A/B
+
+Each step's image against its parent's, both release images, measured by the meter (two
+runs an arm) and priced by the profile window over the demo flight's captures 14–21
+(fields 1,903–2,703, `tools/profile_lowering.py`). MEASURED 2026-12-01.
+
+| Step | Title (fields a shown frame) | Load (fields) | Flight (fields a frame) | Priced |
+|---|---|---|---|---|
+| 16b, computed calls by table | 5.81 → 5.78, within noise | 760 → 758, within noise | 38.80 → 31.33 (776 → 627 ms), −19.3% | dispatch 16.45% of the window (chains) → 1.80% (the table) and 0.01% (chains); 21 → 27 flips |
+
+**16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
+(`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
+run's entries (`translator/prog386.py`, `chain`). A target outside the table is still
+compared with the site's other traced targets, and an unknown one still goes to the
+dispatcher. The gain is 149 ms a frame, more than the chains' 128 ms. The profile does not
+say where the other 21 ms comes from; INFERRED: the instruction cache, which a chain's
+links had filled at every step.
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |

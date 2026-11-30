@@ -149,6 +149,7 @@ rt_vga_string:
 """
 M.HELPERS = M.HELPERS + VGA_STUBS       # the harness assembles HELPERS after every batch
 REF = re.compile(r"\bR_[0-9A-F]{5}\b")
+TABLE = re.compile(r"\bCJ_([0-9A-F]{5})\b")      # a computed-jump table (prog386.table_label)
 CC = {"o": "OF", "no": "OF", "b": "CF", "ae": "CF", "e": "ZF", "ne": "ZF", "be": "CF ZF",
       "a": "CF ZF", "s": "SF", "ns": "SF", "p": "PF", "np": "PF", "l": "SF OF", "ge": "SF OF",
       "le": "SF OF ZF", "g": "SF OF ZF"}
@@ -267,6 +268,9 @@ class Harness(M.Harness):
         # the block's own leader is a stop too (a loop back to it ends the block)
         own = P.label(b.off)
         text = [f"{own}_here:" if x == f"{own}:" else x for x in text]
+        # the dispatch tables it indexes, each case its own copy: their entries stops too
+        for base in sorted({int(t, 16) for x in text for t in TABLE.findall(x)}):
+            text += self.p.table_lines(base)
         defined = {x[:-1] for x in text if x.endswith(":") and not x.startswith("\t")}
         refs = sorted({r for x in text for r in REF.findall(x)} - defined)
         stubs = []
@@ -276,7 +280,7 @@ class Harness(M.Harness):
                       "\tjmp T_LEADER"]
         body = [f"{tag}:"] + text + stubs
         # each case's labels its own
-        body = [re.sub(r"\bR_", f"{tag}R_", x) for x in body]
+        body = [re.sub(r"\b(R|CJ)_", f"{tag}\\1_", x) for x in body]
         expect = {"regs": {k: out[k] for k in X.R32 + X.SREGS + ("cr0", "gdtb", "gdtl", "idtb", "idtl")},
                   "eip": out["eip"], "fl": fl, "undef": set(s.undef), "umem": dict(umem),
                   "ref": {x: s.flags[x] for x in s.undef - s.noref},

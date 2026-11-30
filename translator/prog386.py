@@ -27,7 +27,8 @@ with its own address and leaves through rt_ret_mismatch when they differ; a call
 return address is not code (inline data the callee skips) dispatches the popped EIP;
 `push imm32; jmp` (direct or indirect) with a code address pushed is a call returning
 there (push call). An indirect
-transfer compares its target with the site's traced targets, then leaves through the
+transfer indexes the annotations/computed-jumps.csv table that holds TABLE_MIN or more of
+its traced targets, compares its target with the others, then leaves through the
 dispatcher (rt_dispatch_near, _call, _far, _farcall). int is `jsr rt_int` with d7 the next
 EIP and d6 the vector; faults, halts and a fall-through or target outside the map leave
 through rt_fault, rt_halt and rt_unmapped. A self-modified instruction (code-writes.csv)
@@ -84,6 +85,15 @@ NO_FALL = ("jmp", "jmpf", "call", "callf", "ret", "retf", "iret", "int", "hlt")
 
 def label(off: int, ver: str = "") -> str:
     return f"R_{off:05X}{'_' + ver if ver else ''}"
+
+
+# A computed transfer with this many traced targets in one annotations/computed-jumps.csv
+# table dispatches through it (Program.dispatch_table; open work 16b).
+TABLE_MIN = 8
+
+
+def table_label(base: int) -> str:
+    return f"CJ_{base:05X}"
 
 
 def ends_block(i: Insn) -> bool:
@@ -192,11 +202,17 @@ class Program:
         # annotations/computed-jumps.csv: every entry of a `lea reg,[reg*stride+EIP]; jmp reg`
         # table is a leader, traced or not
         self.table_entries: set[int] = set()
+        self.tables: list[tuple[int, int, int]] = []      # (base offset, stride, entries)
+        self.tables_used: set[int] = set()
         with (REPO / "annotations/computed-jumps.csv").open() as f:
             for r in csv.DictReader(f):
                 if r["module"] != ROOT:
                     continue
                 base, stride = int(r["base"], 16), int(r["stride"])
+                if stride & (stride - 1) or not 1 <= stride <= 256:
+                    raise ValueError(f"annotations/computed-jumps.csv {base:05X}: stride {stride} "
+                                     "is no power of two up to 256")
+                self.tables.append((base, stride, int(r["entries"])))
                 for k in range(int(r["entries"])):
                     off = base + k * stride
                     if self.mode.get(off) != "pm32":
@@ -504,6 +520,28 @@ class Program:
         stats["trace entry"] = len(self.trace_entries)
         return text, stats
 
+    def dispatch_table(self, targets: list[int]) -> tuple[int, int, int] | None:
+        """The computed-jump table (annotations/computed-jumps.csv) a computed transfer's
+        traced targets fall in, when TABLE_MIN or more of them are its entries."""
+        for t in self.tables:
+            base, stride, n = t
+            if sum(1 for x in targets if base <= x < base + stride * n and (x - base) % stride == 0) >= TABLE_MIN:
+                return t
+        return None
+
+    def table_text(self) -> list[str]:
+        """Each dispatch table a transfer uses: its entries' labels in order (every entry a
+        pm32 leader: the audit's computed-jump entries)."""
+        out = []
+        for base, _, _ in self.tables:
+            if base in self.tables_used:
+                out += self.table_lines(base)
+        return out
+
+    def table_lines(self, base: int) -> list[str]:
+        _, stride, n = next(t for t in self.tables if t[0] == base)
+        return [f"{table_label(base)}:"] + [f"\tdc.l\t{label(base + k * stride)}" for k in range(n)]
+
     def leader_table(self) -> list[str]:
         """Every leader for the runtime's dispatcher, in offset order: its offset with its
         code mode in the top byte (1 real, 2 16-bit, 4 32-bit protected), its label."""
@@ -629,10 +667,27 @@ class ProgramExits(L.TestExits):
         return [x.strip() for x in self.goto(self.p.site(lw.i) + lw.i.size)]
 
     def chain(self, lw, op: str) -> list[str]:
+        """The site's traced targets: those in a computed-jump table through the table
+        (d7 - base, rotated right by log2 stride, so a target below the base or between
+        entries is out of range: a bounded index), the rest compared one by one."""
         out = []
-        for t in self.p.indirect.get(self.p.site(lw.i), []):
-            if t not in self.p.blocks or self.p.mode[t] != self.b.mode:
-                continue
+        targets = [t for t in self.p.indirect.get(self.p.site(lw.i), [])
+                   if t in self.p.blocks and self.p.mode[t] == self.b.mode]
+        tab = self.p.dispatch_table(targets) if self.b.mode == "pm32" else None
+        if tab is not None:
+            base, stride, n = tab
+            self.p.tables_used.add(base)
+            lw.stats["dispatch table"] += 1
+            skip = lw.local()
+            shift = stride.bit_length() - 1
+            out += ["move.l d7,d6", f"sub.l #{L.hx(self.p.insn[base].ip)},d6"]
+            out += [f"ror.l #{shift},d6"] if shift else []
+            out += [f"cmp.l #{n - 1},d6", f"bhi {skip}", f"lea {table_label(base)},a0",
+                    "movea.l (0,a0,d6.l*4),a0"]
+            out += ["jsr (a0)", f"bra {lw.c.label}_back"] if op == "jsr" else ["jmp (a0)"]
+            out += [f"{skip}:"]
+            targets = [t for t in targets if not (base <= t < base + stride * n and (t - base) % stride == 0)]
+        for t in targets:
             ip = self.p.insn[t].ip
             if op == "jsr":
                 skip = lw.local()
@@ -789,7 +844,7 @@ def main() -> int:
                       "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",
                       "\txdef\t__code", "\txdef\t__code_end",
                       f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
-                      "__code:", *text, "__code_end:", *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
+                      "__code:", *text, "__code_end:", *prog.table_text(), *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "state386.h").write_text(
         f"/* {VERSION}: the state block below a6 (translator/lower386.py STATE_EQU); never edit */\n"

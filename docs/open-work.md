@@ -196,12 +196,9 @@ priced on what they leave (port plan F9). Every change keeps its fidelity gates 
 differentials, their plants, the lockstep) green. Each step is judged by the meter
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
---after-open COMA.RLE --captures 25`).
-- 16b, computed calls and jumps by table (next): 16.6% of the flight (128 ms a frame), 94.8% of it
-  in the terrain's column steps; the 336 chain sites dispatched by a bounded table instead
-  of walking a link a target (38.2 on average), an unknown target still a loud stop
-  (`translator/prog386.py`'s chains). Expected about −15% of the flight's frame.
-- 16c, the VGA model's paths: about 20% of the flight, 15% of the load, 12% of the title: a
+--after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
+the demo flight takes 627 ms a frame ([feasibility](feasibility.md#the-steps-a-b)).
+- 16c, the VGA model's paths (next): about 20% of the flight, 15% of the load, 12% of the title: a
   store into the window from generated code without its four calls (the entry's own direct
   path: 9.1% of the flight); the string direct path by longs where the map mask selects one
   plane or all four (7.4%); a map-mask or write-mode write that updates only what it
@@ -221,7 +218,7 @@ parent's image, and priced and confirmed by the profile window (`tools/perf_flig
   the title); rows unchanged since last shown not converted (the title's logo).
 - 16h, the terrain's native twin (`annotations/hle.csv`, D17, with its boundary oracle),
   priced after 16b–16f: today the ray loop (root, 06AB0h) 16.3% of the flight, (root,
-  0F1E0h) on 11.1%, and what 16b leaves of the column steps (about 6%).
+  0F1E0h) on 11.1%, and the column steps (their dispatch through the table 1.8% after 16b).
 - 16i, held interrupt requests: about 9% of the load, 1% of the flight: a request held
   behind one in service no longer re-raises `G_IRQ` at every poll point (the EOI, a mask
   change, STI, IRET and the clock's alarm raise it; `src/runtime386/machine386.c`).

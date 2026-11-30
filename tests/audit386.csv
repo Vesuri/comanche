@@ -1,4 +1,5 @@
 counter,expected,reason
+dispatch table,234,"the computed transfers with eight or more traced targets in one annotations/computed-jumps.csv table index it (translator/prog386.py chain, TABLE_MIN): the 234 column steps of the renderer into its unrolled run (root; 8480h), each also comparing its targets outside the table, then the dispatcher"
 dispatcher exit,389,the map's indirect sites and far transfers without a static target fall back to the dispatcher after their traced targets (translator/prog386.py); and the three self-modified jmp 20h:offset thunks (each in both 16-bit versions; the third the real-mode IRQ1 handler's at (root; 15D9h)); the exit's three XMS calls through cs:[6Ch] (root; 0CC7h 0CD3h 0CDAh; both versions)
 full-flag materialization,24,pushf and pushfd build the FLAGS image (__flags_word); the real-mode IRQ1 handler's pushfd (root; 15CBh) in both 16-bit versions
 trace entry,4,"executed starts no static transfer reaches: the handlers the game installs at run time (root; 01590h 01620h 016B0h 03098h); the return points past inline file names are leaders by annotations/inline-args.csv, the stored code pointers by their stores"

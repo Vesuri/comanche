@@ -59,6 +59,16 @@ def chain_inverted():
     P.ProgramExits.chain = chain
 
 
+def table_shifted():
+    """A computed-jump table's entries one entry off (each the next entry's block)."""
+    real = P.Program.table_lines
+
+    def table_lines(self, base):
+        out = real(self, base)
+        return out[:1] + out[2:] + out[1:2]
+    P.Program.table_lines = table_lines
+
+
 def stack_test_inverted():
     """16-bit code's entry picks the other stack size's version."""
     real = P.Program.entry
@@ -122,7 +132,7 @@ def df_trap_dropped():
     L.Lowering.e = e
 
 
-PLANTS = [unknown_reads_nothing, first_successor_only, poll_live_dropped, chain_inverted,
+PLANTS = [unknown_reads_nothing, first_successor_only, poll_live_dropped, chain_inverted, table_shifted,
           stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
           fused_flags_not_stored, df_trap_dropped]
 
