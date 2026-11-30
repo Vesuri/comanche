@@ -3,7 +3,8 @@
 Amiga port of Comanche, from the owner's three-floppy DOS
 release, translated offline to 68020 assembly with X-Wing's translator, runtime and
 harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–12 and 14 of the plan
-(`docs/port-plan.md`) are done and step 13 is in progress. The disks are inventoried (`make inspect`). The patched
+(`docs/port-plan.md`) are done, step 13 is in progress and step 15's 0.1 alpha package
+is built (`make release`, `docs/release.md`). The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
@@ -137,6 +138,8 @@ Luftwaffe's standing rules) and adapted: the hand-optimised routines the owner p
 | `docs/phases.md` | before committing work of a new phase: the hard gates |
 | `docs/translator-design.md` | translator, runtime or test contract; each X-Wing decision kept or changed |
 | `docs/upstream.md` | the import from X-Wing: what came from where, every local change, what is deferred |
+| `docs/release.md` | the release: the image, the package, its audit, the Installer and its tests |
+| `docs/whdload.md` | the WHDLoad slave, its memory and its tests |
 
 ## Shared guidance
 

@@ -1,7 +1,7 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–12 and 14 are done:
+Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited:
 - the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
 - the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
   `make dos-tree`);
@@ -157,5 +157,18 @@ check, so the fix reruns them all: do it with the next full run.
 The efficiency rules F1–F11
 ([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
-Steps 15–16 of the [port plan](port-plan.md#steps) become items here as each phase starts
+Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md)):
+- done: the install helper (`make test-install-data`); the WHDLoad slave, running the game
+  on the 68030 model and on an 8 MiB Zorro II machine (`make test-whdload`); the
+  Installer script in real Installer 43, seven modes and four plants (`make
+  test-release-installer`, `t-sab-release-installer`); the direct start from the
+  installed `Comanche.info` by Workbench, with its plant (`make test-release-workbench`,
+  `t-sab-release-workbench`); a stop's exit code and the Workbench start's requester;
+  the package and its independent audit with its plant (`make release`);
+- left: the owner's retest of the hill on the 0.1 image; publishing `dist/Comanche-0.1.lha`
+  as a GitHub release, on the owner's word; the WHDLoad quit key (keypad `(`) and the
+  Workbench stop requester are not exercised by a test (no scripted key or requester on
+  the model yet).
+
+Step 16 of the [port plan](port-plan.md#steps) becomes items here when its phase starts
 ([phases](phases.md)).

@@ -18,11 +18,12 @@ the state at Comanche's destructor, after the hand-back. The run passes when:
   Intuition's own (GfxBase->ActiView == &IntuitionBase->ViewLord);
 - the display's DMA is on for that screen: DMACONR has bitplanes and sprites (with no
   view at the takeover, graphics had both off: 02D0h, MEASURED);
-- the program returns to the Shell (start.c's amiga_start_return after the destructor).
+- the program returns to the Shell (start.c's amiga_start_return after the destructor)
+  with 20, a failure (src/main.cpp: WHDLoad's slave then says the game stopped).
 --sabotage builds the image with each plant and must see it fail: PLANT_HANDBACK_VIEW (the
 hand-back loads the takeover's view, none, over the screen Intuition opened since) and
 PLANT_HANDBACK_DMA (the DMA channels as found): either left the grey screen a stop and
-the exit left.
+the exit left; PLANT_STOP_RESULT (a stop taken for the game's own exit, returning 0).
 """
 from __future__ import annotations
 
@@ -50,7 +51,8 @@ DISPLAY_DMA = 0x0320        # DMACONR: DMAEN, BPLEN, SPREN (the screen and its p
 # The plants: the hand-back loads the takeover's view (none), or restores the DMA channels
 # as found (bitplanes and sprites off, with no view at the takeover).
 PLANTS = {"HANDBACK_VIEW": ("the hand-back loads the takeover's view", "the OS's view"),
-          "HANDBACK_DMA": ("the hand-back restores the DMA as found", "the display's DMA")}
+          "HANDBACK_DMA": ("the hand-back restores the DMA as found", "the display's DMA"),
+          "STOP_RESULT": ("a stop returns as the game's own exit", "returned 0")}
 
 
 def fixture(out: Path) -> Path:
@@ -148,11 +150,14 @@ def run(image: Path, limit: float) -> tuple[int, str]:
     if dma & DISPLAY_DMA != DISPLAY_DMA:
         return 1, (f"the hand-back after the stop: not restored: the display's DMA: DMACONR "
                    f"{dma:#06x}, bitplanes and sprites must be on for Intuition's screen")
-    if not re.search(r"^COM_STOP_EXIT", log, re.M):
+    result = re.search(r"^COM_STOP_EXIT result=(-?\d+)", log, re.M)
+    if not result:
         return 1, f"the program did not return to the Shell after the hand-back; {OUT / 'run.log'}"
+    if int(result.group(1)) != 20:
+        return 1, f"the program returned {result.group(1)} after the stop, not 20 (a failure)"
     print(f"68030 model run: {time.monotonic() - t0:.0f} s; the stop at field {frames}: {line}")
     print(f"the hand-back after it: status {status:#x}, every check restored, Intuition's view "
-          f"shown ({acti:#x}); back to the Shell")
+          f"shown ({acti:#x}); back to the Shell with 20")
     return 0, ""
 
 

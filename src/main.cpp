@@ -7,6 +7,7 @@ int main(int argc, char** argv)
     if (!comanche.isRunnable()) {
         return 20; // AmigaDOS FAIL
     }
-    comanche.run();
-    return 0;
+    // A runtime stop fails (WHDLoad's slave then says the game stopped); the game's own
+    // exit returns 0.
+    return comanche.run() ? 20 : 0;
 }

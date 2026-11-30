@@ -284,11 +284,22 @@ Comanche::~Comanche()
     }
 }
 
-void Comanche::run()
+bool Comanche::run()
 {
     takeOver();
-    amiga_guest_run();
+    long code = amiga_guest_run();
     handBack();
+    // The game's own exit (int 21h AH=4Ch) is RT_GUEST_EXIT with its code; anything else is
+    // a runtime stop (rt_stop's plat_exit(2)).
+#ifdef PLANT_STOP_RESULT
+    bool stopped = !code && false;     // tests/amiga_stop386.py --sabotage: a stop as an exit
+#else
+    bool stopped = !(code & RT_GUEST_EXIT);
+#endif
+    if (stopped) {
+        amiga_report_stop();
+    }
+    return stopped;
 }
 
 // Takeover order and its mirror in handBack: Secret Weapons of the Luftwaffe's docs/amiga-lessons.md L2, L4;

@@ -1,0 +1,161 @@
+ THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER EXPRESS OR
+ IMPLIED, STATUTORY OR OTHERWISE. THE ENTIRE RISK AS TO USE, RESULTS AND
+ PERFORMANCE OF THE PACKAGE IS ASSUMED BY YOU AND IF THE PACKAGE SHOULD PROVE
+ TO BE DEFECTIVE, YOU ASSUME THE ENTIRE COST OF ALL NECESSARY SERVICING,
+ REPAIR OR OTHER REMEDIATION.
+ UNDER NO CIRCUMSTANCES, CAN THE AUTHOR BE HELD RESPONSIBLE FOR ANY DAMAGE
+ CAUSED IN ANY USUAL, SPECIAL, OR ACCIDENTAL WAY, ALSO IF THE OWNER OR A THIRD
+ PARTY HAS BEEN POINTED AT SUCH POSSIBILITIES OF DAMAGE.
+
+ This install applies to "Comanche Maximum Overkill", an unofficial Amiga
+ port of the 1992 PC helicopter simulator by NovaLogic.
+
+ THIS IS AN EARLY ALPHA. The port runs the original game, but it has not
+ been optimized: it is far too slow to play properly yet. Please read
+ "What to expect" before installing.
+
+
+ What to expect:
+ ---------------
+ What has been checked: the port's code was run in an emulated A1200 with a
+ 68030 and compared step by step against the PC original running under
+ DOSBox-X, at these points of the game: the start, the NovaLogic logo, the
+ title, the attract flights, choosing a pilot, the main menu, a mission
+ briefing and its start, flying the mission (forward flight, firing, every
+ weapon selected, the radar display), calibrating a joystick and a
+ Flightstick with throttle, the detail levels, the large pixels, the
+ RAH-66 overview, the pilot statistics, the demo, the credits, aborting a
+ mission and the exit to DOS. At each point the screen, the memory and
+ every call the game made matched the original.
+
+ What to expect when playing:
+ - Speed: nothing has been optimized beyond the first steps. On a 68030
+   the game is a slide show: flight frames took 1.8 to 2.9 seconds each
+   on an emulated 50 MHz 68030 before the first speed work, and the menus
+   and scene loads are slow too. Making it faster is the port's next step.
+ - Unsupported paths: the port stops rather than guessing when the game
+   does something it does not support yet. The tests cover the points
+   above, not every mission: crashing, being shot down and completing a
+   mission have not been tested yet. Started with the Comanche icon, a
+   stop shows a requester with the reason; under WHDLoad the requester
+   says "Comanche stopped"; started from a Shell (cd to the drawer's data,
+   then Comanche), the Shell shows the reason. Please report it with that
+   line and what you were doing (see Contact).
+ - Saving: the game writes its pilot roster as on the PC (the tests
+   compare it with the PC's), but saving has not been tried under WHDLoad
+   yet. Keep a copy of COMANCHE.NAM in the data drawer if your pilots
+   matter to you.
+ - Machines: tested only in an emulated A1200 with a 68030 (under WHDLoad
+   without its MMU option), not yet on real hardware or on a 68040 or
+   68060.
+ - Sound: the game is set up as on a PC with a Sound Blaster: its AdLib
+   music and its digitized sound effects play on the Amiga. The music is
+   resynthesized, so it does not sound exactly like an AdLib card.
+ - Input: the keyboard and a joystick. The 1992 release has no mouse
+   support.
+
+
+ Requirements:
+ -------------
+ An Amiga with AGA (A1200 or A4000), Kickstart 3.0 or newer, a 68020 or
+ better (a 68030 or faster; the faster the better), 2 MB Chip RAM and 8 MB
+ Fast RAM, and about 8 MB of hard disk space. To start the game with
+ WHDLoad: WHDLoad version 17.0 or better and a Kickstart image (see below).
+ Installer 43 or newer.
+
+
+ Starting:
+ ---------
+ The Comanche drawer has two icons. Both run the same program and both
+ work with 8 MB Fast RAM.
+
+ Comanche starts the game directly, from Workbench: no WHDLoad or
+ Kickstart image needed. The game takes over the machine while it runs;
+ quit with the game's own exit (Alt-Q), which returns to Workbench.
+
+ Comanche (WHDLoad) starts it with WHDLoad, which reserves 2 MB ChipMem
+ and 6.5 MB OtherMem, including its Kickstart image. The QuitKey, keypad
+ "(" (the top left key of the numeric keypad), quits at any time and
+ Workbench comes back as it was. Help and Del cannot be the QuitKey: they
+ are the PC's F12 and F11 in the game. The data cache needs the MMU:
+ WHDLoad uses it on a 68040 or 68060, on a 68030 only with the WHDLoad
+ option MMU (add the tooltype MMU to the icon).
+
+ For WHDLoad, the game requires an installed A600/A1200/A4000 Kickstart
+ 3.1 image. The kickstart image must be located in the directory
+ "Devs:Kickstarts" and must be named "kick40063.A600", "kick40068.A1200" or
+ "kick40068.A4000". Additionally the file "kick40063.A600.RTB",
+ "kick40068.A1200.RTB" or "kick40068.A4000.RTB" must be installed in the same
+ directory as the kickstart image. It can be found in the archive
+ "util/boot/skick346.lha" on aminet.
+
+ To use an analog (proportional) joystick, add the tooltype ANALOG to the
+ Comanche icon (from a Shell: Comanche ANALOG).
+
+
+ Installation:
+ -------------
+ The install does not include the original game files. It installs them from
+ the three 1.44 MB PC floppies of the 1992 release, serial CMO-1BB-102: the
+ floppy set archived as 002713 in The Good Old Days collection. Other
+ releases, including the earlier floppy builds archived there as 001758 and
+ 001876, are not supported. Run the Install icon and select a drawer
+ containing either the disk images
+
+   disk1.img  disk2.img  disk3.img
+
+ or the files OVERKILL.000, OVERKILL.001 and OVERKILL.002 copied from the
+ three disks (on the Amiga with CrossDOS, for example). Every file is
+ checked; damaged or other disks are refused. The install unpacks the
+ files as the original installer does, set up for a Sound Blaster. The
+ installed game takes 7 MB; the install needs 16 MB free while it runs.
+
+ WHDLoad is needed only for the Comanche (WHDLoad) icon. Without it the
+ install still completes and the Comanche icon works.
+
+ To update, select the same parent drawer and choose Keep. Use existing (the
+ default) keeps the installed game files; Replace installs them again from the
+ disks.
+
+
+ Playing:
+ --------
+ The keyboard works as in the PC original, with keys at their US keyboard
+ positions; see the original manual for the controls. The Amiga has no F11,
+ F12 or Insert key:
+ - Del is F11 and Help is F12 (the right display's modes);
+ - keypad 0 is Insert and keypad "." is Delete (the rudder).
+ A joystick or CD32 pad in port 2 is the game's Normal Joystick; an analog
+ joystick in port 2, with a throttle on port 1, is its Flightstick with
+ throttle (the ANALOG tooltype). Choose the type in the game's Control menu
+ (Esc in flight) and calibrate it there (J). Alt-A aborts a mission and
+ Alt-Q quits the game. Under WHDLoad, the QuitKey (keypad "(") quits
+ immediately, without saving.
+
+
+ History:
+ --------
+ version 0.1 (30.11.2026):
+ - initial early alpha release: the whole game translated, with music and
+   sound effects, unoptimized
+
+
+ Contact:
+ --------
+ Updates, source code and bug reports for this port:
+ https://github.com/Vesuri/comanche
+
+ For the full WHDLoad package, other installs and updates refer to:
+	http://www.whdload.de/
+ or	aminet:dev/misc/whdload#?
+ and	aminet:game/patch/
+
+
+ Credits:
+ --------
+ Comanche Maximum Overkill (c) 1992 NovaLogic.
+ Amiga port by Vesa Halttunen (Vesuri), assisted by AI.
+ Chunky-to-planar conversion by Mikael Kalms (public domain).
+ WHDLoad kickemu by Wepl and the WHDLoad team.
+ ComancheInstallData uses the AmigaXDev installer helpers (LGPL 2.1 or
+ later, see LICENSE.LGPL.txt; source at the address above).

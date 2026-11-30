@@ -21,6 +21,10 @@ int amiga_guest_open(void);
 long amiga_guest_run(void);
 void amiga_guest_close(void);
 
+/* After a runtime stop's hand-back (Comanche.cpp): from Workbench, where no console shows
+ * the stop's log line, a requester with that line (platform386.c). */
+void amiga_report_stop(void);
+
 /* An I/O window around DOS calls (Comanche.cpp); nests, no-op outside the
  * takeover. */
 void amiga_io_begin(void);

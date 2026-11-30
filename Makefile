@@ -5,7 +5,9 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
+	amiga-release whdload test-whdload test-release-installer t-sab-release-installer \
+	test-release-workbench t-sab-release-workbench release release-check
 
 help:
 	@echo 'make verify-input   verify the staged floppy archive (manifest/originals.sha256)'
@@ -51,6 +53,13 @@ help:
 	@echo 'make t-vga386       the VGA model: the shown rows over the game mode set; t-sab-vga386'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
+	@echo 'make amiga-release  the stripped release image -> amiga/out/Comanche-release.exe (docs/release.md)'
+	@echo 'make whdload        the WHDLoad slaves -> build/whdload/ (docs/whdload.md)'
+	@echo 'make test-whdload   the slave on the 68030 model: smoke, boot, load, the game run'
+	@echo 'make test-release-installer  real Installer 43, every mode; t-sab-release-installer its plants'
+	@echo 'make test-release-workbench  the installed Comanche.info started by Workbench on the 68030; t-sab-release-workbench its plant'
+	@echo 'make release        package and audit dist/Comanche-$$(cat VERSION).lha (clean tree only)'
+	@echo 'make release-check  audit the existing archive again, with its plant'
 	@echo 'make affected       the recorded checks whose inputs changed (tools/ledger.py)'
 
 verify-input:
@@ -293,7 +302,7 @@ t-sab-amiga-live386: gen386
 # at a time.
 amiga: gen386
 	@$(ENV) $(MAKE) -s -C amiga > /dev/null
-SMOKE386_IN = $(HOST386_IN) --input src/platform/amiga --input amiga/Makefile \
+SMOKE386_IN = $(HOST386_IN) --input src/platform/amiga --input src/main.cpp --input amiga/Makefile \
 	--input amiga/debug.sh --input tests/amiga_smoke386.py
 smoke: gen386
 	$(call RUN,smoke386,python3 tests/amiga_smoke386.py,$(SMOKE386_IN))
@@ -362,3 +371,46 @@ test-install-data: install-data
 		'python3 tools/install-data/test_install.py build/install-data/ComancheInstallData && \
 		python3 tools/install-data/test_install.py build/install-data/ComancheInstallData --sabotage && \
 		python3 tools/install-data/test_amiga.py build/install-data/ComancheInstallData.exe'
+
+# Release (docs/release.md, docs/whdload.md), after X-Wing's at eecf1ba. The release image
+# is built in build/amiga-release with RELEASE=1 (COM_RELEASE: no test arguments) and
+# stripped to amiga/out/Comanche-release.exe: WHDLoad's LoadSeg of the symbol hunks never
+# returns (X-Wing).
+amiga-release: gen386
+	@mkdir -p build/amiga-release && ln -sf ../../amiga/Makefile build/amiga-release/Makefile
+	@$(ENV) $(MAKE) -s -C build/amiga-release REPO=../.. RELEASE=1 > /dev/null
+	@$(ENV) elf2hunk build/amiga-release/out/Comanche.elf amiga/out/Comanche-release.exe -s
+	python3 tools/hunk_relocs.py amiga/out/Comanche-release.exe
+	python3 tools/hunk_relocs.py --release-of build/amiga-release/out/Comanche.exe amiga/out/Comanche-release.exe
+whdload:
+	@$(ENV) $(MAKE) -s -C whdload all test smoke boot-test load-test memfree > /dev/null
+RELEASE_IN = $(SMOKE386_IN) --input whdload --input release --input tools/install-data \
+	--input tools/package_release.py --input tools/test_whdload.py \
+	--input tools/test_release_installer.py --input amiga/workbench.gdb --input VERSION \
+	--input tmp/dos/disks --input tmp/dos/installed --tool 'm68k-amiga-elf-gcc --version'
+test-whdload: amiga-release whdload
+	$(call RUN,whdload,sh -c 'for m in smoke boot load run; do python3 tools/test_whdload.py --mode $$m || exit 1; done',$(RELEASE_IN) --limit 1800)
+test-release-installer: amiga-release whdload install-data
+	$(call RUN,release-installer,python3 tools/test_release_installer.py,$(RELEASE_IN) --limit 3600)
+t-sab-release-installer: amiga-release whdload install-data
+	$(call RUN,sabotage-release-installer,python3 tools/test_release_installer.py --sabotage,$(RELEASE_IN) --limit 3600)
+# The direct start: Installer installs the package (fresh, --keep) and Workbench starts its
+# Comanche.info (default tool data/Comanche) on the 68030 model with 8 MiB Fast; the
+# release image must run the game 600 fields (amiga/workbench.gdb).
+test-release-workbench: amiga-release whdload install-data
+	$(call RUN,release-workbench,sh tools/test_release_workbench.sh,$(RELEASE_IN) --input tools/test_release_workbench.sh --limit 1800)
+t-sab-release-workbench: amiga-release whdload install-data
+	$(call RUN,sabotage-release-workbench,sh tools/test_release_workbench.sh --sabotage,$(RELEASE_IN) --input tools/test_release_workbench.sh --limit 1800)
+# Release from committed sources only; never a diagnostic build.
+RELEASE_ARCHIVE = dist/Comanche-$$(cat VERSION).lha
+release:
+	@git diff --quiet HEAD || { echo "release needs a clean tree: commit or stash first"; exit 1; }
+	$(MAKE) amiga-release whdload install-data
+	mkdir -p dist
+	python3 tools/package_release.py amiga/out/Comanche-release.exe dist
+	python3 tools/check_release.py $(RELEASE_ARCHIVE)
+	python3 tools/check_release.py $(RELEASE_ARCHIVE) --plant BACK.DTA
+	cd dist && shasum -a 256 Comanche-$$(cat ../VERSION).lha > Comanche-$$(cat ../VERSION).lha.sha256
+release-check:
+	python3 tools/check_release.py $(RELEASE_ARCHIVE)
+	python3 tools/check_release.py $(RELEASE_ARCHIVE) --plant BACK.DTA

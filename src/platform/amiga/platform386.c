@@ -29,6 +29,8 @@
 #include <workbench/startup.h>
 #include <workbench/workbench.h>
 #include <proto/icon.h>
+#include <proto/intuition.h>
+#include <intuition/intuition.h>
 #include "rt386.h"
 #include "platform.h"
 #include "amiga_platform.h"
@@ -44,7 +46,7 @@ struct DosLibrary *DOSBase = 0;
 
 static BPTR files[MAX_FILES];
 static uint8_t *guest_block = 0, *guest_stack = 0;
-static BPTR wb_old_dir = 0;
+static BPTR wb_old_dir = 0, wb_dir = 0;
 static int clock_open = 0;
 
 /* Guest RAM, for the fixtures. */
@@ -172,6 +174,29 @@ void plat_log(const char *line)
     amiga_io_end();
 }
 
+/* A Workbench start has no console for the stop's line (plat_log writes to Output(), none
+ * there): after the hand-back a requester shows it. A Shell has shown it already, and
+ * under WHDLoad (a CLI process) the slave's requester says the game stopped. */
+void amiga_report_stop(void)
+{
+    if (!amiga_wb_startup) {
+        return;
+    }
+    struct Library *IntuitionBase = OpenLibrary((CONST_STRPTR)"intuition.library", 37);
+    if (!IntuitionBase) {
+        return;
+    }
+    struct EasyStruct es = {
+        sizeof(struct EasyStruct), 0, (UBYTE *)"Comanche",
+        (UBYTE *)"Comanche stopped: it reached something this\n"
+                 "version does not support yet.\n\n%s\n\n"
+                 "Please report this line and what you were doing\n"
+                 "(see the ReadMe).",
+        (UBYTE *)"OK"};
+    EasyRequest(0, &es, 0, (ULONG)amiga386_log);
+    CloseLibrary(IntuitionBase);
+}
+
 /* -- the display ------------------------------------------------------------------- */
 static uint8_t chunky[320 * AMIGA_SCREEN_ROWS];
 static uint8_t shown_dac[768];
@@ -247,9 +272,11 @@ static void test_joy(void)
 static int options(void)
 {
     if (amiga_wb_startup) {
+        /* The tool types: the project icon's (Comanche.info, whose default tool is
+         * data/Comanche) when Workbench passed one, else the tool's own. */
         struct Library *IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 37);
         if (IconBase) {
-            struct WBArg *arg = &amiga_wb_startup->sm_ArgList[0];
+            struct WBArg *arg = &amiga_wb_startup->sm_ArgList[amiga_wb_startup->sm_NumArgs - 1];
             BPTR old = CurrentDir(arg->wa_Lock);
             struct DiskObject *icon = GetDiskObject((STRPTR)arg->wa_Name);
             CurrentDir(old);
@@ -394,8 +421,27 @@ int amiga_guest_open(void)
     if (!DOSBase) {
         return 0;
     }
-    if (amiga_wb_startup) {             /* the icon's drawer is the game's directory */
-        wb_old_dir = CurrentDir(amiga_wb_startup->sm_ArgList->wa_Lock);
+    if (amiga_wb_startup) {
+        /* The program's drawer is the game's directory. A project icon's default tool may
+         * hold a path relative to the tool's lock (data/Comanche from the Comanche
+         * drawer), so the drawer is the tool file's parent (X-Wing's wb_options). */
+        struct WBArg *tool = amiga_wb_startup->sm_ArgList;
+        BPTR old = CurrentDir(tool->wa_Lock);
+#ifdef PLANT_WB_DIR                     /* tools/test_release_workbench.sh --sabotage */
+        BPTR file = 0;
+        wb_dir = DupLock(tool->wa_Lock);    /* the tool's lock, the icon's drawer */
+#else
+        BPTR file = Lock((CONST_STRPTR)tool->wa_Name, ACCESS_READ);
+#endif
+        if (file) {
+            wb_dir = ParentDir(file);
+            UnLock(file);
+        }
+        CurrentDir(old);
+        if (!wb_dir) {
+            return 0;
+        }
+        wb_old_dir = CurrentDir(wb_dir);
     }
     if (!options()) {
         return 0;
@@ -449,8 +495,10 @@ void amiga_guest_close(void)
         FreeMem(guest_block, BLOCK_BYTES);
         guest_block = 0;
     }
-    if (DOSBase && amiga_wb_startup) {
+    if (DOSBase && amiga_wb_startup && wb_dir) {
         CurrentDir(wb_old_dir);
+        UnLock(wb_dir);
+        wb_dir = 0;
     }
     if (DOSBase) {
         CloseLibrary((struct Library *)DOSBase);

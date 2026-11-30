@@ -1,0 +1,93 @@
+; Comanche Maximum Overkill WHDLoad installation. Commodore Installer V43 or newer.
+; Adapted from Wing Commander 2's Install at cbcc6b6 (from Secret Weapons of the
+; Luftwaffe's): WHDLoad Install Template conventions. The executable is in this archive.
+; The two game icons are X-Wing's (eecf1ba): a direct start and a WHDLoad start.
+; $VER: Install 0.1 (30.11.2026)
+(set @app-name "Comanche")
+(set #prefix "Comanche")
+(if (< @installer-version (* 43 65536))
+  (abort "This installation requires Amiga Installer 43 or newer."))
+(welcome)
+(set #source (pathonly @icon))
+(set @execute-dir #source)
+; Show the instructions before asking for the destination or original data.
+; WHDLoad's template falls back to More on systems without MultiView.
+(set #readme (tackon #source "ReadMe"))
+(if (exists #readme)
+  (if (<> 0 (run ("SYS:Utilities/MultiView \"%s\"" #readme)))
+    (run ("SYS:Utilities/More \"%s\"" #readme))))
+; Same prerequisite check as the WHDLoad install template.
+; WHDLoad is needed only by the Comanche (WHDLoad) icon: the Comanche icon starts the game
+; without it.
+(set #whdload 1)
+(if (<> 0 (run "cd SYS:\nWhich WHDLoad >NIL:"))
+  ((set #whdload 0)
+   (message "WHDLoad was not found in the command path. The Comanche icon starts the game without it; to use the Comanche (WHDLoad) icon, install WHDLoad 17 or newer (https://www.whdload.de/)." (all))))
+(set #kick-ready 0)
+(if (and (exists "Devs:Kickstarts/kick40068.A1200") (exists "Devs:Kickstarts/kick40068.A1200.RTB")) (set #kick-ready 1))
+(if (and (exists "Devs:Kickstarts/kick40068.A4000") (exists "Devs:Kickstarts/kick40068.A4000.RTB")) (set #kick-ready 1))
+(if (and (exists "Devs:Kickstarts/kick40063.A600") (exists "Devs:Kickstarts/kick40063.A600.RTB")) (set #kick-ready 1))
+(if (<> (getassign "WHDCOMMON") "")
+  ((if (and (exists "WHDCOMMON:kick40068.A1200") (exists "WHDCOMMON:kick40068.A1200.RTB")) (set #kick-ready 1))
+   (if (and (exists "WHDCOMMON:kick40068.A4000") (exists "WHDCOMMON:kick40068.A4000.RTB")) (set #kick-ready 1))
+   (if (and (exists "WHDCOMMON:kick40063.A600") (exists "WHDCOMMON:kick40063.A600.RTB")) (set #kick-ready 1))))
+(if (and #whdload (= #kick-ready 0))
+  (message "Comanche (WHDLoad) needs a Kickstart 3.1 image and matching .RTB file in Devs:Kickstarts or WHDCOMMON:. See the ReadMe for the supported image names. The Comanche icon starts the game without them." (all)))
+(if (getenv "WHDLInstPath")
+  (set @default-dest (getenv "WHDLInstPath")))
+(set #parent
+  (askdir (prompt "Where should Comanche be installed? A Comanche drawer will be created here.")
+    (help "Choose a writable hard disk drawer with at least 16 MB free. The installed game takes 7 MB; the files are first unpacked into a staging drawer beside it.")
+    (default @default-dest)))
+(run ("setenv WHDLInstPath \"%s\"\ncopy ENV:WHDLInstPath ENVARC:" #parent))
+(set #dest (tackon #parent #prefix))
+(set #data (tackon #dest "data"))
+(set #helper (tackon #source "ComancheInstallData"))
+(set #staging (tackon #dest "InstallStaging"))
+(if (exists #dest)
+  ((set #remove-existing
+     (askbool
+       (prompt ("The drawer \"%s\" already exists. Remove it, including any files the game saved, before installing?" #dest))
+       (help "Remove deletes the whole Comanche drawer. Keep updates the program and keeps the files the game saved; you can then keep or replace the game files.")
+       (choices "Remove" "Keep") (default 0)))
+   (if #remove-existing
+     (delete #dest (all) (infos) (optional "force") (help @delete-help)))))
+(set #install-data 1)
+(if (= (exists (tackon #data "COMANCHE.EXE")) 1)
+  (set #install-data
+    (askchoice
+      (prompt "The Comanche game files are already installed. Use the existing files or replace them from the disks?")
+      (help "Use existing keeps the installed game files and skips the disk question. Replace installs all game files again from the three disks.")
+      (choices "Use existing" "Replace") (default 0))))
+(if #install-data
+  (set #disks
+    (askdir (prompt "Select the drawer containing disk1.img to disk3.img or OVERKILL.000 to OVERKILL.002.")
+      (help "disk1.img to disk3.img are images of the three 1.44 MB Comanche floppies. A drawer with the files OVERKILL.000, OVERKILL.001 and OVERKILL.002 copied from the disks works too (on the Amiga with CrossDOS from PC0:, for example). Only the release named in the ReadMe is supported. Game files are not included.")
+      (default #source))))
+(if (= (exists #dest) 0) (makedir #dest (infos) (help @makedir-help)))
+(if (= (exists #data) 0) (makedir #data (help @makedir-help)))
+; Extract into a private staging drawer; data/ changes only after success.
+(if (exists #staging) (delete #staging (all) (optional "force") (help @delete-help)))
+(if #install-data
+  ((working "Checking and unpacking the game files from the three disks...")
+   (if (<> 0 (run ("Stack 16384\n\"%s\" \"%s\" \"%s\"" #helper #disks #staging)))
+     ((if (exists #staging) (delete #staging (all) (optional "force") (help @delete-help)))
+      (abort "The Comanche disks could not be installed. Check that the drawer holds all three unmodified disk images or OVERKILL files of the release named in the ReadMe. Existing game files were not changed.")))
+   (copyfiles (source #staging) (dest #data) (all) (help @copyfiles-help))
+   (delete #staging (all) (optional "force") (help @delete-help))))
+(copyfiles (source (tackon #source "Comanche")) (dest #data) (help @copyfiles-help))
+(copyfiles (source (tackon #source "Comanche.slave")) (dest #dest) (help @copyfiles-help))
+; Comanche starts the program directly: Workbench finds the default tool from the drawer.
+(copyfiles (source (tackon #source "Comanche.inf")) (dest #dest) (newname "Comanche.info") (help @copyfiles-help))
+(tooltype (dest (tackon #dest "Comanche")) (setdefaulttool "data/Comanche") (setstack 16384) (noposition))
+(copyfiles (source (tackon #source "Comanche.inf")) (dest #dest) (newname "Comanche (WHDLoad).info") (help @copyfiles-help))
+(tooltype (dest (tackon #dest "Comanche (WHDLoad)")) (setdefaulttool "WHDLoad")
+  (settooltype "Slave" "Comanche.slave") (settooltype "PreLoad" "")
+  (setstack 16384) (noposition))
+(copyfiles (source (tackon #source "ReadMe")) (dest #dest) (infos) (help @copyfiles-help))
+; openwbobject was added after Installer 43; retain the template version gate.
+(if (>= @installer-version (+ (* 44 65536) 10))
+  (openwbobject #dest))
+(set @default-dest #dest)
+(complete 100)
+(exit)

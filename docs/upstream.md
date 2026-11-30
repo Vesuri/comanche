@@ -123,6 +123,9 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `src/platform/amiga/Input.cpp` | Del sends F11 and Help F12 (57h, 58h; the Amiga has neither), no longer the grey Delete | the right display's modes 4 and 5; keypad '.' is the right rudder (owner, 2026-11-30) |
 | `src/platform/amiga/Comanche.cpp`, `Comanche.h`, `clock386.c`, `platform386.c` | the hand-back loads the OS's view as it is then (Intuition's, loaded in an I/O window), the takeover's only if the OS loaded none, with bitplane and sprite DMA on for a view loaded since; `restoreStatus` checks those. The test image's `STOPAT` (a runtime stop raised from the guest at a field), `PLANT_HANDBACK_VIEW` (the takeover's view handed back) and `PLANT_HANDBACK_DMA` (the DMA as found) | the grey screen after a stop and after the exit: no view at the takeover when started by `run.sh` (owner, 2026-11-30; `tests/amiga_stop386.py`) |
 | `src/runtime386/platform.h`, `src/platform/host/host.s` | `plat_mouse` removed | Comanche has no mouse support |
+| `src/platform/amiga/platform386.c` | a Workbench start makes the tool file's parent current (X-Wing's `wb_options`, `eecf1ba`) and reads the project icon's tool types; `amiga_report_stop`, a requester with the stop's line from Workbench; `PLANT_WB_DIR` (the tool's lock as the game's drawer) | the installed `Comanche.info`, default tool `data/Comanche` (step 15) |
+| `src/main.cpp`, `src/platform/amiga/Comanche.cpp`, `Comanche.h` | `run` tells a runtime stop from the game's exit (`RT_GUEST_EXIT`); a stop returns 20 and is reported (`amiga_report_stop`); `PLANT_STOP_RESULT` | WHDLoad's "stopped" requester and the Workbench start's reason (step 15) |
+| `amiga/debug.sh` | `COM_WORKBENCH`: an installed drawer started by Workbench from its `Comanche.info`, X-Wing's `XWING_WORKBENCH` at `eecf1ba` | `make test-release-workbench` |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
@@ -163,6 +166,15 @@ Step 15's install helper (`tools/install-data/`): AmigaXDev's `share/install-dat
 vendored unchanged (pinned in its `vendored.sha256`, identical at `b6d666f`), with the
 adapter `install.c` written for Comanche's LHA volumes and its `Makefile`, `hashes.py`
 and tests adapted from Wing Commander 2's `tools/install-data` at `cbcc6b6`.
+Step 15's release ([release](release.md), [whdload](whdload.md)): `whdload/` (the slave
+and its Makefile), `tools/test_whdload.py`, `tools/check_release.py`,
+`tools/test_release_installer.py`, the two game icons of `release/Install` and
+`amiga/workbench.gdb` from X-Wing's at `eecf1ba`, adapted (Comanche's sizes, quit key,
+three floppies, little-endian guest RAM; the MemFree `FASTSIZE` variants as Wing Commander
+2's); `release/Install`, `ReadMe`, `release/icons/` and `tools/package_release.py` from
+Wing Commander 2's at `cbcc6b6`, adapted (no PC floppy drive branch; WHDLoad told, not
+required); `tools/test_release_workbench.sh` is new here, after X-Wing's
+`make test-release-workbench`.
 
 ## Deferred
 

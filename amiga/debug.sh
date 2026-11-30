@@ -8,6 +8,10 @@
 # another, and another AMIGA_CPU or AMIGA_SETUP=none boots the bare A1200 with that CPU.
 # EXTRA_ARGS beat the preset. COM_ARGS: the Shell
 # arguments. Without a fixture: interactive gdb; `continue` runs the program.
+# COM_WORKBENCH=DRAWER: an installed Comanche drawer (tools/test_release_installer.py
+# --keep) started by Workbench from its Comanche.info (SYS:WBStartup), instead of the
+# Shell, as X-Wing's XWING_WORKBENCH (eecf1ba): the drawer's data/ is the game directory
+# and its data/Comanche the program.
 # The stub serves memory reads but silently drops writes: inject inputs from C.
 # Copied from Secret Weapons of the Luftwaffe's (manifest/references.tsv) and
 # adapted: Shell start only.
@@ -24,6 +28,7 @@ ELF="${COM_ELF:-out/Comanche.elf}"
 # The game directory as installed and configured (tools/dos_reference.py): the
 # guest's C:\COMANCHE, the current directory of the run (local only, never committed).
 SOURCE=../tmp/dos/configured/COMANCHE
+[ -n "${COM_WORKBENCH:-}" ] && SOURCE="$COM_WORKBENCH/data"
 [ -f "$SOURCE/COMANCHE.EXE" ] || { echo "game directory not found: $SOURCE  (make dos-configure)"; exit 1; }
 
 # KS 3.1 sets the AGA bits in GfxBase only after SetPatch (Secret Weapons of the
@@ -31,6 +36,25 @@ SOURCE=../tmp/dos/configured/COMANCHE
 [ -f "$SETPATCH" ] || { echo "SetPatch not found: $SETPATCH"; exit 1; }
 RUN="$FSUAE_RUN"; DH0="$RUN/dh0"; DH1="$RUN/dh1"; GDBHOME="$RUN/gdbhome"
 mkdir -p "$DH0/c" "$DH0/s" "$DH1" "$RUN/state" "$GDBHOME"
+TRIGGER=Comanche
+if [ -n "${COM_WORKBENCH:-}" ]; then
+  # Workbench 2.04's C: and Libs: (LoadWB); ENV: as a startup-sequence makes it. The
+  # drawer's icon and data/ go to WBStartup as installed: the icon's default tool is
+  # data/Comanche.
+  [ -f "$WORKBENCH_ADF" ] || { echo "Workbench floppy not found: $WORKBENCH_ADF"; exit 1; }
+  [ -f "$COM_WORKBENCH/Comanche.info" ] || { echo "not an installed drawer: $COM_WORKBENCH"; exit 1; }
+  WB="$DH0/WBStartup"; rm -rf "$WB" "$DH1"; mkdir -p "$WB" "$DH1"
+  BOOT=(--floppy_drive_0="$WORKBENCH_ADF" --hard_drive_0_priority=10)
+  printf '%s\n' 'DH0:c/SetPatch QUIET' 'DF0:C/Assign C: DF0:C' 'Assign LIBS: DF0:Libs' \
+    'MakeDir RAM:ENV' 'Assign ENV: RAM:ENV' 'LoadWB' 'EndCLI >NIL:' > "$DH0/s/startup-sequence"
+  cp -f "$SETPATCH" "$DH0/c/SetPatch"
+  cp -f "$COM_WORKBENCH/Comanche.info" "$WB/"
+  rsync -a "$SOURCE/" "$WB/data/"
+  # Workbench names the process after the default tool as the icon writes it (X-Wing,
+  # MEASURED there).
+  TRIGGER=data/Comanche
+else
+rm -rf "$DH0/WBStartup"; BOOT=()
 # Do not simplify to `dh1:Comanche`: with the path form gdb resolves symbols
 # against the wrong base and no breakpoint is ever hit (Rescue on Fractalus).
 printf 'C:SetPatch QUIET\ncd dh1:\nComanche %s\n' "${COM_ARGS:-}" > "$DH0/s/startup-sequence"
@@ -45,6 +69,7 @@ fi
 # directory stays the guest's C:\COMANCHE entry for entry (its find-first scans
 # count the entries).
 cp -f "${3:-out/Comanche.exe}" "$DH0/c/Comanche" || exit 1
+fi
 rm -f "$RUN"/state/*.uss
 
 case "${AMIGA_SETUP:-}" in
@@ -63,9 +88,9 @@ KICKSTART="$ROM" AMIGA_MODEL=A1200 CPU="${CPU:-${AMIGA_CPU:-}}" DEBUG=1
 CHIP_KB=2048 FAST_KB="${FAST_KB:-${FAST_MEMORY:-8192}}"
 fsuae_options
 FSUAE_LOG="$RUN/fsuae-dbg.log" fsuae_launch \
-  --hard_drive_0="$DH0" --hard_drive_1="$DH1" \
+  --hard_drive_0="$DH0" --hard_drive_1="$DH1" ${BOOT[@]+"${BOOT[@]}"} \
   --window_width=720 --window_height=568 \
-  --remote_debugger_trigger=Comanche --state_dir="$RUN/state"
+  --remote_debugger_trigger="$TRIGGER" --state_dir="$RUN/state"
 
 for i in $(seq 1 60); do
   kill -0 "$FSUAE_PID" 2>/dev/null || { echo "FS-UAE exited early; see $RUN/fsuae-dbg.log"; exit 1; }

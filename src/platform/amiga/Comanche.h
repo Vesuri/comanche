@@ -22,7 +22,8 @@ public:
     ~Comanche();
 
     bool isRunnable() const { return runnable; }
-    void run();
+    // The program until it ends; true after a runtime stop (not the game's own exit).
+    bool run();
 
     // Called from the VERTB vector (interrupt context, 50 Hz PAL).
     void verticalBlank();
