@@ -214,7 +214,9 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
   builds: each channel to a Paula voice at its step's period and its shift's volume, the
   channels' state advanced as the mixer advances it (its ends and the game's refill calls
   at (root, 06A91h, 06BF1h, 06C51h)), and a priority between the music's voices and the
-  channels for the four voices. Its measure: the mixer's 16.4% of the flight gone, and a
+  channels for the four voices: a channel borrows a music voice only while it plays and
+  gives it back as soon as it ends (preferred, owner); a simpler first step, if it helps,
+  is one voice for the channels, the latest sample cutting off the one before. Its measure: the mixer's 16.4% of the flight gone, and a
   check of what plays against the channels' state.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
