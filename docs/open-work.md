@@ -205,10 +205,7 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, and the title's flight 7
 - 16h, the terrain's native twin (`annotations/hle.csv`, D17, with its boundary oracle),
   priced after 16b–16f: today the ray loop (root, 06AB0h) 16.3% of the flight, (root,
   0F1E0h) on 11.1%, and the column steps (their dispatch through the table 1.8% after 16b).
-- 16i, held interrupt requests: about 9% of the load, 1% of the flight: a request held
-  behind one in service no longer re-raises `G_IRQ` at every poll point (the EOI, a mask
-  change, STI, IRET and the clock's alarm raise it; `src/runtime386/machine386.c`).
-- 16j, the loads' native twins, priced after 16f and 16i: the RLE decoder (root, 17CDBh)
+- 16j, the loads' native twins, priced after 16f: the RLE decoder (root, 17CDBh)
   34.1% of the load, the nearest-colour search (root, 2D2F0h, 2D419h) 29.3%.
 - 16k, branches to the next instruction: 4.0% of the load, 0.5% of the flight (437 sites,
   the string ops' fall-through).

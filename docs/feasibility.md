@@ -316,6 +316,15 @@ c2p (`src/platform/amiga/platform386.c`). The title's logo is still while its vi
 moves, so most of its rows stay; in the flight every row changes and the gain is nil
 (MEASURED, the meter against 16c's image in one session).
 
+**16i** (measured, not taken). With a request held behind one in service no longer
+raising `G_IRQ` at every poll point (the EOI, a mask change, STI, POPF and IRET, each IRQ0
+period, the clock's alarm and a key byte's read raising it instead), the meter read the
+load at 809.5 → 817.5 fields against 16g (+1.0%, eight times the session's noise of 1),
+the title and the flight within noise (MEASURED 2026-12-01, two runs an arm). Why it is
+slower was not measured (a profile of that image would say whether the poll's calls fell
+and what took their place). The change is not in the tree; its harness check of the
+release paths and its plants went with it.
+
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long
 read from memory and used as a number. An indexed load then a bit-field extract of its top
