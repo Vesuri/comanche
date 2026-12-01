@@ -288,6 +288,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16b, computed calls by table | 5.81 → 5.78, within noise | 760 → 758, within noise | 38.80 → 31.33 (776 → 627 ms), −19.3% | dispatch 16.45% of the window (chains) → 1.80% (the table) and 0.01% (chains); 21 → 27 flips |
 | 16c, the VGA model's paths | 5.93 → 5.13 (119 → 103 ms), −13.5% | 798 → 806, within noise (9) | 31.21 → 24.72 (624 → 494 ms), −20.8% | the VGA model 7.76M → 3.44M cycle units a flip (26.1% → 11.9% of the window) |
 | 16g, the rows unchanged not converted | 5.22 → 3.56 (104 → 71 ms), −31.9% | 770 → 767, within noise (3) | 24.95 → 24.95, within noise | not profiled: a title measure, outside the flight's captures |
+| 16k, no branch to the next instruction | within noise | 766.5 → 737.5 (14.7 s), −3.8% (noise 5) | within noise | the string ops' 437 branches to the next instruction, 4.0% of the 0.1 image's load: none in the 16f profile's load |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -324,6 +325,13 @@ the title and the flight within noise (MEASURED 2026-12-01, two runs an arm). Wh
 slower was not measured (a profile of that image would say whether the poll's calls fell
 and what took their place). The change is not in the tree; its harness check of the
 release paths and its plants went with it.
+
+**16k.** A single string op whose DF is not known at translation lowers to a forward
+and a backward loop; the forward one ends by branching past the other, but the last one
+emitted (the backward one, or the only one under the DF-0 contract) branched to the
+instruction after it, and no longer does (`translator/lower386.py` string; the
+plant "a single string op runs both loops" drops the forward loop's branch, `tests/m68k_386_sabotage.py`).
+Measured against 16g in the session of 16f (16i is not in the tree).
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

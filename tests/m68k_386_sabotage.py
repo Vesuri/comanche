@@ -209,6 +209,14 @@ def string_forward_only(self):
 real_string = L.Lowering.string
 
 
+def string_into_back(self):
+    """A single string op's forward loop falls into the backward one (step 16k)."""
+    real_string(self)
+    if not self.i.rep and "\ttst.b G_DF(a6)" in self.out:
+        k = self.out.index("\ttst.b G_DF(a6)")
+        del self.out[next(j for j in range(k + 2, len(self.out)) if self.out[j].startswith("\tbra "))]
+
+
 def rep_count_long(self):
     real_string(self)
     self.out[:] = [x.replace("tst.w d1", "tst.l d1").replace("subq.w #1,d1", "subq.l #1,d1")
@@ -251,6 +259,7 @@ TARGETED = {
     "addx and subx without the Z preset (Lowering.arith)": method("arith", arith_no_z),
     "parity sense inverted (Lowering.branch_cc)": method("branch_cc", parity_inverted),
     "strings ignore DF (Lowering.string)": method("string", string_forward_only),
+    "a single string op runs both loops (Lowering.string)": method("string", string_into_back),
     "a 16-bit REP count taken as ECX (Lowering.string)": method("string", rep_count_long),
     "cdq fills with the inverted sign (Lowering.op_cdq)": method("op_cdq", cdq_spl),
     "idiv r/m8 accepts any 16-bit quotient (Lowering.div)": method("div", idiv8_no_range),

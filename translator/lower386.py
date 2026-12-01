@@ -1562,7 +1562,7 @@ class Lowering:
                 self.step_idx("a4", step, aw) if op == "cmps" else None
                 self.step_idx("a5", step, aw)
 
-        def loop(step: int, lab_top: str) -> None:
+        def loop(step: int, lab_top: str, last: bool) -> None:
             if i.rep:
                 self.at(lab_top)
                 self.e(f"tst.{cx} d1")
@@ -1574,17 +1574,17 @@ class Lowering:
                     self.e("btst #2,G_FL+1(a6)")
                     self.e(f"{'beq' if i.rep == 'repe' else 'bne'} {end}")
                 self.e(f"bra {lab_top}")
-            else:
+            elif not last:              # past the other loop; the last one falls through (16k)
                 self.e(f"bra {end}")
 
         if self.c.df0:                  # forward only (prog386: the DF-0 contract)
-            loop(k, fwd)
+            loop(k, fwd, True)
         else:
             self.e("tst.b G_DF(a6)")
             self.e(f"bne {back_}")
-            loop(k, fwd)
+            loop(k, fwd, False)
             self.at(back_)
-            loop(-k, self.local())
+            loop(-k, self.local(), True)
         self.at(end)
         self.ccr = set()
         self.stats[f"string {op}{' rep' if i.rep else ''}"] += 1

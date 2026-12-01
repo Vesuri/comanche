@@ -207,8 +207,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, and the title's flight 7
   0F1E0h) on 11.1%, and the column steps (their dispatch through the table 1.8% after 16b).
 - 16j, the loads' native twins, priced after 16f: the RLE decoder (root, 17CDBh)
   34.1% of the load, the nearest-colour search (root, 2D2F0h, 2D419h) 29.3%.
-- 16k, branches to the next instruction: 4.0% of the load, 0.5% of the flight (437 sites,
-  the string ops' fall-through).
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
