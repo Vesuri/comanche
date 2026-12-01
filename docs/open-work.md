@@ -217,6 +217,15 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
   converts a fraction of its pixels. In the 16f image's flight the c2p takes 3.7%
   (MEASURED); first measure how many of the flight's shown rows repeat each pixel, in both
   settings, and price it against that share.
+- 16n, no chunky copies before the c2p (owner, 2026-12-01): the game draws the 3D view in
+  system memory, one byte a wide pixel, and (root, 0939Fh, 09435h) copy it to the VGA
+  window by `rep movsw` under map masks 0011b and 1100b, each byte two screen pixels in two
+  planes (DERIVED from the code); the platform then interleaves the four planes into its
+  320-wide chunky frame and gives that to the c2p. In the 16f image's flight the VGA model's
+  stores take 10.8% (`rt_vga_string_c`, `rt_vga_st8`, `rt_vga_string`), the planes to chunky
+  (`amiga386_field`) 5.6% and the c2p 3.7% (MEASURED; the frame copy's own part of the stores
+  not yet split). The candidate: the c2p from the game's own buffer, the planes kept only as
+  far as the guest and the lockstep read them; with 16m on the same rows.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
