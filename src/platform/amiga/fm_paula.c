@@ -378,7 +378,7 @@ static inline __attribute__((always_inline)) void render_run(int8_t *dst, uint16
     }
     for (i = 0; i < bytes; ++i) {
         RENDER_SAMPLE(fb, cnt);
-        *dst++ = (int8_t)(c >> 5);
+        *dst++ = (int8_t)(c >> 6);
     }
 }
 
@@ -408,7 +408,7 @@ static void render_add_run(int8_t *dst, uint16_t settle, uint16_t bytes, const u
         pc += ic;
         pm += im;
         if (i >= settle) {
-            *dst++ = (int8_t)(((c + o) >> 1) >> 5);
+            *dst++ = (int8_t)(((c + o) >> 1) >> 6);
         }
     }
 }
@@ -455,7 +455,7 @@ static void render_noise(int8_t *dst, uint8_t fb)
         c = op_out(0, (uint16_t)((pc >> 9) + m), 0);
         pc += inc;
         pm += inc;
-        if (i >= NOISE_SETTLE) dst[i - NOISE_SETTLE] = (int8_t)((sum + c) >> 6);
+        if (i >= NOISE_SETTLE) dst[i - NOISE_SETTLE] = (int8_t)((sum + c) >> 7);
         sum = c;
     }
 }

@@ -469,7 +469,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     peak of 0.9 at any lag is aperiodic there and not measured). MEASURED (level; pitch;
     aperiodic): m02 95.4%, 29 of 29; m04 97.8%, 164 of 164, 12; m06 98.8%, 771 of 771, 15;
     m11 98.1%, 132 of 132, 2. The donor's re-hoster fails m02's level (94.7%).
-    `make t-sab-fm` plants a pitch and a level fault.
+    `make t-sab-fm` plants a pitch and a level fault. The FM level is halved (owner,
+    2026-12-02, after X-Wing's 251d5b0): a loop stores the chip's output `>> 6` (a noise
+    table `>> 7`), 6 dB below the Sound Blaster stream's full scale at volume 64, and
+    `fm_check`'s level model follows it (its figures unchanged).
   - The digital stream (`src/platform/amiga/sb_stream.c`, after X-Wing's speech player
     `sb_play.c`) owns voice 3 for the whole takeover. A DSP block is converted to signed
     into one of four Chip slots and queued (a block over a slot or under three fields

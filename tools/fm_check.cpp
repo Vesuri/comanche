@@ -234,7 +234,7 @@ int main(int argc, char **argv)
             if (!p.loop) continue;
             int s = p.loop[(unsigned)p.pos] * (int)p.vol;
             mix += s;
-            vsq[i] += (s / 2.0) * (s / 2.0);  // Nuked units: loop = out >> 5, volume / 64
+            vsq[i] += (double)s * s;  // Nuked units: loop = out >> 6, volume / 64
             p.pos += p.step;
             if (p.pos >= p.bytes) {
                 p.pos -= p.bytes * floor(p.pos / p.bytes);
