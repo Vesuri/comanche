@@ -197,15 +197,11 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms a shown frame after 16g, and the load 13.2 s after 16f ([feasibility](feasibility.md#the-steps-a-b)).
-- 16h, the terrain's native twin (next; `annotations/hle.csv`, D17, with its boundary
-  oracle): in the 16f image's flight (captures 13–18, MEASURED) (root, 0F1E0h) on 17.4%,
-  the ray loop (root, 06AB0h) 16.4%, (root, 095B5h) 11.3%. First the generator's entry
-  into a root `hle.csv` row (the routine's exits and resume; the audit fails on a root row
-  today) and the boundary oracle's harness, which 16j shares.
+the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, and the load 13.2 s after 16f ([feasibility](feasibility.md#the-steps-a-b)).
 - 16j, the loads' native twins: in the 16f image's load (captures 6–12, MEASURED) the RLE
   decoder (root, 17CDBh) 22.6%, with its refill's DOS read, and the nearest-colour search
-  (root, 2D2F0h, 2D419h) 26.8%. On the same entry and oracle as 16h.
+  (root, 2D2F0h, 2D419h) 26.8%. On the twins' entry and boundary oracle
+  ([translator design](translator-design.md), `tests/hle386.py`).
 - 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
   mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
   samples with a patched shift and offset, into one Sound Blaster block a call from its
@@ -216,7 +212,9 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
   at (root, 06A91h, 06BF1h, 06C51h)), and a priority between the music's voices and the
   channels for the four voices: a channel borrows a music voice only while it plays and
   gives it back as soon as it ends (preferred, owner); a simpler first step, if it helps,
-  is one voice for the channels, the latest sample cutting off the one before. Its measure: the mixer's 16.4% of the flight gone, and a
+  is one voice for the channels, the latest sample cutting off the one before. Until then
+  the mixer runs as its native twin (16h, `src/hle386/mixer.s`), still mixing in software;
+  16o retires it in live builds. Its measure: the twin's share of the flight gone, and a
   check of what plays against the channels' state.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. First a

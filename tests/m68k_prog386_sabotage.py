@@ -193,10 +193,19 @@ def stray_dispatch(prog):
     prog.liveness()
 
 
-def root_hle(prog):
-    """An annotations/hle.csv row in the root, which the program would leave out."""
-    x = min(prog.executed)
-    prog.hle = prog.hle + [{"module": "root", "first": f"{x:X}", "last": f"{x:X}"}]
+def twin_poll_kept(prog):
+    """A native twin's row without one of its region's poll points among its exits (16h)."""
+    r = prog.twins[0]
+    first, last = int(r["first"], 16), int(r["last"], 16)
+    x = min(p for p in prog.polls if first <= p <= last)
+    prog.twins[0] = {**r, "exits": " ".join(e for e in r["exits"].split() if int(e, 16) != x)}
+
+
+def twin_entry_outside(prog):
+    """A native twin's entry at a leader outside its region (16h)."""
+    r = prog.twins[0]
+    x = min(b for b in prog.blocks if b > int(r["last"], 16) and prog.blocks[b].mode == "pm32")
+    prog.twins[0] = {**r, "entries": r["entries"] + f" {x:05X}"}
 
 
 def lose_table_entry(prog):
@@ -227,7 +236,8 @@ def lose_stored_pointer(prog):
     prog.liveness()
 
 
-AUDIT_PLANTS = [narrow_push_sites_lost, drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry,
+AUDIT_PLANTS = [narrow_push_sites_lost, drop_poll, extra_spill, lose_trace_entry, stray_dispatch, twin_poll_kept, twin_entry_outside,
+                lose_table_entry,
                 lose_resume, lose_stored_pointer]
 
 

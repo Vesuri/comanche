@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-hle386 t-sab-hle386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
 	amiga-release whdload test-whdload test-release-installer t-sab-release-installer \
 	test-release-workbench t-sab-release-workbench release release-check publish
 
@@ -35,6 +35,7 @@ help:
 	@echo 'make test-sabotage  every planted defect of make test must be caught'
 	@echo 'make t-host386      gates 5 and 6: the lockstep against them, every milestone from the entry'
 	@echo 'make t-sab-host386  its planted runtimes and harness plants must each be caught'
+	@echo 'make t-hle386       D17: the native twins against the original at their boundaries; t-sab-hle386 its plants'
 	@echo 'make t-load386      the DOS loader: m01-m04 from COMANCHE.EXE, its entry against m01-boot-0'
 	@echo 'make t-live386      step 12: the live runtime on the host, from the loader to m04 and with keys to m08'
 	@echo 'make t-sab-live386  its planted runtimes must each be caught'
@@ -202,7 +203,8 @@ t-sab-m68k-386:
 # build/gen/root386.s, assembles it and runs its audit (tests/audit386.csv); its blocks
 # against the oracle and their plants.
 PROG386_IN = $(MAP386_IN) --input tmp/map/indirect.csv --input tmp/map/far-refs.csv \
-	--input tmp/map/code-writes.csv --input tmp/map/poll-points.csv --input tmp/map/vga-sites.csv
+	--input tmp/map/code-writes.csv --input tmp/map/poll-points.csv --input tmp/map/vga-sites.csv \
+	--input src/hle386
 gen386:
 	@$(ENV) nice -n 10 python3 -m translator.prog386
 t-gen386:
@@ -262,6 +264,12 @@ t-host386: host386
 	$(call RUN,host386,env JOBS=$(JOBS) python3 tests/host386.py --all,$(HOST386_IN))
 t-sab-host386: host386
 	$(call RUN,sabotage-host386,python3 tests/host386_sabotage.py,$(HOST386_IN) --input tests/host386_sabotage.py)
+# D17, the native twins (annotations/hle.csv's root rows, src/hle386) against the original
+# at their routines' boundaries (tests/hle386.py), and one plant in each.
+t-hle386: host386
+	$(call RUN,hle386,python3 tests/hle386.py,$(HOST386_IN) --input tests/hle386.py)
+t-sab-hle386: host386
+	$(call RUN,sabotage-hle386,python3 tests/hle386_sabotage.py,$(HOST386_IN) --input tests/hle386.py --input tests/hle386_sabotage.py)
 # Step 12's DOS loader (src/runtime386/load386.c): m01-boot to m04-attract-external from
 # the loader, its state checked against m01-boot-0 and DOSBox-X's own bytes watched.
 t-load386: host386

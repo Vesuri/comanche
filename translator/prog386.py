@@ -160,6 +160,10 @@ class Program:
         self.executed = {off for off, c in enumerate(cls) if c == XSTART}
         with HLE.open() as f:                   # the hand-optimised routines (D17)
             self.hle = [r for r in csv.DictReader(f)]
+        # the root's rows: native twins (twin_rows), entered at their entries' leaders
+        self.twins = [r for r in self.hle if r["module"] == "root"]
+        self.twin_entry: dict[int, tuple[str, int]] = {
+            int(x, 16): (r["service"], k) for r in self.twins for k, x in enumerate(r["entries"].split())}
         for off, c in enumerate(cls):
             if c in START:
                 mode = MODES[modes[off]]
@@ -556,6 +560,13 @@ class Program:
         elif x in self.guarded:
             out += ["\ttst.b G_SSZ(a6)", f"\tbeq {lab}_s16"]
             stats["stack size guard"] += 1
+        if x in self.twin_entry:
+            # a native twin's entry (annotations/hle.csv): the twin from the guest state
+            # here, d7 = this leader's index in the row's entries; the generated block
+            # stays as the twin's tests' baseline (tests/m68k_prog386.py clears twin_entry)
+            svc, k = self.twin_entry[x]
+            out += [f"\tmove.l #{k},d7", f"\tjmp hle_{svc}"]
+            stats["twin entry"] += 1
         return out
 
     def block_text(self, x: int, stats: Counter) -> list[str]:
@@ -840,6 +851,67 @@ class ProgramExits(L.TestExits):
 OUT = REPO / "build/gen"
 AUDIT = REPO / "tests/audit386.csv"
 HLE = REPO / "annotations/hle.csv"
+TWINS = REPO / "src/hle386"             # a root row's twin: <service>.s, label hle_<service>
+
+
+def twin_text(row: dict, prog: "Program | None" = None) -> list[str]:
+    """A native twin's source (D17), assembled with the program: it reads the state block
+    by the program's equates and leaves through its exits' labels, directly or through
+    hle_<service>_exits, the labels in the row's order; with an `end`, the near ret that
+    ends the region inside a block, also through hle_<service>_end, that ret alone as the
+    program lowers it in its block (its narrowed kept flags, Program.narrow_rets)."""
+    svc = row["service"]
+    path = TWINS / f"{svc}.s"
+    out = [f"; {path.relative_to(REPO)}"] + path.read_text().splitlines() + \
+        ["\teven", f"hle_{svc}_exits:"] + [f"\tdc.l\t{label(int(x, 16))}" for x in row["exits"].split()]
+    if row["end"] and prog is not None:
+        end = int(row["end"], 16)
+        b = next((b for b in prog.blocks.values() if end in b.offs), None)
+        if b is not None and prog.insn[end].op == "ret":
+            stack = 32 if b.mode == "pm32" else 16
+            lines, cold = L.lower_run([prog.insn[end]], f"hle_{svc}_end", stack, b.live_out,
+                                      ProgramExits(prog, b), Counter(), df0=True)
+            out += [f"hle_{svc}_end:"] + lines + cold
+    return out
+
+
+def twin_checks(prog: Program, texts: dict[str, list[str]]) -> list[tuple[bool, str]]:
+    """Each root row against the program: a twin row, its source defining hle_<service>,
+    each entry a 32-bit leader in [first, last], each exit a leader, the twin's text
+    leaving only through its exits' labels, every poll point in [first, last] an exit (the
+    twin hands each pending interrupt to the poll check there, so the sync builds' visit
+    counts stay the generated code's), and every exit that is also an entry a poll point
+    (an exit the twin re-enters at once makes progress only through that poll check)."""
+    out = []
+    for r in prog.twins:
+        svc = r["service"]
+        first, last = int(r["first"], 16), int(r["last"], 16)
+        entries = [int(x, 16) for x in r["entries"].split()]
+        exits = [int(x, 16) for x in r["exits"].split()]
+        problems = []
+        if r["kind"] != "twin":
+            problems.append(f"kind {r['kind']!r}")
+        text = texts.get(svc, [])
+        if not any(x.split(";")[0].strip() == f"hle_{svc}:" for x in text):
+            problems.append(f"no hle_{svc} in src/hle386/{svc}.s")
+        if r["end"]:
+            end = int(r["end"], 16)
+            if not (first <= end <= last and prog.insn.get(end) and prog.insn[end].op == "ret"
+                    and end not in prog.blocks and f"hle_{svc}_end:" in text):
+                problems.append(f"end {end:05X} is no near ret inside a block of the region")
+        problems += [f"entry {x:05X} is no 32-bit leader in the region" for x in entries
+                     if not (first <= x <= last and x in prog.blocks and prog.blocks[x].mode == "pm32")]
+        problems += [f"exit {x:05X} is no leader" for x in exits if x not in prog.blocks]
+        own = text[:text.index(f"hle_{svc}_exits:")] if f"hle_{svc}_exits:" in text else text
+        used = {int(m, 16) for x in own for m in re.findall(r"\bR_([0-9A-F]{5})\b", x.split(";")[0])}
+        problems += [f"the twin leaves through R_{x:05X}, not an exit" for x in sorted(used - set(exits))]
+        problems += [f"poll point {x:05X} in the region is no exit" for x in sorted(prog.polls)
+                     if first <= x <= last and x not in exits]
+        problems += [f"exit {x:05X} is an entry but no poll point" for x in exits
+                     if x in entries and x not in prog.polls]
+        out.append((not problems, f"twin {svc} ({first:05X}-{last:05X}): {len(entries)} entries, "
+                                  f"{len(exits)} exits{': ' + '; '.join(problems) if problems else ''}"))
+    return out
 VERSION = "comanche-gen386 1"
 RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unmapped",
                  "rt_ret_mismatch", "rt_ret_stop", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
@@ -848,12 +920,13 @@ RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unma
                  "rt_vga_st32", "rt_vga_string")
 
 
-def audit(prog: Program, stats: Counter, text: list[str]) -> int:
+def audit(prog: Program, stats: Counter, text: list[str], twins: dict[str, list[str]] | None = None) -> int:
     """tests/audit386.csv: a counter above its expectation fails (X-Wing's gen.audit), and
     the exact checks: a poll check at each frozen poll point (tmp/map/poll-points.csv, read
     again here) and nowhere else, the dispatcher sites, the coverage and its HLE share
-    (annotations/hle.csv: the root's rows; the generator enters none yet, so a root row
-    fails rather than being left out silently)."""
+    (annotations/hle.csv: the root's rows, each a native twin, twin_checks)."""
+    if twins is None:
+        twins = {r["service"]: twin_text(r, prog) for r in prog.twins}
     with AUDIT.open() as f:
         expected = {r["counter"]: (int(r["expected"]), r["reason"]) for r in csv.DictReader(f)}
     bad = 0
@@ -938,8 +1011,9 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
               if int(r["first"], 16) <= o <= int(r["last"], 16)}
     print(f"coverage: HLE share {len(in_hle)} of {len(prog.executed)} executed starts "
           f"({len(prog.hle)} annotations/hle.csv rows, {len(root_hle)} in the root)")
-    checks.append((not root_hle, f"annotations/hle.csv rows in the root, which the generator does not "
-                                 f"enter yet: {len(root_hle)}"))
+    strays = [r for r in root_hle if r["module"] != "root"]
+    checks.append((not strays, f"annotations/hle.csv rows in neither the stub nor the root: {len(strays)}"))
+    checks += twin_checks(prog, twins)
     for ok, what in checks:
         print(f"check {'ok  ' if ok else 'FAIL'} {what}")
         bad += not ok
@@ -962,6 +1036,9 @@ def main() -> int:
               "poll-points.csv", "vga-sites.csv"):
         h.update((MAP / f).read_bytes())
     h.update(HLE.read_bytes())
+    twins = {r["service"]: twin_text(r, prog) for r in prog.twins}
+    for svc in sorted(twins):
+        h.update("\n".join(twins[svc]).encode())
     h.update((REPO / "annotations/computed-jumps.csv").read_bytes())
     h.update((REPO / "annotations/inline-args.csv").read_bytes())
     h.update(prog.image)
@@ -969,7 +1046,8 @@ def main() -> int:
                       "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__leader_live", "\txdef\t__polls", "\txdef\t__poll_dead",
                       "\txdef\t__code", "\txdef\t__code_end",
                       f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
-                      "__code:", *text, "__code_end:", *prog.table_text(), *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
+                      "__code:", *text, "__code_end:", *[x for svc in sorted(twins) for x in twins[svc]],
+                      *prog.table_text(), *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "state386.h").write_text(
         f"/* {VERSION}: the state block below a6 (translator/lower386.py STATE_EQU); never edit */\n"
@@ -994,7 +1072,7 @@ def main() -> int:
     print(f"program: {stats['blocks']} blocks, {stats['guest instructions']} guest instructions, "
           f"{stats['68k lines']} 68k lines, object {size} bytes ({out.relative_to(REPO)})")
     print("lowering:", ", ".join(f"{k} {v}" for k, v in sorted(stats.items()) if not k.startswith("spill")))
-    bad = audit(prog, stats, text)
+    bad = audit(prog, stats, text, twins)
     print(f"GEN386 {'FAIL' if bad else 'PASS'}")
     return 1 if bad else 0
 

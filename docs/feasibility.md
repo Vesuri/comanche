@@ -290,6 +290,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16g, the rows unchanged not converted | 5.22 → 3.56 (104 → 71 ms), −31.9% | 770 → 767, within noise (3) | 24.95 → 24.95, within noise | not profiled: a title measure, outside the flight's captures |
 | 16k, no branch to the next instruction | within noise | 766.5 → 737.5 (14.7 s), −3.8% (noise 5) | within noise | the string ops' 437 branches to the next instruction, 4.0% of the 0.1 image's load: none in the 16f profile's load |
 | 16f, flags through calls | within noise | 737.5 → 661 (13.2 s), −10.4% (noise 5) | within noise | the flags image 11.1% of the 0.1 image's load (10.3% in the RLE loop's compares), 2.8% of the 16f image's; the RLE loop's compares keep CF only |
+| 16h, the flight's native twins | 3.62 → 3.15 (72 → 63 ms), −13.0% (noise 0.10) | 688 → 688.5, within noise (11) | 24.52 → 17.31 (490 → 346 ms), −29.4% (noise 0.21) | in the 16f image's flight (captures 13–18): the terrain march (root, 0F1E0h) 17.4%, the Sound Blaster mixer (root, 06AB0h) 16.4%, the column setup (root, 095B5h) 11.3% |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -342,6 +343,15 @@ keeps only its return sites' live flags (133 of the 288; `translator/prog386.py`
 `narrow_rets`, `docs/translator-design.md`). The flags an `int` leaves dead are stale in
 its frame and its service records, masked by the comparisons. Measured against 16k in
 the session of 16k.
+
+**16h.** Three native twins (`annotations/hle.csv`, `src/hle386`, D17), each passing the
+boundary oracle over its captures in m04-attract-external (`tests/hle386.py`): the
+terrain's march and draw (root, 0C7E0h-10BA7h), its 192 column stubs entered and left as
+exits and continuations; the column setup (root, 0963Dh-0C7DEh), one straight run; and
+the Sound Blaster mixer (root, 06AB0h-06BA9h), interim until 16o takes the mixing to
+Paula. The terrain twin reads each stub's patched displacement, column and roll from
+guest memory and draws a run's rows by one stride from the middle of the 64K, where the
+original runs the unrolled stub. Measured against 16f in one session.
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

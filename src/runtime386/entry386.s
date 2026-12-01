@@ -14,6 +14,7 @@
 	xdef	rt_int
 	xdef	rt_poll
 	xdef	rt_poll_back
+	xdef	rt_twin_stop
 	xdef	rt_dispatch_near
 	xdef	rt_dispatch_call
 	xdef	rt_dispatch_far
@@ -342,6 +343,7 @@ rt_ret_stop:	RTSTOP	4
 rt_fault:	RTSTOP	5
 rt_halt:	RTSTOP	6
 rt_lost_return:	RTSTOP	7
+rt_twin_stop:	RTSTOP	8			; a native twin's assumption failed (d7 its entry, d6 which)
 
 	section	.bss,bss
 rt_return_eip:	ds.l	1

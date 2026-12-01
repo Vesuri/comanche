@@ -130,9 +130,27 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, every executed start of the map in a block, every
   computed-jump entry, resume point past an inline name and stored code pointer in a
-  block (below), and no
-  `annotations/hle.csv` row in the root (the generator enters none yet; its coverage line
-  gives the HLE share: 0 of 30,599 executed starts, MEASURED).
+  block (below), every `annotations/hle.csv` row in the stub or a root twin (below), and
+  each twin's checks.
+- The root's native twins (D17; `annotations/hle.csv` kind `twin`, `src/hle386/<service>.s`,
+  inlined after the generated code). A row names its region, its entries (leaders, in the
+  order of the index the twin is entered with in d7) and its exits (leaders, in the order
+  of the generated table `hle_<service>_exits`; a twin may also jump to an exit's
+  `R_` label). At each entry leader, after its poll check and stack guard, the program
+  jumps to `hle_<service>`; an optional `end` (a near ret inside the region) is lowered
+  alone as `hle_<service>_end`, keeping its narrowed return. The poll rule: every poll
+  point inside the region is an exit, and the twin leaves through it when `G_IRQ` is set,
+  to that point's generated poll check, which enters the twin again at the entry after it;
+  an exit that is also an entry is such a point. A twin's assumption that fails (an
+  aliasing, a segment base) stops loudly (`rt_twin_stop`). Sync builds keep `G_IRQ` set,
+  so in the lockstep a twin hands back at every poll point: the terrain's draws, between
+  poll points, run there in generated code and only the boundary oracle tests their twin.
+- `tests/hle386.py`, the boundary oracle: the row's entry states captured in the host
+  lockstep (the milestone and visits in its plan), the original run from each by
+  `translator/interp.py`, the twin from it on Unicorn's 68020 twice (with `G_IRQ` 0, and
+  with it 1 and the poll a return), and the 4 MiB, the registers, the return EIP and the
+  flags compared, every exit taken over the captures. `tests/hle386_sabotage.py`: one
+  plant per twin, on visits that reach it.
 - `tests/m68k_386.py`: gate 3's corpora (`tests/x86_386.py`: the map's forms, random
   encodings, boundary cases, blocks), lowered in test mode and run on Unicorn's 68020
   against Unicorn's x86. The port's deviations are counted, not compared (a null

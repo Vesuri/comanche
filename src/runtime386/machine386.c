@@ -687,6 +687,7 @@ static const char *const STOPS[] = {
     "rt_unmapped: a target outside the map", "rt_ret_mismatch: a return to another site",
     "rt_fault: a CPU exception", "rt_halt: hlt",
     "rt_lost_return: a guest return no translated call matches",
+    "rt_twin_stop: a native twin's assumption fails (src/hle386)",
 };
 
 void rt_stop_c(uint32_t reason, uint32_t d7, uint32_t d6)
@@ -694,7 +695,7 @@ void rt_stop_c(uint32_t reason, uint32_t d7, uint32_t d6)
     if (reason == 1) {
         d7 = ST32(G_EIP);
     }
-    rt_stop(reason < 8 ? STOPS[reason] : "?", d7, d6);
+    rt_stop(reason < sizeof STOPS / sizeof STOPS[0] ? STOPS[reason] : "?", d7, d6);
 }
 
 /* -- the start ----------------------------------------------------------------------- */

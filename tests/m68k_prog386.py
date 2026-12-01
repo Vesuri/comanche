@@ -431,6 +431,7 @@ def run_shard(seed: int, states: int, shard: int, shards: int, setup=None) -> tu
     if setup:
         setup()
     prog = P.Program(load=X.LOAD >> 4)
+    prog.twin_entry = {}        # the generated blocks, the native twins' baseline (tests/hle386.py)
     h = Harness(seed + shard, prog)
     smc = 0
     for k, off in enumerate(sorted(prog.blocks)):
