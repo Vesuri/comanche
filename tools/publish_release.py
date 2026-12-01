@@ -6,7 +6,7 @@
 
 Adapted from the WHDLoad project's common/tools/publish_release.py. From VERSION and the
 release date it derives:
-  tag      the version (0.1), a lightweight tag on HEAD, the commit whose build outputs
+  tag      the version (0.2), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    Comanche <version> (dd.mm.yyyy)
   notes    the early-alpha notice and the change points of the version's history entry in
@@ -79,7 +79,7 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ('**Early alpha, unoptimized.** Expect a few frames per second on a 68030, '
+    notice = ('**Early alpha.** Expect a few frames per second on a 68030, '
               'with plenty of known optimization opportunities that future releases will '
               'address, and the game to stop, with its reason, on paths the tests have not reached: '
               'crashing, being shot down and completing a mission are untested. It needs an AGA '

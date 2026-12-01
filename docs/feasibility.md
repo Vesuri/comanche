@@ -299,6 +299,13 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16j, the loads' native twins | within noise | 700.5 → 495.5 (14.0 → 9.9 s), −29.3% (noise 1) | within noise | in the 16f image's load (captures 6–12): the RLE decoder (root, 17CDBh) 22.6%, the nearest-colour search with its remap (root, 2D2F0h, 2D419h) 26.8% |
 | 16p, the view switch | within noise | 495.5 → 349.5 (9.9 → 7.0 s), −29.5% (noise 3) | within noise | the switch 156.5 → 47 fields (3.1 → 0.94 s), −70.0% (noise 4); in the 16j image's switch: the interrupt poll and the flags image 60% of its first 100 fields, the VGA model's string ops 61% of the next |
 
+The releases, the same way (the 0.1 archive's image against 0.2's, `tools/perf_meter.py`,
+two runs an arm, MEASURED 2026-12-01): the title 5.81 → 3.22 fields a shown frame (116 →
+64 ms), −44.5% (noise 0.22); the load 782 → 355 fields (15.6 → 7.1 s), −54.6% (noise 8);
+the flight 38.52 → 17.33 fields a frame (770 → 347 ms), −55.0% (noise 0.73); the switch
+196 → 45.5 fields (3.9 → 0.91 s), −76.8% (noise 1). The 0.2 ReadMe's history entry
+quotes them, and 16l's cursor on the test image (below).
+
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
 run's entries (`translator/prog386.py`, `chain`). A target outside the table is still

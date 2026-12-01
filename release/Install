@@ -2,7 +2,7 @@
 ; Adapted from Wing Commander 2's Install at cbcc6b6 (from Secret Weapons of the
 ; Luftwaffe's): WHDLoad Install Template conventions. The executable is in this archive.
 ; The two game icons are X-Wing's (eecf1ba): a direct start and a WHDLoad start.
-; $VER: Install 0.1 (30.11.2026)
+; $VER: Install 0.2 (01.12.2026)
 (set @app-name "Comanche")
 (set #prefix "Comanche")
 (if (< @installer-version (* 43 65536))

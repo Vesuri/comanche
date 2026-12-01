@@ -10,8 +10,8 @@
  This install applies to "Comanche Maximum Overkill", an unofficial Amiga
  port of the 1992 PC helicopter simulator by NovaLogic.
 
- THIS IS AN EARLY ALPHA. The port runs the original game, but it has not
- been optimized: it is far too slow to play properly yet. Please read
+ THIS IS AN EARLY ALPHA. The port runs the original game, but making it
+ faster has only begun: it is still too slow to play properly. Please read
  "What to expect" before installing.
 
 
@@ -30,9 +30,9 @@
  every call the game made matched the original.
 
  What to expect when playing:
- - Speed: nothing has been optimized beyond the first steps. On a 68030
-   the game runs at a few frames per second, and the menus and scene
-   loads are slow too. There are plenty of known optimization
+ - Speed: version 0.2 is about twice as fast as 0.1 (see History), but on
+   a 68030 the game still runs at a few frames per second, and the menus
+   and scene loads are slow too. There are plenty of known optimization
    opportunities, and future releases will address them: making it faster
    is the port's next step.
  - Unsupported paths: the port stops rather than guessing when the game
@@ -141,6 +141,16 @@
 
  History:
  --------
+ version 0.2 (01.12.2026):
+ - about twice as fast in flight: a frame in 0.35 s instead of 0.77 s on
+   an A1200 with a 50 MHz 68030 (emulated, the attract demo)
+ - scene loads about twice as fast: the demo's 7.1 s instead of 15.6 s
+ - switching between the cockpit and the external view in 0.9 s instead
+   of 3.9 s
+ - the title's flight in 64 ms a frame instead of 116 ms
+ - the pilot selector's highlight follows the cursor keys within about a
+   quarter of a second
+
  version 0.1 (30.11.2026):
  - initial early alpha release: the whole game translated, with music and
    sound effects, unoptimized

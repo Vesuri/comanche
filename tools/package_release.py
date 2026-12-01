@@ -22,7 +22,7 @@ ORIGINALS = ('originals', 'dos-disks', 'dos-disk-files', 'dos-archive-files', 'd
 ORIGINAL_HASHES = {line.split()[0] for name in ORIGINALS
                    for line in (ROOT / f'manifest/{name}.sha256').read_text().splitlines() if line.strip()}
 PREFIX = 'Comanche Install'
-STAMP = release.dos_stamp(2026, 11, 30)
+STAMP = release.dos_stamp(2026, 12, 1)
 ICONS = ROOT / 'release/icons'
 
 
