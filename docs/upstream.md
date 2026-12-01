@@ -124,10 +124,11 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `src/platform/amiga/Comanche.cpp`, `Comanche.h`, `clock386.c`, `platform386.c` | the hand-back loads the OS's view as it is then (Intuition's, loaded in an I/O window), the takeover's only if the OS loaded none, with bitplane and sprite DMA on for a view loaded since; `restoreStatus` checks those. The test image's `STOPAT` (a runtime stop raised from the guest at a field), `PLANT_HANDBACK_VIEW` (the takeover's view handed back) and `PLANT_HANDBACK_DMA` (the DMA as found) | the grey screen after a stop and after the exit: no view at the takeover when started by `run.sh` (owner, 2026-11-30; `tests/amiga_stop386.py`) |
 | `src/runtime386/platform.h`, `src/platform/host/host.s` | `plat_mouse` removed | Comanche has no mouse support |
 | `src/platform/amiga/platform386.c` | a Workbench start makes the tool file's parent current (X-Wing's `wb_options`, `eecf1ba`) and reads the project icon's tool types; `amiga_report_stop`, a requester with the stop's line from Workbench; `PLANT_WB_DIR` (the tool's lock as the game's drawer) | the installed `Comanche.info`, default tool `data/Comanche` (step 15) |
+| `src/platform/amiga/platform386.c` | the test image's `KEYS` (a list of keys pressed as `KEYAT`'s Enter is, at fields or after the previous make) | 16l's menus: a key's response timed and profiled (`tools/perf_keys.py`, `tools/perf_flight.py --after-key`); the debugger's writes do not reach the models |
 | `src/main.cpp`, `src/platform/amiga/Comanche.cpp`, `Comanche.h` | `run` tells a runtime stop from the game's exit (`RT_GUEST_EXIT`); a stop returns 20 and is reported (`amiga_report_stop`); `PLANT_STOP_RESULT` | WHDLoad's "stopped" requester and the Workbench start's reason (step 15) |
 | `amiga/debug.sh` | `COM_WORKBENCH`: an installed drawer started by Workbench from its `Comanche.info`, X-Wing's `XWING_WORKBENCH` at `eecf1ba` | `make test-release-workbench` |
 | `tools/profile_report.py` | several captures of one run reported as one window; `--save` reduces a capture to its per-field, per-PC sums (`.npz`, with the ELF's SHA-256), read as captures are; the program's other code hunks (the c2p's `code` section) mapped through the hunk bases the capture records, section symbols left out | step 16's long windows (a 100-field capture of the flight is about 2 GB); the c2p's cycles had been filed as outside the first hunk |
-| `tools/perf_flight.py` | `--after-open NAME`: consecutive captures from the first flip after the game opens a file (`amiga/perf_window.gdb`), each reduced between captures and reported apart and over the window; a runtime stop inside refuses it; `run_fixture` takes more FS-UAE options | step 16's demo profile; the meter's plant (a slower clock, `tools/perf_meter.py`) |
+| `tools/perf_flight.py` | `--after-open NAME`: consecutive captures from the first flip after the game opens a file (`amiga/perf_window.gdb`), each reduced between captures and reported apart and over the window; a runtime stop inside refuses it; `run_fixture` takes more FS-UAE options and the image's Shell arguments; `--keys LIST --after-key RAW [--fields N]`: the window from a test image's key (KEYS) | step 16's demo profile; the meter's plant (a slower clock, `tools/perf_meter.py`); 16l's menus (`tools/perf_keys.py`) |
 
 New here, not from X-Wing: `tools/ledger.py` and `tools/test_ledger.py` (the result ledger
 and bounded runner, port plan F4 and F5), `tests/amiga_smoke386.py` (after Wing Commander 2's
@@ -160,7 +161,7 @@ Wing Commander 2's at `1367440` (an ancestor of the pinned `cbcc6b6`; itself X-W
 `tools/perf_replay.py` (the replay timed in the guest's field counter) is new here, and
 step 16's `amiga/perf_window.gdb` (a long window, reduced capture by capture) and
 `tools/profile_lowering.py` (the generated code priced by lowering class), and its meter,
-`tools/perf_meter.py` with `amiga/perf_meter.gdb`. Step 14's gameport
+`tools/perf_meter.py` with `amiga/perf_meter.gdb`, and 16l's `tools/perf_keys.py` with `amiga/perf_keys.gdb` (a key's response in the menus). Step 14's gameport
 (`src/runtime386/gameport386.c`, written after DOSBox-X's `src/hardware/joystick.cpp` as the
 reference runs it) and `tests/test_gameport386.py` are new here.
 Step 13's coverage measure (`tools/route_gain.py`) is new here; the DOS create and write

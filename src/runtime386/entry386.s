@@ -57,6 +57,8 @@
 	xref	vga_win_base
 	xref	vga_win_size
 	xref	vga_st_plain
+	xref	vga_ld_plain
+	xref	vga_latch
 	xref	vga_shown_start
 	xref	vga_shown_bytes
 	xref	vga_shown_changes
@@ -212,7 +214,38 @@ VGA_ST	macro
 	movem.l	(a7)+,d0-d1/a0-a1
 	rts
 	endm
-rt_vga_ld8:	VGA_LD	8
+; rt_vga_ld8's own direct path (16l): a byte inside the window while the read form is
+; read mode 0 unchained (vga386.c vga_ld_plain: the read map's plane + 1, 0 for any other
+; form) loads the four latches and returns the read map's byte in d7, as vga_rd does; any
+; other load takes the C path. Every other register is kept. The menus' highlight
+; (root, 27B1Eh) reads each byte of its box in each plane.
+rt_vga_ld8:
+	movem.l	d6/a0-a1,-(a7)
+	moveq	#0,d6
+	move.b	vga_ld_plain,d6
+	beq.s	.c
+	move.l	a0,d7
+	sub.l	a6,d7
+	sub.l	vga_win_base,d7
+	cmp.l	vga_win_size,d7
+	bhs.s	.c
+	andi.l	#$ffff,d7
+	lea	vga_planes,a0
+	adda.l	d7,a0
+	lea	vga_latch,a1
+	move.b	(a0),(a1)+
+	move.b	($10000,a0),(a1)+
+	move.b	($20000,a0),(a1)+
+	move.b	($30000,a0),(a1)+
+	ifd	PLANT_VGA_LD8
+	moveq	#1,d6			; tests/host386_sabotage.py: plane 0's byte, whatever the read map
+	endc
+	moveq	#0,d7
+	move.b	-5(a1,d6.w),d7		; a1 = vga_latch + 4, d6 = the plane + 1
+	movem.l	(a7)+,d6/a0-a1
+	rts
+.c:	movem.l	(a7)+,d6/a0-a1
+	VGA_LD	8
 rt_vga_ld16:	VGA_LD	16
 rt_vga_ld32:	VGA_LD	32
 ; rt_vga_st8's own direct path (step 16c): a byte inside the window while the write form

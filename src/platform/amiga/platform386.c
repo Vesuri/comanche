@@ -231,10 +231,17 @@ static int dac_changed(void)
  * models): the field task presses Enter through Input.cpp's path (amiga_key) at KEYAT
  * fields since the takeover and releases it 5 fields later, and holds joystick A's
  * button 1 through Input.cpp's joystick (amiga_joystick_script) from JOYAT for 5 fields.
+ * KEYS=list (tools/perf_meter.py's menus) presses a list of keys the same way: items
+ * "field:raw" separated by commas, raw the Amiga raw key code in hex, and a field with a
+ * leading + counted from the previous key's make (at most TEST_KEYS keys).
  * Not in a release image. */
 #define TEST_KEY_RAW 0x44               /* Return */
+#define TEST_KEYS 32
 static uint32_t test_key_at, test_joy_at, test_stop_at;
 static uint16_t test_key_fields, test_joy_fields;
+static uint32_t test_keys_at[TEST_KEYS];    /* fields; + items made absolute at their make */
+static uint8_t test_keys_raw[TEST_KEYS], test_keys_rel[TEST_KEYS];
+static uint32_t test_keys_n, test_keys_i, test_keys_last;
 /* tests/amiga_stop386.py: at STOPAT fields the field task arms a runtime stop, which the
  * next 3DAh read raises from the guest's own context (clock386.c plat_vga_status_at), as
  * the dispatcher's stops are raised: the stop's log and hand-back then run as a real
@@ -243,16 +250,63 @@ extern volatile uint8_t amiga_test_stop;   /* clock386.c */
 
 static void test_key(void)
 {
+    if (!test_key_at && test_keys_i < test_keys_n) {
+        uint32_t at = test_keys_at[test_keys_i];
+        test_key_at = test_keys_rel[test_keys_i] ? test_keys_last + at : at;
+    }
     if (!test_key_at || amiga_frames < test_key_at) {
         return;
     }
+    uint8_t raw = test_keys_i < test_keys_n ? test_keys_raw[test_keys_i] : TEST_KEY_RAW;
     if (!test_key_fields) {
-        amiga_key(TEST_KEY_RAW, 0);
+        amiga_key(raw, 0);
+        test_keys_last = amiga_frames;
         test_key_fields = 5;
     } else if (!--test_key_fields) {
-        amiga_key(TEST_KEY_RAW, 1);
+        amiga_key(raw, 1);
         test_key_at = 0;
+        if (test_keys_i < test_keys_n) {
+            ++test_keys_i;
+        }
     }
+}
+
+/* KEYS's list; 0 on a malformed one (the options fail). */
+static int test_keys_parse(const char *p)
+{
+    while (*p) {
+        if (test_keys_n == TEST_KEYS) {
+            return 0;
+        }
+        uint32_t at = 0, raw = 0, digits = 0, hex = 0;
+        test_keys_rel[test_keys_n] = *p == '+';
+        p += *p == '+';
+        while (*p >= '0' && *p <= '9') {
+            at = at * 10 + (uint32_t)(*p++ - '0');
+            ++digits;
+        }
+        if (!digits || *p++ != ':') {
+            return 0;
+        }
+        for (;;) {
+            char c = *p;
+            uint32_t v = c >= '0' && c <= '9' ? (uint32_t)(c - '0') :
+                         c >= 'a' && c <= 'f' ? (uint32_t)(c - 'a' + 10) :
+                         c >= 'A' && c <= 'F' ? (uint32_t)(c - 'A' + 10) : 16u;
+            if (v == 16u) {
+                break;
+            }
+            raw = raw * 16 + v;
+            ++hex;
+            ++p;
+        }
+        if (!hex || raw > 0x7f || (*p && *p++ != ',')) {
+            return 0;
+        }
+        test_keys_at[test_keys_n] = at;
+        test_keys_raw[test_keys_n++] = (uint8_t)raw;
+    }
+    return test_keys_n != 0;
 }
 
 static void test_joy(void)
@@ -271,11 +325,11 @@ static void test_joy(void)
 #endif
 
 /* The options: ANALOG (the joystick's pot counters, Input.cpp), from the Shell or as the
- * icon's tooltype; a test image also takes KEYAT, JOYAT and STOPAT. */
+ * icon's tooltype; a test image also takes KEYAT, JOYAT, STOPAT and KEYS. */
 #ifdef COM_RELEASE
 #define OPTIONS "ANALOG/S"
 #else
-#define OPTIONS "ANALOG/S,KEYAT/K/N,JOYAT/K/N,STOPAT/K/N"
+#define OPTIONS "ANALOG/S,KEYAT/K/N,JOYAT/K/N,STOPAT/K/N,KEYS/K"
 #endif
 static int options(void)
 {
@@ -298,7 +352,7 @@ static int options(void)
         }
         return 1;
     }
-    LONG values[4] = {0, 0, 0, 0};
+    LONG values[5] = {0, 0, 0, 0, 0};
     struct RDArgs *args = ReadArgs((CONST_STRPTR)OPTIONS, values, 0);
     if (!args) {
         PrintFault(IoErr(), (CONST_STRPTR)"Comanche");
@@ -314,6 +368,11 @@ static int options(void)
     }
     if (values[3]) {
         test_stop_at = (uint32_t)*(LONG *)values[3];
+    }
+    if (values[4] && (values[1] || !test_keys_parse((const char *)values[4]))) {
+        FreeArgs(args);
+        PutStr((CONST_STRPTR)"Comanche: KEYS takes field:raw items (+field after the last make), without KEYAT\n");
+        return 0;
     }
 #endif
     FreeArgs(args);

@@ -42,6 +42,8 @@ PLANTS = [
      "m04-attract-external", "m04-attract-external-0", []),
     ("VGA_ST16", "plane 3 dropped by a word store's own direct path (entry386.s rt_vga_st16)",
      "m04-attract-external", "m04-attract-external-0", []),
+    ("VGA_LD8", "plane 0's byte for every read map from a byte load's own direct path (entry386.s rt_vga_ld8)",
+     "m08-main-menu", "m08-main-menu", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",
      "rt_ret_mismatch", []),
     ("INT_DEAD", "an int's dead status flags not masked in its frame and records (machine386.c rt_int_c)",

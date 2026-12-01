@@ -11,7 +11,8 @@ uint8_t vga_planes[4][0x10000];
 uint8_t vga_dac[768];
 static uint8_t seq[8], gc[9], crtc[0x19], attr[0x15], misc = 0x63;
 static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_ff, dac_w, dac_r, dac_sub, dac_state, pel = 0xff;
-static uint8_t latch[4];
+uint8_t vga_latch[4];                  /* entry386.s's rt_vga_ld8 loads them too */
+#define latch vga_latch
 static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer 08h */
 
 /* The direct paths (step 12's profile, docs/feasibility.md): the window's bounds, and
@@ -27,6 +28,10 @@ static uint8_t w_fast, w_mask, r_fast;
  * store takes the C path), and marks a shown change as mark() does. */
 uint32_t vga_win_base = 0xa0000, vga_win_size = 0x20000;
 uint8_t vga_st_plain;
+/* 16l: rt_vga_ld8's own direct path reads vga_ld_plain, the read map's plane + 1 while
+ * the read form is r_fast's (read mode 0 unchained; 0 otherwise: every load takes the C
+ * path), loads the four latches and returns that plane's byte, as vga_rd does. */
+uint8_t vga_ld_plain;
 #define win_base vga_win_base
 #define win_size vga_win_size
 /* Text mode 3: the game sets it only on its way out to DOS, then prints through DOS and
@@ -56,6 +61,7 @@ static uint8_t map_mask(void)
 static void st_update(void)
 {
     vga_st_plain = w_fast == FAST_PLAIN ? w_mask : 0;
+    vga_ld_plain = r_fast ? (uint8_t)((gc[4] & 3) + 1) : 0;
 }
 
 static void fast_update(void)

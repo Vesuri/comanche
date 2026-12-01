@@ -5,6 +5,7 @@
   perf_flight.py OUT [--mark 1400] [--frames 1] [--gap 500] [--captures 2] [--exe amiga/out/Comanche.exe]
                  [--elf amiga/out/Comanche.elf] [--no-profile]
   perf_flight.py OUT --after-open NAME --captures N [--exe ...] [--elf ...]
+  perf_flight.py OUT --keys LIST --after-key RAW [--fields 100] [--captures 1] [--exe ...] [--elf ...]
 
 The image needs no input: from the takeover it runs the logo, the title and the attract
 flights. amiga/perf_flight.gdb marks the window at the first page flip once MARK IRQ0
@@ -26,6 +27,11 @@ reduced to its summary between captures and its capture deleted. Output OUT/: gd
 fixture.gdb, window.json (each capture's fields and IRQ0 periods), profile-K.npz and
 profile-K.txt per capture, profile-all.txt over the window; one line per capture: its
 flips, file opens and class shares. A runtime stop inside the window refuses it.
+
+--keys LIST --after-key RAW: the same window on a test image (amiga/out/Comanche.exe)
+pressing the Shell argument KEYS=LIST (platform386.c test_key, tools/perf_keys.py), from
+the make of the last key in LIST whose Amiga raw code (hex) is RAW; --fields: each
+capture's length (open work 16l: the pilot selector's cursor down, 25 fields).
 
 Emulated fields, never wall time. The machine: AmigaXDev's cycle-exact preset a1200-030
 (50 MHz 68030, data cache) without its MMU (--uae_mmu_model=0): FS-UAE's profiler records
@@ -60,9 +66,10 @@ def check_emulator() -> str:
     return digest
 
 
-def run_fixture(args, out, run, text, extra=""):
+def run_fixture(args, out, run, text, extra="", com_args=None):
     """The image under the fixture on its own run directory and gdb port: the gdb log's lines.
-    EXTRA: more FS-UAE options (tools/perf_meter.py's plant: a slower clock)."""
+    EXTRA: more FS-UAE options (tools/perf_meter.py's plant: a slower clock); COM_ARGS: the
+    image's Shell arguments (a test image's KEYS: tools/perf_keys.py)."""
     (out / "fixture.gdb").write_text(text)
     with socket.socket() as s:      # its own gdb stub port: fixtures may run side by side
         s.bind(("127.0.0.1", 0))
@@ -73,6 +80,8 @@ def run_fixture(args, out, run, text, extra=""):
                EXTRA_ARGS=f"--uae_mmu_model=0 {extra}".strip())
     for k in ("CPU", "FAST_KB", "FAST_MEMORY"):
         env.pop(k, None)
+    if com_args is not None:
+        env["COM_ARGS"] = com_args
     with (out / "gdb.log").open("w") as log:
         r = subprocess.run(["nice", "-n", "10", "bash", str(ROOT / "amiga/debug.sh"), "",
                             str(out / "fixture.gdb"), str(args.exe.resolve())], env=env, stdout=log,
@@ -87,8 +96,8 @@ def run_fixture(args, out, run, text, extra=""):
 
 
 def window(args, out, run, text, emulator, od) -> int:
-    """--after-open: the captures' summaries, reported one by one and over the window."""
-    lines = run_fixture(args, out, run, text)
+    """--after-open, --after-key: the captures' summaries, reported one by one and over the window."""
+    lines = run_fixture(args, out, run, text, com_args=f"KEYS={args.keys}" if args.keys else None)
     mark = next(x.split() for x in lines if x.startswith("WINDOW_MARK "))
     caps = [[int(v) for v in x.split()[1::2]] for x in lines if x.startswith("PROFILE_START ")]
     ends = [[int(v) for v in x.split()[1::2]] for x in lines if x.startswith("PROFILE_END ")]
@@ -140,6 +149,9 @@ def main() -> int:
     ap.add_argument("--keep-capture", action="store_true")
     ap.add_argument("--timeout", type=int, default=7200)
     ap.add_argument("--after-open", metavar="NAME", help="a long window from this file's open (four or eight characters)")
+    ap.add_argument("--keys", help="a test image's KEYS list (field:raw items)")
+    ap.add_argument("--after-key", metavar="RAW", help="the window from the last make of this raw key (hex)")
+    ap.add_argument("--fields", type=int, default=100, help="fields a capture (100 at most)")
     args = ap.parse_args()
     emulator = check_emulator()
     out = args.out.resolve()
@@ -149,19 +161,36 @@ def main() -> int:
     run.mkdir(parents=True, exist_ok=True)
     capture = out / "profile.bin"
     od = shutil.which("m68k-amiga-elf-objdump") or str(Path.home() / ".local/opt/bin/m68k-amiga-elf-objdump")
-    if args.after_open:
+    if not 1 <= args.fields <= 100:
+        sys.exit("--fields: 1 to 100 (FS-UAE's most)")
+    if bool(args.keys) != bool(args.after_key) or (args.after_key and args.after_open):
+        sys.exit("--keys and --after-key go together, without --after-open")
+    if args.after_key:
+        raw = int(args.after_key, 16)
+        items = [x.split(":") for x in args.keys.split(",")]
+        if not any(int(r, 16) == raw for _, r in items):
+            sys.exit(f"--after-key {args.after_key}: not in --keys")
+        k = sum(1 for _, r in items if int(r, 16) == raw)
+        mark = (f"break *amiga_key if *(unsigned int *)($sp+4) == {raw:#x} && *(unsigned int *)($sp+8) == 0\n"
+                f"ignore $bpnum {k - 1}\ncontinue")
+        args.after_open = f"key {args.after_key}"
+    elif args.after_open:
         name = args.after_open
         if len(name) not in (4, 8) or not name.isascii():
             sys.exit("--after-open takes the first four or eight characters of a file name")
         path = "*(char **)($sp+4)"
         cond = " && ".join(f"*(unsigned int *)({path} + {i}) == 0x{name[i:i + 4].encode().hex().upper()}"
                            for i in range(0, len(name), 4))
+        mark = (f"break *plat_open if {cond}\ncontinue\n"
+                f"printf \"OPENED {name} field %u ticks %u\\n\", amiga_frames, rt_irq_taken[0]\n"
+                f"delete $bpnum\nbreak *R_17487\ncontinue")
+    if args.after_open:
         stem = capture.with_suffix("")
         reduce = (f"nice -n 10 {sys.executable} '{ROOT / 'tools/profile_report.py'}' --save "
                   f"'{stem}-%d.npz' '{stem}-%d.bin' '{args.elf.resolve()}' --objdump '{od}' && "
                   f"rm -f '{stem}-%d.bin'")
         text = (ROOT / "amiga/perf_window.gdb").read_text()
-        text = text.replace("@NAME@", name).replace("@COND@", cond)
+        text = text.replace("@MARK@", mark).replace("@FIELDS@", str(args.fields))
         text = text.replace("@CAPTURES@", str(args.captures)).replace("@REDUCE@", reduce)
         text = text.replace("@OUT@", str(stem))
         return window(args, out, run, text, emulator, od)

@@ -381,6 +381,25 @@ count): a single `stos` at a VGA site now lowers as a VGA store and EDI's step
 string ops 11%, the VGA model's byte paths 10%, the fill's flags images 8%; the 0.94 s
 switch is 7 times the original's, a flight frame 10 times.
 
+**16l, the menus.** A key's response on the test image (`amiga/out/Comanche.exe`, its
+Shell argument `KEYS`: platform386.c test_key), timed by `tools/perf_keys.py` (the cursor key: from its
+make to the first present from the field before the next flip, the menu waiting again
+300 fields on) and
+profiled by `tools/perf_flight.py --keys 1600:44,+400:4D --after-key 4D --fields 25`: Enter
+in the demo's flight opens the pilot selector, cursor down 400 fields later moves its
+highlight. The original moves it within 20 ms on the reference machine: in the m08
+reference run its up key's release, 600,000 instructions after the make, finds it back
+in the keyboard poll (root, 1A259h) (DERIVED at 30,000 cycles/ms). The 16p image takes 23
+fields to the flip (0.46 s; 29–30 at 40 MHz: CPU-bound), 24–25 to the present. The highlight
+(root, 27B1Eh) remaps its box through a 256-byte table at 5D100h, a byte read and half a
+word store per byte in each plane: 31,633 VGA byte reads and 15,817 word stores in 20
+fields (MEASURED, the profile's counts), the VGA model 69% of the response's 25 fields
+(the reads' C path 53%, about 650 cycle units a byte all told). A byte load in read mode
+0 now takes its own direct path in `entry386.s` (`rt_vga_ld8`): the response 24.5 → 13.5
+fields to the present (0.49 → 0.27 s), −45% (noise 1; `tools/perf_keys.py`, two runs an
+arm, the 16p test image the control; 30.5 at 40 MHz, its plant). What remains of it (MEASURED, the same window):
+the highlight's own generated code, `rt_vga_ld8` 14.8% and `rt_vga_st16` 10.9%.
+
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long
 read from memory and used as a number. An indexed load then a bit-field extract of its top

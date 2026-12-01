@@ -244,7 +244,9 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   A word store takes the same direct path (`rt_vga_st16`, plant `VGA_ST16`), and a single
   `stos` at a VGA site lowers as a VGA store and EDI's step, not a string op
   (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in
-  `tests/m68k_prog386_sabotage.py`).
+  `tests/m68k_prog386_sabotage.py`). A byte load in read mode 0 unchained loads the
+  latches and returns the read map's byte in `entry386.s` itself (`rt_vga_ld8`, from
+  `vga_ld_plain`: the read map + 1, 0 for any other form; 16l, plant `VGA_LD8`).
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
 - The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in

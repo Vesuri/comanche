@@ -1,8 +1,9 @@
-# A long profile window (tools/perf_flight.py --after-open): the A1200 image with no input
-# runs the logo, the title and the attract loop. The window starts at the first page flip
-# ((root, 17487h), once a flip) after the game opens a file whose name starts with @NAME@
-# (compared a long at a time): a guest event, the same scene in every build.
-# Then @CAPTURES@ consecutive 100-field instruction profiles (FS-UAE's most), no gdb stop
+# A long profile window (tools/perf_flight.py --after-open, --after-key): the A1200 image
+# with no input runs the logo, the title and the attract loop. The window starts at the
+# first page flip ((root, 17487h), once a flip) after the game opens a file whose name
+# starts with NAME (compared a long at a time), or at the make of a test image's KEYS
+# key (amiga_key): a guest event or the field the list names, the same in every build.
+# Then @CAPTURES@ consecutive @FIELDS@-field instruction profiles (100: FS-UAE's most), no gdb stop
 # inside one. Between two captures, while gdb holds the machine (no emulated time passes),
 # the capture just written is reduced to its summary and deleted: a 100-field capture of
 # the flight is about 2 GB (MEASURED), its summary a few MB (tools/profile_report.py
@@ -22,18 +23,13 @@ commands
   printf "COM_PERF_HANDBACK %s\n", amiga386_log
   quit 1
 end
-break *plat_open if @COND@
-continue
-printf "OPENED @NAME@ field %u ticks %u\n", amiga_frames, rt_irq_taken[0]
-delete $bpnum
-break *R_17487
-continue
+@MARK@
 printf "WINDOW_MARK field %u ticks %u\n", amiga_frames, rt_irq_taken[0]
 delete
 set $c = 0
 while $c < @CAPTURES@
   printf "PROFILE_START %d field %u ticks %u\n", $c, amiga_frames, rt_irq_taken[0]
-  eval "monitor profile 100 \"\" \"@OUT@-%d.bin\"", $c
+  eval "monitor profile @FIELDS@ \"\" \"@OUT@-%d.bin\"", $c
   printf "PROFILE_END %d field %u ticks %u\n", $c, amiga_frames, rt_irq_taken[0]
   eval "shell @REDUCE@", $c, $c, $c
   set $c = $c + 1

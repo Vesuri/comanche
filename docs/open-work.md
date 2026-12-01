@@ -197,12 +197,16 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, and the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
-  menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
-  menu window for the meter and the profile (`tools/perf_meter.py` and
-  `tools/perf_flight.py` time the demo's load, title, flight and view switch only), then price it
-  and order its changes with the items above.
+  menu and the others the keyed milestones reach, m07–m26) and make them faster. The
+  measure is a key's response on the test image (`tools/perf_keys.py`, the profile
+  `tools/perf_flight.py --keys --after-key`): the pilot selector's cursor down took 24.5
+  fields after 16p and 13.5 after the byte load's direct path, against the original's
+  20 ms ([feasibility](feasibility.md#the-steps-a-b)). Next: the highlight (root, 27B1Eh)
+  as a native twin (its box remapped per plane in `vga_planes`, an `annotations/hle.csv`
+  row and its oracle), if the owner wants it; then the other menus' keys by the
+  milestones' schedules, each priced the same way.
 - 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
   mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
   samples with a patched shift and offset, into one Sound Blaster block a call from its
