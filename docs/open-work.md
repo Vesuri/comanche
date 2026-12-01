@@ -198,9 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
 the demo flight takes 627 ms a frame, after 16c 494 ms ([feasibility](feasibility.md#the-steps-a-b)).
-- 16e, partial registers without bit fields (next): 4.4% of the flight (`bfextu`/`bfins` for AH,
-  BH, CH, DH).
-- 16f, flags through calls: 11.1% of the load (the RLE loop's PF and AF, (root, 17CF4h),
+- 16f, flags through calls (next): 11.1% of the load (the RLE loop's PF and AF, (root, 17CF4h),
   17D26h), 4.2% of the flight: a callee whose every path sets a flag before any exit leaves
   that flag dead at its call sites (`translator/prog386.py` liveness, now all live at
   the return check's unknown successor).

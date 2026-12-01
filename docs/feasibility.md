@@ -321,6 +321,18 @@ compare with an immediate, nor a long only copied between memory and memory: the
 step named do not occur, and a value used as a number needs its swap under the
 little-endian contract.
 
+**16e** (closed without a change). The bit fields over the 16c image's flight captures
+14–21 (MEASURED: each instruction's cycle units over its executions, from the profile's
+counts): an insert into a byte's high half (`bfins` at 16,8: AH, BH, CH, DH written) 2.46%
+of the window, 3.63M executions at about 5.0 units; an extract from it (`bfextu` at 16,8)
+1.06% alone and 0.95% in a read-modify-write pair with an insert, 1.84M and 1.92M
+executions at about 4.3; the top ten bits of a long (`bfextu` at 0,10, a shift, not a
+partial register) 1.58%. The forms without bit fields cost more or about the same: an
+insert as `ror.w #8`, `move.b`, `ror.w #8` about 8.8 units (3.1, 2.6 and 3.1 measured the
+same way), an extract as `move.w` and `lsr.w #8` about 4. Only the pairs would gain, by
+rotating once around the operation, about 3 units each: 0.7% of the window, under the
+flight's 4.2% threshold.
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |
