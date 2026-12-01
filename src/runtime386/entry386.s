@@ -51,6 +51,13 @@
 	xref	rt_vga_ld_c
 	xref	rt_vga_st_c
 	xref	rt_vga_string_c
+	xref	vga_planes
+	xref	vga_win_base
+	xref	vga_win_size
+	xref	vga_st_plain
+	xref	vga_shown_start
+	xref	vga_shown_bytes
+	xref	vga_shown_changes
 	xref	__code
 	xref	__code_end
 
@@ -206,7 +213,50 @@ VGA_ST	macro
 rt_vga_ld8:	VGA_LD	8
 rt_vga_ld16:	VGA_LD	16
 rt_vga_ld32:	VGA_LD	32
-rt_vga_st8:	VGA_ST	8
+; rt_vga_st8's own direct path (step 16c): a byte inside the window while the write form
+; is mode 0's plain one (vga386.c vga_st_plain: the map mask, 0 for any other form) goes
+; to each enabled plane here, marked as a shown change as vga386.c mark() does; any
+; other store takes the C path. d6, d7 and a0 are kept as the C path keeps them.
+rt_vga_st8:
+	movem.l	d6-d7/a0,-(a7)		; the value's low byte now at 19(a7)
+	move.b	vga_st_plain,d7
+	beq.s	.c
+	move.l	a0,d6
+	sub.l	a6,d6
+	sub.l	vga_win_base,d6
+	cmp.l	vga_win_size,d6
+	bhs.s	.c
+	andi.l	#$ffff,d6
+	move.l	d6,d7
+	sub.l	vga_shown_start,d7
+	andi.l	#$ffff,d7
+	cmp.l	vga_shown_bytes,d7
+	bhs.s	.shown
+	addq.l	#1,vga_shown_changes
+.shown:
+	lea	vga_planes,a0
+	adda.l	d6,a0
+	move.b	19(a7),d6
+	move.b	vga_st_plain,d7
+	ifd	PLANT_VGA_ST8
+	andi.b	#7,d7			; tests/host386_sabotage.py: plane 3 dropped
+	endc
+	lsr.b	#1,d7
+	bcc.s	.p1
+	move.b	d6,(a0)
+.p1:	lsr.b	#1,d7
+	bcc.s	.p2
+	move.b	d6,($10000,a0)
+.p2:	lsr.b	#1,d7
+	bcc.s	.p3
+	move.b	d6,($20000,a0)
+.p3:	lsr.b	#1,d7
+	bcc.s	.done
+	move.b	d6,($30000,a0)
+.done:	movem.l	(a7)+,d6-d7/a0
+	rts
+.c:	movem.l	(a7)+,d6-d7/a0
+	VGA_ST	8
 rt_vga_st16:	VGA_ST	16
 rt_vga_st32:	VGA_ST	32
 

@@ -197,13 +197,8 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame ([feasibility](feasibility.md#the-steps-a-b)).
-- 16c, the VGA model's paths (next): about 20% of the flight, 15% of the load, 12% of the title: a
-  store into the window from generated code without its four calls (the entry's own direct
-  path: 9.1% of the flight); the string direct path by longs where the map mask selects one
-  plane or all four (7.4%); a map-mask or write-mode write that updates only what it
-  changes (3.9%) (`src/runtime386/vga386.c`, `entry386.s`; `tests/test_vga386.py`).
-- 16d, byte swaps where byte order does not matter: up to 6.4% of the flight, 4.1% of the
+the demo flight takes 627 ms a frame, after 16c 494 ms ([feasibility](feasibility.md#the-steps-a-b)).
+- 16d, byte swaps where byte order does not matter (next): up to 6.4% of the flight, 4.1% of the
   title, 3.1% of the load, under the little-endian contract ([design](design.md)): and,
   or, xor, test and equality compares with an immediate swapped at translation; a long
   only copied between memory and memory unswapped. A census of the swaps by use first.

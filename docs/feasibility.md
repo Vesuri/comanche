@@ -251,7 +251,10 @@ a gdb stop at every page flip and file open (no emulated time passes in one) rec
 field, the frames shown and the IRQ0 periods. Three measures a run, in emulated fields:
 the title's flight in fields a shown frame (the open of `COMA.RLE` to that of `WIN3.PCX`),
 the demo's load (the title's last flip to the demo flight's first), and the demo flight's
-first 1,000 fields in fields a frame. The first arm is the control: a step's parent,
+first 1,000 fields in fields a frame, up to its pause: the demo stops its flight for about
+220 fields after its 29th frame (MEASURED, the images of 16b and 16c), which a build fast
+enough reaches inside the 1,000 fields (16c's), so the flight is the same 29 frames in
+every build that does. The first arm is the control: a step's parent,
 built and kept before the change. Another arm's change in a measure counts only at
 twice the noise or more (port plan F9), the noise being the largest spread of two runs
 of one arm in that session. Four runs take 90 s.
@@ -283,6 +286,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | Step | Title (fields a shown frame) | Load (fields) | Flight (fields a frame) | Priced |
 |---|---|---|---|---|
 | 16b, computed calls by table | 5.81 → 5.78, within noise | 760 → 758, within noise | 38.80 → 31.33 (776 → 627 ms), −19.3% | dispatch 16.45% of the window (chains) → 1.80% (the table) and 0.01% (chains); 21 → 27 flips |
+| 16c, the VGA model's paths | 5.93 → 5.13 (119 → 103 ms), −13.5% | 798 → 806, within noise (9) | 31.21 → 24.72 (624 → 494 ms), −20.8% | the VGA model 7.76M → 3.44M cycle units a flip (26.1% → 11.9% of the window) |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -291,6 +295,19 @@ compared with the site's other traced targets, and an unknown one still goes to 
 dispatcher. The gain is 149 ms a frame, more than the chains' 128 ms. The profile does not
 say where the other 21 ms comes from; INFERRED: the instruction cache, which a chain's
 links had filled at every step.
+
+**16c.** A byte store into the VGA window from generated code (7,900 a frame, 440 cycle
+units each through four calls) takes `rt_vga_st8`'s own path in `entry386.s` while the
+write form is write mode 0's plain one: about 130 units. A string op's direct path writes
+each enabled plane whole, by longs (about 1,270 units an op, from 2,600), and marks one
+shown change for the run. A map-mask write updates only the mask, and a graphics
+controller write of an unchanged value nothing (`fast_update` 37,260 calls in the window,
+then 864); an index and data word to a VGA port goes to the model without its byte
+split. The model's saving prices about 86 ms of the 130 ms a frame; INFERRED again: the
+instruction and data caches. The load's string ops are short (65,395 in 700 fields), so
+their call overhead stays, and the load is within noise. 16c's session read the parent's
+load at 793–802 fields where 16b's read 757–760: the load's level moves between sessions
+(the emulated file system's reads, INFERRED), its two arms within one session agree.
 
 ## Memory (open work 4b)
 

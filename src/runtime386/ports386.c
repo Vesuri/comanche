@@ -84,6 +84,11 @@ uint32_t port_in(uint16_t p, int width)
 
 void port_out(uint16_t p, int width, uint32_t v)
 {
+    if (width == 16 && vga_port(p) && vga_port((uint16_t)(p + 1))) {
+        vga_port_out(p, (uint8_t)v);    /* an index and its data (step 16c) */
+        vga_port_out((uint16_t)(p + 1), (uint8_t)(v >> 8));
+        return;
+    }
     if (width == 16) {
         port_out(p, 8, v & 0xff);
         port_out((uint16_t)(p + 1), 8, (v >> 8) & 0xff);

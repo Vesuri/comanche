@@ -30,11 +30,14 @@ PLANTS = [
      "RAM", []),
     ("LIVE_FLAG_PUSHED", "a live status flag inverted in a delivered frame (machine386.c rt_poll_c)",
      "m04-attract-external", "", []),
-    ("FAST_PLAIN", "plane 3 dropped by the direct write in mode 0 (vga386.c fast_wr)", "m02-logo", "VRAM", []),
-    ("FAST_LATCH", "plane 1 given the byte, not its latch, in write mode 1 (vga386.c fast_wr)", "m02-logo",
+    ("FAST_PLAIN", "plane 3 dropped by the direct write in mode 0 (vga386.c fast_wr, string_fast)", "m02-logo",
      "VRAM", []),
+    ("FAST_LATCH", "plane 1 given the byte, not its latch, in write mode 1 (vga386.c fast_wr, string_fast)",
+     "m02-logo", "VRAM", []),
     ("FAST_STRING", "EDI one element short after a direct string op (vga386.c string_fast)", "m02-logo",
      "", []),
+    ("VGA_ST8", "plane 3 dropped by a byte store's own direct path (entry386.s rt_vga_st8)",
+     "m04-attract-external", "m04-attract-external-0", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",
      "rt_ret_mismatch", []),
     ("LOAD_BP", "the stub's bit buffer left one bit off (load386.c unpack)", "m01-boot", "ebp", BOOT),
@@ -69,8 +72,12 @@ PLANTS = [
 
 
 def main() -> int:
-    missed = []
+    only = set(sys.argv[1:])                # names: run only these plants (a probe, not the gate)
+    missed, ran = [], 0
     for name, what, ms, word, extra in PLANTS:
+        if only and name not in only:
+            continue
+        ran += 1
         out = REPO / "build/host386-plant" / name.lower()
         if name.isupper():
             b = subprocess.run(["make", "-s", f"H386={out}", f"PLANT386=-DPLANT_{name}",
@@ -92,7 +99,7 @@ def main() -> int:
               flush=True)
         if not caught:
             missed.append(name)
-    print(f"host386 sabotage: {len(PLANTS) - len(missed)} of {len(PLANTS)} caught")
+    print(f"host386 sabotage: {ran - len(missed)} of {ran} caught")
     if missed:
         print("SABOTAGE FAIL host386: missed " + ", ".join(missed))
         return 1

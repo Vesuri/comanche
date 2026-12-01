@@ -199,7 +199,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   window (the host run fails on any access). Unchained planes, latches, write modes 0–3,
   read modes 0–1, the DAC, and the S3's index decoding (sequencer index & 3Fh, extension
   registers locked unless seq 08h = 06h). A VGA register read is checked against the
-  model.
+  model. The direct paths (step 16c): a byte store in write mode 0's plain form goes to the
+  enabled planes in `entry386.s` itself (`rt_vga_st8`, from `vga_st_plain`, the window's
+  bounds and the shown page's), a forward string op into the window writes each enabled
+  plane whole by longs, and a map-mask write updates only the mask
+  (`tests/host386_sabotage.py`: `VGA_ST8`, `FAST_PLAIN`, `FAST_LATCH`, `FAST_STRING`).
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
 - The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in

@@ -14,7 +14,10 @@ with no input. From each run's flips and file opens, in emulated fields (PAL, 20
   load    the demo's load: the title's last flip to the demo flight's first (after the
           open of DEMO1.SCR), the picture's few flips included
   flight  fields per frame over the demo flight's first FLIGHT fields: from its first flip,
-          the flips before FLIGHT fields have passed
+          the flips before FLIGHT fields have passed, up to the first pause (an interval over
+          four times the median): the demo pauses its flight for some 220 fields after its
+          29th frame (MEASURED, the images of 16b and 16c), so the same 29 frames in a build
+          fast enough to reach the pause inside the window
 The noise of a measure is its largest spread between two runs of one arm, at least its
 quantum (one field over the span: 1/frames, or 1 for the load). The first arm is the
 control (the parent); each other arm's change in a measure counts (port plan F9) only at
@@ -71,10 +74,16 @@ def parse(lines, flight):
     fl = [f for f in fflips if f[0] < f0[0] + flight]
     if fflips[-1][0] < f0[0] + flight:
         sys.exit("perf_meter: the run ended before the flight window did")
+    gaps = [b[0] - a[0] for a, b in zip(fl, fl[1:])]
+    cut = next((k for k, g in enumerate(gaps) if g > 4 * statistics.median(gaps)), None)
+    if cut is not None:
+        fl = fl[:cut + 1]                   # the flips before the pause
+    if len(fl) < 10:
+        sys.exit("perf_meter: fewer than ten flight frames before the pause")
     shown = t1[1] - t0[1]
     return {"title_open": title[0], "title_end_open": end[0], "demo_open": demo[0], "title_first_flip": t0[0],
             "title_last_flip": t1[0], "title_shown": shown, "title_flips": len(tflips),
-            "flight_first_flip": f0[0], "flight_frames": len(fl) - 1,
+            "flight_first_flip": f0[0], "flight_frames": len(fl) - 1, "flight_pause": fl[-1][0] if cut is not None else None,
             "title": (t1[0] - t0[0]) / shown, "title_q": 1 / shown,
             "load": f0[0] - t1[0], "load_q": 1,
             "flight": (fl[-1][0] - f0[0]) / (len(fl) - 1), "flight_q": 1 / (len(fl) - 1)}
