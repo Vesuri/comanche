@@ -31,7 +31,11 @@ program's own equates (the `G_` offsets off a6 at the head of the generated root
                   runtime/platform class)
   work            the rest: the guest's own operations as lowered
 Shares are of the window's total cycle units (all classes of tools/profile_report.py), and
-of generated code. Written for this project.
+of generated code. --swaps adds the census of step 16d: the byte swaps' cycles by their use,
+each swap run (the ror and swap instructions in a row) keyed by the instruction before it
+and the one after it in the generated code, registers and numbers generalised (a load then
+a swap is the long read from memory; a swap then a store, the write; a swap between two
+ALU instructions, a value passed through). Written for this project.
 """
 import argparse
 import hashlib
@@ -145,6 +149,7 @@ def main():
     ap.add_argument("--objdump", default="m68k-amiga-elf-objdump")
     ap.add_argument("--gen", type=Path, default=P.DEFAULT_GEN)
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--swaps", action="store_true", help="the byte swaps' census by use (16d)")
     args = ap.parse_args()
     hunks = P.elf_hunks(args.objdump, args.elf)
     code_hunks = {k: (size, vma) for k, (_, size, vma, c) in enumerate(hunks) if c and k}
@@ -183,7 +188,47 @@ def main():
         o = sum(cnt[k] for k in overhead)
         parts = ", ".join(f"{k} {100 * cnt[k] / total:.2f}" for k in overhead if cnt[k])
         print(f"{100 * o / total:6.2f}%  root+{blk}  of {100 * sum(cnt.values()) / total:.2f}%: {parts}")
+    if args.swaps:
+        census(code, cls, cycles, total, args.top)
     return 0
+
+
+def shape(insn):
+    mn, ops, _ = insn
+    ops = re.sub(r"\b[0-9a-f]+ <[^>]+>", "L", ops)
+    ops = re.sub(r"#-?(\$)?[0-9a-fA-F]+", "#n", ops)
+    ops = re.sub(r"-?\b\d+\(", "n(", ops)
+    ops = re.sub(r"\bd[0-7]\b", "d", ops)
+    ops = re.sub(r"\ba[0-6]\b", "a", ops)
+    return f"{mn} {ops}".strip()
+
+
+def census(code, cls, cycles, total, top):
+    """Byte-swap cycles by (the instruction before the run, the one after it)."""
+    addrs = sorted(code)
+    by_use, runs, site = Counter(), Counter(), {}
+    k = 0
+    while k < len(addrs):
+        if cls.get(addrs[k]) != "byte swap":
+            k += 1
+            continue
+        j = k
+        while j < len(addrs) and cls.get(addrs[j]) == "byte swap" and code[addrs[j]][2] == code[addrs[k]][2]:
+            j += 1
+        c = sum(cycles.get(a, 0) for a in addrs[k:j])
+        if c:
+            before = shape(code[addrs[k - 1]]) if k else ""
+            after = shape(code[addrs[j]]) if j < len(addrs) else ""
+            by_use[(before, after)] += c
+            runs[(before, after)] += 1
+            if c > site.get((before, after), ("", 0))[1]:
+                site[(before, after)] = (code[addrs[k]][2], c)
+        k = j
+    swap = sum(by_use.values())
+    print(f"\n## Byte swaps by use (16d; {100 * swap / total:.2f}% of the window; top {top}: "
+          f"share of the window, sites executed, before | after, the costliest site)")
+    for (b, a), c in by_use.most_common(top):
+        print(f"{100 * c / total:6.2f}%  {runs[(b, a)]:5}  {b}  |  {a}  {site[(b, a)][0]}")
 
 
 if __name__ == "__main__":

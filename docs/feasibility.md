@@ -309,6 +309,18 @@ their call overhead stays, and the load is within noise. 16c's session read the 
 load at 793–802 fields where 16b's read 757–760: the load's level moves between sessions
 (the emulated file system's reads, INFERRED), its two arms within one session agree.
 
+**16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
+--swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long
+read from memory and used as a number. An indexed load then a bit-field extract of its top
+ten bits, 1.14% (232 sites, the costliest at (root, 0FEDDh)); the ray loop's variables at
+(root, 4206h–422Ch) loaded for an add, a compare or a move (0.92%, 0.52%, 0.48%: three to
+twelve sites each) and stored after an add (0.40%, 0.27%); the table loads at (root,
+2642Bh), 0.30% twice. The load's swaps are 1.2% of its window, the nearest-colour search's
+three table loads at (root, 2D330h) 0.32% each. None is an and, or, xor, test or equality
+compare with an immediate, nor a long only copied between memory and memory: the forms the
+step named do not occur, and a value used as a number needs its swap under the
+little-endian contract.
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |
