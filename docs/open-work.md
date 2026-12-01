@@ -211,6 +211,12 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
   menu window for the meter and the profile (`tools/perf_meter.py` and
   `tools/perf_flight.py` time the demo's load, title and flight only), then price it
   and order its changes with the items above.
+- 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the terrain renderer
+  writes wide pixels, wider still with "small pixels" off (INFERRED, the owner's
+  observation; to be MEASURED on the shown pages), so a c2p that knows a row's pixel width
+  converts a fraction of its pixels. In the 16f image's flight the c2p takes 3.7%
+  (MEASURED); first measure how many of the flight's shown rows repeat each pixel, in both
+  settings, and price it against that share.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
