@@ -248,13 +248,18 @@ The step 12 figures above are of the 2026-11-27 image; these are of the 0.1 imag
 **Instrument.** `tools/perf_meter.py OUT --arm NAME EXE ELF ...` runs each arm twice side by
 side under `amiga/perf_meter.gdb`, on the profile's machine, with no input and no profile:
 a gdb stop at every page flip and file open (no emulated time passes in one) records the
-field, the frames shown and the IRQ0 periods. Three measures a run, in emulated fields:
+field, the frames shown and the IRQ0 periods. Four measures a run, in emulated fields:
 the title's flight in fields a shown frame (the open of `COMA.RLE` to that of `WIN3.PCX`),
 the demo's load (the title's last flip to the demo flight's first), and the demo flight's
 first 1,000 fields in fields a frame, up to its pause: the demo stops its flight for about
 220 fields after its 29th frame (MEASURED, the images of 16b and 16c), which a build fast
 enough reaches inside the 1,000 fields (16c's), so the flight is the same 29 frames in
-every build that does. The first arm is the control: a step's parent,
+every build that does. The pause is the demo's first view switch, the fourth measure:
+the game reloads the console (`CONSOL5S.PCX`, `.DTA`) at every switch between the cockpit
+and the external view, from that open to the next flip (the run lasts until it is
+reached). The original switches in 100–150 ms on the reference machine (MEASURED, the
+gaps between the flips of `probe-n`); the 16j image took 156 fields (3.1 s) in both
+directions. The first arm is the control: a step's parent,
 built and kept before the change. Another arm's change in a measure counts only at
 twice the noise or more (port plan F9), the noise being the largest spread of two runs
 of one arm in that session. Four runs take 90 s.
@@ -275,7 +280,7 @@ independently (5.7 fields a shown frame, a load of 765 fields, 38.4 fields a fra
 **Its plants:** `--plant` runs the control's image on a 40 MHz 68030 as an extra arm. The
 meter called it slower in all three: +27.3% for the title, +25.3% for the load and +31.4%
 for the flight. One build entered as both arms came out within noise in all three (+1.4%,
-+0.1%, +0.8%).
++0.1%, +0.8%). The switch (16p): the 40 MHz arm of the 16j image +24.1% slower (noise 8).
 
 ## The steps' A/B
 
@@ -292,6 +297,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16f, flags through calls | within noise | 737.5 → 661 (13.2 s), −10.4% (noise 5) | within noise | the flags image 11.1% of the 0.1 image's load (10.3% in the RLE loop's compares), 2.8% of the 16f image's; the RLE loop's compares keep CF only |
 | 16h, the flight's native twins | 3.62 → 3.15 (72 → 63 ms), −13.0% (noise 0.10) | 688 → 688.5, within noise (11) | 24.52 → 17.31 (490 → 346 ms), −29.4% (noise 0.21) | in the 16f image's flight (captures 13–18): the terrain march (root, 0F1E0h) 17.4%, the Sound Blaster mixer (root, 06AB0h) 16.4%, the column setup (root, 095B5h) 11.3% |
 | 16j, the loads' native twins | within noise | 700.5 → 495.5 (14.0 → 9.9 s), −29.3% (noise 1) | within noise | in the 16f image's load (captures 6–12): the RLE decoder (root, 17CDBh) 22.6%, the nearest-colour search with its remap (root, 2D2F0h, 2D419h) 26.8% |
+| 16p, the view switch | within noise | 495.5 → 349.5 (9.9 → 7.0 s), −29.5% (noise 3) | within noise | the switch 156.5 → 47 fields (3.1 → 0.94 s), −70.0% (noise 4); in the 16j image's switch: the interrupt poll and the flags image 60% of its first 100 fields, the VGA model's string ops 61% of the next |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -360,6 +366,20 @@ refill's DOS reads and entered again where they return, and the nearest-colour s
 the boundary oracle in m04-attract-external (`tests/hle386.py`: the decoder on a
 stop-at-exit plan, 10 captures over its three entries; the search on 6). The remap's
 image pass stays generated (open work). Measured against 16h in one session.
+
+**16p.** Two changes, each measured on its own against 16j in one session (two runs an
+arm), then together. The console's fill at (root, 088D7h-08A62h) runs `cmp ax,[edi];
+pushf; add edi,4; popf; loopz` per element: the POPF re-armed `G_IRQ` with IF already
+set, so the next poll point called `rt_poll_c` and read the CIA clock each time, with
+nothing pending. A POPF or IRET now re-arms only when it sets IF from clear (nothing was
+held by IF otherwise; every request raises `G_IRQ` itself): the switch 156.5 → 91.5 fields
+(−41.5%), the load −11.1%. The console's chunky-to-planar blit (root, 18440h) is an
+unrolled `stosw` per word, one plane at a time (40,516 in the switch, MEASURED with a gdb
+count): a single `stos` at a VGA site now lowers as a VGA store and EDI's step
+(`lower386.py vga_stos_one`), and `rt_vga_st16` has `rt_vga_st8`'s direct path: the switch
+91.5 → 47 fields. What remains in the switch window (the 16p image, MEASURED): the other
+string ops 11%, the VGA model's byte paths 10%, the fill's flags images 8%; the 0.94 s
+switch is 7 times the original's, a flight frame 10 times.
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

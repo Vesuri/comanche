@@ -259,7 +259,59 @@ rt_vga_st8:
 	rts
 .c:	movem.l	(a7)+,d6-d7/a0
 	VGA_ST	8
-rt_vga_st16:	VGA_ST	16
+; rt_vga_st16's direct path (16p), as rt_vga_st8's: both bytes inside the window and in
+; one plane run (not at plane offset FFFFh), the low byte at the lower address; marked
+; when either byte is in the shown page. The console's blit (root, 18440h) is a stosw
+; per word.
+rt_vga_st16:
+	movem.l	d6-d7/a0,-(a7)		; the value's low word now at 18(a7), byte 0 at 19
+	move.b	vga_st_plain,d7
+	beq	.c
+	move.l	a0,d6
+	sub.l	a6,d6
+	sub.l	vga_win_base,d6
+	addq.l	#1,d6			; the second byte inside the window too
+	cmp.l	vga_win_size,d6
+	bhs	.c
+	subq.l	#1,d6
+	andi.l	#$ffff,d6
+	cmpi.w	#$ffff,d6
+	beq	.c
+	move.l	d6,d7
+	sub.l	vga_shown_start,d7
+	andi.l	#$ffff,d7
+	cmp.l	vga_shown_bytes,d7
+	blo.s	.mark
+	addq.l	#1,d7
+	andi.l	#$ffff,d7
+	cmp.l	vga_shown_bytes,d7
+	bhs.s	.shown
+.mark:	addq.l	#1,vga_shown_changes
+.shown:
+	lea	vga_planes,a0
+	adda.l	d6,a0
+	move.w	18(a7),d6
+	ror.w	#8,d6			; byte 0 high: it lands at the lower address
+	move.b	vga_st_plain,d7
+	ifd	PLANT_VGA_ST16
+	andi.b	#7,d7			; tests/host386_sabotage.py: plane 3 dropped
+	endc
+	lsr.b	#1,d7
+	bcc.s	.p1
+	move.w	d6,(a0)
+.p1:	lsr.b	#1,d7
+	bcc.s	.p2
+	move.w	d6,($10000,a0)
+.p2:	lsr.b	#1,d7
+	bcc.s	.p3
+	move.w	d6,($20000,a0)
+.p3:	lsr.b	#1,d7
+	bcc.s	.done
+	move.w	d6,($30000,a0)
+.done:	movem.l	(a7)+,d6-d7/a0
+	rts
+.c:	movem.l	(a7)+,d6-d7/a0
+	VGA_ST	16
 rt_vga_st32:	VGA_ST	32
 
 rt_vga_string:

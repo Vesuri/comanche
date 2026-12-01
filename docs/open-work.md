@@ -197,12 +197,12 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, and the load 13.2 s after 16f and 9.9 s after 16j ([feasibility](feasibility.md#the-steps-a-b)).
-- 16j's remainder, the remap pass: the RLE decoder's loop and the nearest-colour search
-  are native twins (16j); the remap's image pass (root, 2D48Ah), which maps each byte of
-  the loaded picture through the table the searches build (the 16f profile's 26.8% at
-  (root, 2D2F0h, 2D419h) holds both), is priced by a load profile of the 16j image
-  (`tools/perf_flight.py`) before it is a third row.
+the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, and the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+- 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
+  menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
+  menu window for the meter and the profile (`tools/perf_meter.py` and
+  `tools/perf_flight.py` time the demo's load, title, flight and view switch only), then price it
+  and order its changes with the items above.
 - 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
   mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
   samples with a patched shift and offset, into one Sound Blaster block a call from its
@@ -217,11 +217,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the
   the mixer runs as its native twin (16h, `src/hle386/mixer.s`), still mixing in software;
   16o retires it in live builds. Its measure: the twin's share of the flight gone, and a
   check of what plays against the channels' state.
-- 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
-  menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
-  menu window for the meter and the profile (`tools/perf_meter.py` and
-  `tools/perf_flight.py` time the demo's load, title and flight only), then price it
-  and order its changes with the items above.
 - 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the terrain renderer
   writes wide pixels, wider still with "small pixels" off (INFERRED, the owner's
   observation; to be MEASURED on the shown pages), so a c2p that knows a row's pixel width
@@ -251,6 +246,11 @@ the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the
     the c2p's own read of the frame, on every shown row, not only the view's.
   With 16m on the same rows: a view row with planes 0 and 1 equal and 2 and 3 equal (the
   copy's map masks) is a wide-pixel row, for Kalms' `c2p2x1_8_c5_030`.
+- 16j's remainder, the remap pass: the RLE decoder's loop and the nearest-colour search
+  are native twins (16j); the remap's image pass (root, 2D48Ah), which maps each byte of
+  the loaded picture through the table the searches build (the 16f profile's 26.8% at
+  (root, 2D2F0h, 2D419h) holds both), is priced by a load profile of the 16p image
+  (`tools/perf_flight.py`) before it is a third row.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the planar c2p is in 16n.

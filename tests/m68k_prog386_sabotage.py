@@ -132,9 +132,20 @@ def df_trap_dropped():
     L.Lowering.e = e
 
 
+def vga_stos_backward():
+    """A single stos at a VGA site steps EDI backward with DF 0 (Lowering.vga_stos_one, 16p)."""
+    real = L.Lowering.step_idx
+
+    def step_idx(self, areg, step, aw):
+        if self.c.vga and self.i.op == "stos":
+            step = -step
+        real(self, areg, step, aw)
+    L.Lowering.step_idx = step_idx
+
+
 PLANTS = [unknown_reads_nothing, first_successor_only, poll_live_dropped, chain_inverted, table_shifted,
           stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
-          fused_flags_not_stored, df_trap_dropped]
+          fused_flags_not_stored, df_trap_dropped, vga_stos_backward]
 
 
 # -- the audit's plants (translator/prog386.audit must fail) -------------------------------

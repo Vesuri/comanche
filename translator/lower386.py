@@ -1476,11 +1476,43 @@ class Lowering:
         i = self.i
         if i.op not in ("movs", "stos") or getattr(i, "rep", None) not in (None, "rep"):
             raise LowerError(f"{i.op} with {getattr(i, 'rep', None)} at a VGA site")
+        if i.op == "stos" and not getattr(i, "rep", None):
+            self.vga_stos_one()
+            return
         src = SREGS.index(i.seg or "ds")
         d = (i.op == "stos") | (i.width // 8) << 4 | (i.rep == "rep") << 8 | (i.asize == 32) << 9 | src << 12
         self.e(f"move.l #{hx(d)},d6")
         self.e("jsr rt_vga_string")
         self.stats["vga string"] += 1
+
+    def vga_stos_one(self) -> None:
+        """A single stos at a VGA site (16p): AL, AX or EAX stored at ES:EDI (DI) through
+        rt_vga_st<w>, then EDI stepped by DF. rt_vga_string_c's one element writes the
+        same bytes in the same ascending order (mem_wr, as rt_vga_st_c), so only the call's
+        cost differs: the console's chunky-to-planar blit (root, 18440h) is a stosw per
+        word."""
+        i = self.i
+        w, aw = i.width, i.asize
+        k = w // 8
+        self.get_reg({8: "al", 16: "ax", 32: "eax"}[w], "d7")
+        if aw == 32:
+            ea = "(a1,a5.l)"
+        else:
+            self.idx16("a5", "d6")
+            ea = "(a1,d6.l)"
+        self.store(ea, w, "d7")
+        if self.c.df0:                  # forward only (prog386: the DF-0 contract)
+            self.step_idx("a5", k, aw)
+        else:
+            back_, end = self.local(), self.local()
+            self.e("tst.b G_DF(a6)")
+            self.e(f"bne {back_}")
+            self.step_idx("a5", k, aw)
+            self.e(f"bra {end}")
+            self.at(back_)
+            self.step_idx("a5", -k, aw)
+            self.at(end)
+        self.stats["vga stos one"] += 1
 
     def string(self) -> None:
         i = self.i

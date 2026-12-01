@@ -241,6 +241,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   bounds and the shown page's), a forward string op into the window writes each enabled
   plane whole by longs, and a map-mask write updates only the mask
   (`tests/host386_sabotage.py`: `VGA_ST8`, `FAST_PLAIN`, `FAST_LATCH`, `FAST_STRING`).
+  A word store takes the same direct path (`rt_vga_st16`, plant `VGA_ST16`), and a single
+  `stos` at a VGA site lowers as a VGA store and EDI's step, not a string op
+  (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in
+  `tests/m68k_prog386_sabotage.py`).
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
 - The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in
@@ -284,7 +288,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   nothing (`rt_poll_c` returns before reading the clock and leaves `G_IRQ` down), and
   STI (`op_sti`), POPF and IRET (`__set_flags_word`) and `set_flags_word` raise `G_IRQ`
   when they set IF, as the PIC raises a held request then (X-Wing's re-arm; checked in
-  `tests/m68k_386.py` and `tests/host386_live.py rearm_problems`, with plants). Asking
+  `tests/m68k_386.py` and `tests/host386_live.py rearm_problems`, with plants). POPF, IRET
+  and `set_flags_word` raise it only when IF was clear: with IF already set nothing was
+  held by it, and the console's `pushf ... popf` loop made every poll point ask (16p;
+  `rearm_problems` checks both, plant `REARM_SET`). Asking
   at every poll point of a CLI stretch cost a CIA read each: the AdLib write routine's
   delay loop at (root, 2DCB2h), counted from the game's own calibration [1C9Eh] and run
   from the IRQ0 handler with IF clear, then outlasted the PIT period, the held IRQ0
@@ -330,10 +337,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   m02-logo with `--boot-key enter`, a key posted at the entry: it reaches the BIOS's INT
   09h through the stub and the reflector, and the BDA's buffer must then hold its word
   alone (1C0Dh).
-  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches nine plants: the IRQ 7
+  `tests/host386_live_sabotage.py` (`make t-sab-live386`) catches ten plants: the IRQ 7
   handler's EOI ignored (m03-title), the divisor never given to the platform, a block's
   end never requesting IRQ 7, the DSP's blocks never reaching the platform, the retrace bit never set, `set_flags_word` not re-arming
-  `G_IRQ`, a byte in port 60h never requesting IRQ1 (m07-pilots), an E0-prefixed key's
+  `G_IRQ` or re-arming it with IF already set, a byte in port 60h never requesting IRQ1 (m07-pilots), an E0-prefixed key's
   code wrong (m08-main-menu: up as down) and the BIOS's INT 09h buffering no key. The PIC's mask, IF at a poll
   point with an interrupt due and held IRQ0 periods are not exercised on the host and
   have no plant there.

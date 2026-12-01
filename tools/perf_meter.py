@@ -18,6 +18,10 @@ with no input. From each run's flips and file opens, in emulated fields (PAL, 20
           four times the median): the demo pauses its flight for some 220 fields after its
           29th frame (MEASURED, the images of 16b and 16c), so the same 29 frames in a build
           fast enough to reach the pause inside the window
+  switch  the demo's first view switch (the pause): the first open of CONSOL5S.PCX after
+          the demo's, to the next flip; the game reloads the console at each switch between
+          the cockpit and the external view, which the original makes in 100-150 ms on the
+          reference machine (MEASURED, probe-n's flips) and the 16j image in some 160 fields
 The noise of a measure is its largest spread between two runs of one arm, at least its
 quantum (one field over the span: 1/frames, or 1 for the load). The first arm is the
 control (the parent); each other arm's change in a measure counts (port plan F9) only at
@@ -25,7 +29,7 @@ twice the noise or more: "faster", "slower" or "within noise". Output OUT/: NAME
 run (gdb.log, fixture.gdb), meter.json.
 
 --plant: also runs the first arm on a 40 MHz 68030 (--uae_cpu_frequency) as arm "plant":
-the meter must call it slower in all three measures, or it exits 1.
+the meter must call it slower in all four measures, or it exits 1.
 Written for this project.
 """
 import argparse
@@ -42,8 +46,9 @@ import perf_flight as F                                       # noqa: E402
 ROOT = F.ROOT
 TITLE, DEMO = "COMA.RLE", "DEMO1.SC"         # long compares: four or eight characters
 TITLE_END = "WIN3.PCX"                       # the picture after the title's flight
+SWITCH = "CONSOL5S"                          # the console, reloaded at each view switch
 PLANT = "--uae_cpu_frequency=40000000"
-MEASURES = ("title", "load", "flight")
+MEASURES = ("title", "load", "flight", "switch")
 
 
 def cond(name):
@@ -68,6 +73,10 @@ def parse(lines, flight):
         sys.exit(f"perf_meter: no open of {TITLE}, then {TITLE_END}, then {DEMO}")
     tflips = [f for f in flips if title[0] <= f[0] <= end[0]]
     fflips = [f for f in flips if f[0] > demo[0]]
+    sw = next((o for o in opens if o[0] >= demo[0] and o[2].upper().startswith(SWITCH)), None)
+    swflip = next((f for f in flips if sw and f[0] >= sw[0]), None)
+    if not swflip:
+        sys.exit(f"perf_meter: no open of {SWITCH} after {DEMO}, or no flip after it")
     if len(tflips) < 2 or len(fflips) < 2:
         sys.exit("perf_meter: too few flips in the title or the flight")
     t0, t1, f0 = tflips[0], tflips[-1], fflips[0]
@@ -86,7 +95,8 @@ def parse(lines, flight):
             "flight_first_flip": f0[0], "flight_frames": len(fl) - 1, "flight_pause": fl[-1][0] if cut is not None else None,
             "title": (t1[0] - t0[0]) / shown, "title_q": 1 / shown,
             "load": f0[0] - t1[0], "load_q": 1,
-            "flight": (fl[-1][0] - f0[0]) / (len(fl) - 1), "flight_q": 1 / (len(fl) - 1)}
+            "flight": (fl[-1][0] - f0[0]) / (len(fl) - 1), "flight_q": 1 / (len(fl) - 1),
+            "switch_open": sw[0], "switch": swflip[0] - sw[0], "switch_q": 1}
 
 
 def run_one(out, arm, k, exe, elf, extra, text, timeout):
@@ -121,6 +131,7 @@ def main() -> int:
     text = (ROOT / "amiga/perf_meter.gdb").read_text()
     text = text.replace("@TITLE@", TITLE).replace("@DEMO@", DEMO).replace("@FLIGHT@", str(args.flight))
     text = text.replace("@TITLE_COND@", cond(TITLE)).replace("@DEMO_COND@", cond(DEMO))
+    text = text.replace("@SWITCH@", SWITCH).replace("@SWITCH_COND@", cond(SWITCH))
     jobs = [(a, k) for a in arms for k in range(args.runs)]
     with ThreadPoolExecutor(len(jobs)) as pool:
         logs = list(pool.map(lambda j: run_one(out, j[0][0], j[1], j[0][1], j[0][2], j[0][3], text,
@@ -133,7 +144,7 @@ def main() -> int:
     names = [a[0] for a in arms]
     res = {"fs-uae": emulator, "flight_fields": args.flight, "arms": {a[0]: a[1:] for a in arms},
            "runs": runs, "noise": noise, "verdict": {}}
-    unit = {"title": "fields a shown frame", "load": "fields", "flight": "fields a frame"}
+    unit = {"title": "fields a shown frame", "load": "fields", "flight": "fields a frame", "switch": "fields"}
     for m in MEASURES:
         print(f"{m} ({unit[m]}; noise {noise[m]:.3f}):")
         base = statistics.mean(r[m] for r in runs[names[0]])
@@ -154,7 +165,7 @@ def main() -> int:
         if missed:
             print(f"PLANT MISSED: the 40 MHz arm not slower in {' '.join(missed)}")
             return 1
-        print("plant: the 40 MHz arm slower in all three measures")
+        print("plant: the 40 MHz arm slower in all four measures")
     return 0
 
 

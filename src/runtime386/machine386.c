@@ -79,11 +79,19 @@ void set_flags_word(uint16_t f)
     ST8(G_PF) = !(f & 4);
     ST8(G_AF) = f & 0x10;
     ST8(G_TF) = (f >> 8) & 1;
+    uint8_t was = ST8(G_IF);
     ST8(G_IF) = (f >> 9) & 1;
+#ifdef PLANT_REARM_SET
+    was = 0;                            /* tests/host386_live_sabotage.py: IF set re-arms */
+#endif
 #ifndef PLANT_NO_REARM
-    if (f & 0x200) {
-        ST8(G_IRQ) = 1;                 /* a held request may be due: rt_poll_c */
-    }                                   /* tests/host386_live_sabotage.py: never */
+    if ((f & 0x200) && !was) {
+        ST8(G_IRQ) = 1;                 /* IF set from clear: a held request may be due */
+    }                                   /* (rt_poll_c); tests/host386_live_sabotage.py: never.
+                                         * IF already set held nothing: a popf in a loop
+                                         * re-arming made every poll point ask (16p) */
+#else
+    (void)was;
 #endif
     ST8(G_DF) = (f >> 10) & 1;
     ST16(G_FX) = f & 0x7000;

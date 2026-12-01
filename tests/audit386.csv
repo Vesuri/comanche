@@ -14,6 +14,7 @@ spill: inc,24,AF's operand byte while AF is live (also through a mul or imul, wh
 spill: iret,420,EIP and CS across the FLAGS pop and its checks
 spill: jmpf,118,the target EIP across the CS load (the three live thunk pointers too)
 spill: mov,78,the stored value of a VGA site's store, passed to rt_vga_st on the stack
+spill: stos,55,the stored value of a single stos at a VGA site, passed to rt_vga_st on the stack (16p: the console's blit at (root; 18440h))
 spill: movs,16,the 16-bit index across its wrap (rep movsw with 16-bit addresses)
 spill: neg,2,AF's operand byte while AF is live: the view routines (root 09490h-094B4h) end in ret (an unknown successor reads every flag)
 spill: rcl,0,X from the stored CF and the CCR across the OF merge

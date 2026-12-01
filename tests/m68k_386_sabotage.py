@@ -269,7 +269,8 @@ TARGETED = {
     "shld's shift by 16 without a last step (Lowering.lsl_n)": method("lsl_n", lsl_n_swap16),
     "sti does not re-arm G_IRQ (Lowering.op_sti)": method("op_sti", sti_no_rearm),
     "popf/iret do not re-arm G_IRQ (support __set_flags_word)": text(
-        "\tbeq.s\t.5\n\tmove.b\t#1,G_IRQ(a6)", "\tbeq.s\t.5\n\tnop"),
+        "\tbne.s\t.5\t\t\t; IF already set: nothing was held by it\n\tmove.b\t#1,G_IRQ(a6)",
+        "\tbne.s\t.5\t\t\t; IF already set: nothing was held by it\n\tnop"),
     "real-mode segment base selector * 8 (support __sload)": text("\tmove.l\td7,d0\n\tlsl.l\t#4,d0",
                                                                   "\tmove.l\td7,d0\n\tlsl.l\t#3,d0"),
     "descriptor accessed bit set (support __sload)": text("\tmove.b\t7(a0),d0", "\tbset\t#0,5(a0)\n\tmove.b\t7(a0),d0"),

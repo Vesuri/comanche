@@ -230,10 +230,12 @@ __set_flags_word:
 	btst	#9,d7
 	sne	d6
 	neg.b	d6
-	move.b	d6,G_IF(a6)
 	beq.s	.5
-	move.b	#1,G_IRQ(a6)		; a held request may be due (rt_poll_c)
-.5:	btst	#10,d7
+	tst.b	G_IF(a6)
+	bne.s	.5			; IF already set: nothing was held by it
+	move.b	#1,G_IRQ(a6)		; IF set from clear: a held request may be due (rt_poll_c)
+.5:	move.b	d6,G_IF(a6)
+	btst	#10,d7
 	sne	d6
 	neg.b	d6
 	move.b	d6,G_DF(a6)
