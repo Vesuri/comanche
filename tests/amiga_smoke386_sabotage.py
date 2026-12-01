@@ -20,6 +20,8 @@ LIMIT = "1800"              # seconds for one model run
 PLANTS = [
     ("STRIDE", "the CRTC's line stride ignored (platform386.c amiga386_field)", "pixels"),
     ("ROWS_200", "200 of the 240 rows shown (platform386.c amiga386_field)", "pixels"),
+    ("SHADOW_FIRST", "a row whose first 16 pixels are unchanged taken as unchanged (platform386.c amiga386_field)",
+     "pixels"),
     ("WINDOW_200", "a 200-line display window (Comanche.cpp's constructor)", "the screen:"),
     ("PALETTE", "the DAC cut to 5 bits in the copper's colours (Comanche.cpp buildPalette)",
      "colours differ"),

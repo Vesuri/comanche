@@ -199,6 +199,14 @@ void amiga_report_stop(void)
 
 /* -- the display ------------------------------------------------------------------- */
 static uint8_t chunky[320 * AMIGA_SCREEN_ROWS];
+/* Step 16g: each screen row's source as last converted, so a row whose source has not
+ * changed is neither rebuilt in chunky nor given to the c2p (the title's logo, the
+ * page flips' unchanged rows): a picture row's four plane spans (4 x 80 bytes, as 80
+ * longs), or a border row's colour (shadow_kind 100h | colour; 0 a picture row, FFFFh
+ * nothing known). */
+static uint32_t shadow[AMIGA_SCREEN_ROWS][80];
+static uint16_t shadow_kind[AMIGA_SCREEN_ROWS];
+static struct plat_rect shown_rects[AMIGA_SCREEN_ROWS];
 static uint8_t shown_dac[768];
 static uint32_t shown_changes = 0xffffffffu;
 static uint8_t field_phase;
@@ -351,24 +359,69 @@ void amiga386_field(void)
 #ifdef PLANT_ROWS_200
     rows = 200;                         /* tests/amiga_smoke386_sabotage.py: the 200-row frame */
 #endif
-    uint8_t *d = chunky;
-    for (uint32_t y = 0; y < rows; ++y) {
-        uint32_t row = start + y * stride;
-        for (uint32_t x = 0; x < 80; ++x) {
-            uint32_t o = (row + x) & 0xffff;
-            d[0] = vga_planes[0][o];
-            d[1] = vga_planes[1][o];
-            d[2] = vga_planes[2][o];
-            d[3] = vga_planes[3][o];
-            d += 4;
+    int32_t n = 0;
+    for (uint32_t y = 0; y < AMIGA_SCREEN_ROWS; ++y) {
+        uint8_t *d = chunky + 320 * y;
+        if (y >= rows) {                /* below the picture: the overscan colour */
+            if (shadow_kind[y] == (0x100u | border)) {
+                continue;
+            }
+            shadow_kind[y] = (uint16_t)(0x100u | border);
+            for (uint32_t x = 0; x < 320; ++x) {
+                d[x] = border;
+            }
+        } else {
+            uint32_t row = (start + y * stride) & 0xffff;
+            uint32_t *sh = shadow[y];
+            if (row + 80 <= 0x10000u) {
+                const uint32_t *p0 = (const uint32_t *)(const void *)&vga_planes[0][row];
+                const uint32_t *p1 = (const uint32_t *)(const void *)&vga_planes[1][row];
+                const uint32_t *p2 = (const uint32_t *)(const void *)&vga_planes[2][row];
+                const uint32_t *p3 = (const uint32_t *)(const void *)&vga_planes[3][row];
+                if (shadow_kind[y] == 0) {
+                    uint32_t k = 0, longs = 20;
+#ifdef PLANT_SHADOW_FIRST
+                    longs = 1;          /* tests/amiga_smoke386_sabotage.py: a row's first 16 pixels decide */
+#endif
+                    while (k < longs && p0[k] == sh[k] && p1[k] == sh[20 + k] && p2[k] == sh[40 + k] &&
+                           p3[k] == sh[60 + k]) {
+                        ++k;
+                    }
+                    if (k == longs) {
+                        continue;       /* the row as last converted */
+                    }
+                }
+                for (uint32_t k = 0; k < 20; ++k) {
+                    sh[k] = p0[k];
+                    sh[20 + k] = p1[k];
+                    sh[40 + k] = p2[k];
+                    sh[60 + k] = p3[k];
+                }
+                shadow_kind[y] = 0;
+            } else {
+                shadow_kind[y] = 0xffff;    /* wraps at 64 KiB: converted every time */
+            }
+            for (uint32_t x = 0; x < 80; ++x) {
+                uint32_t o = (row + x) & 0xffff;
+                d[0] = vga_planes[0][o];
+                d[1] = vga_planes[1][o];
+                d[2] = vga_planes[2][o];
+                d[3] = vga_planes[3][o];
+                d += 4;
+            }
+        }
+        if (n && shown_rects[n - 1].y1 == y) {
+            shown_rects[n - 1].y1 = (uint16_t)(y + 1);
+        } else {
+            shown_rects[n].x0 = 0;
+            shown_rects[n].y0 = (uint16_t)y;
+            shown_rects[n].x1 = 320;
+            shown_rects[n].y1 = (uint16_t)(y + 1);
+            ++n;
         }
     }
-    for (uint8_t *e = chunky + sizeof chunky; d < e; ++d) {
-        *d = border;
-    }
-    static const struct plat_rect all = {0, 0, 320, AMIGA_SCREEN_ROWS};
-    ++amiga386_frames;
-    plat_present(chunky, &all, 1);
+    ++amiga386_frames;                  /* a shown frame, its rows changed or not */
+    plat_present(chunky, shown_rects, n);
 }
 
 /* The keyboard: Input.cpp's set 1 scan codes (RT_KEY_E0, 100h, for the grey keys), from
@@ -459,6 +512,9 @@ int amiga_guest_open(void)
     amiga386_guest = guest_block + STATE_BYTES;
     for (uint32_t k = 0; k < 768; ++k) {
         shown_dac[k] = 0;
+    }
+    for (uint32_t y = 0; y < AMIGA_SCREEN_ROWS; ++y) {
+        shadow_kind[y] = 0xffff;        /* the first frame converts every row */
     }
     rt386_load(amiga386_guest);         /* reads COMANCHE.EXE; a failure stops loudly */
     return 1;

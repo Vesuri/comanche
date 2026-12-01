@@ -197,14 +197,11 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms ([feasibility](feasibility.md#the-steps-a-b)).
+the demo flight takes 627 ms a frame, after 16c 494 ms, and the title's flight 71 ms a shown frame after 16g ([feasibility](feasibility.md#the-steps-a-b)).
 - 16f, flags through calls (next): 11.1% of the load (the RLE loop's PF and AF, (root, 17CF4h),
   17D26h), 4.2% of the flight: a callee whose every path sets a flag before any exit leaves
   that flag dead at its call sites (`translator/prog386.py` liveness, now all live at
   the return check's unknown successor).
-- 16g, the display: 3.4% of the flight, 39.9% of the title: the c2p reading the shown
-  page's four planes itself, no chunky pass (`amiga386_field`: 3.4% of the flight, 19.9% of
-  the title); rows unchanged since last shown not converted (the title's logo).
 - 16h, the terrain's native twin (`annotations/hle.csv`, D17, with its boundary oracle),
   priced after 16b–16f: today the ray loop (root, 06AB0h) 16.3% of the flight, (root,
   0F1E0h) on 11.1%, and the column steps (their dispatch through the table 1.8% after 16b).
@@ -217,4 +214,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms ([feasibility](feasibilit
   the string ops' fall-through).
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
-  flight); the title's retrace wait (17.9%, a wait the game makes).
+  flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
+  shown page's four planes itself, without the chunky pass (its whole prize the pass's
+  3.4% of the flight, under the flight's 4.2% threshold; the title's share went to 16g).

@@ -341,7 +341,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   page (`vga_view`: the CRTC start, stride and rows) when its pixels, start, stride or
   rows changed (`vga_shown_changes`, live builds only) or the DAC did, at most every
   second field: the four planes interleave to a 320x240 chunky frame that
-  `Comanche::present` converts (c2p) and queues. The game's flips write start 0001h or
+  `Comanche::present` converts (c2p) and queues. Only the rows whose four plane spans
+  differ from a shadow of the rows last shown are interleaved and converted, consecutive
+  ones as one rectangle (step 16g); a row that wraps the 64K planes, the border rows past
+  the picture when their colour changes, and every row after the guest opens are always
+  converted (the SHADOW_FIRST plant, `make smoke-sabotage`). The game's flips write start 0001h or
   7D01h (MEASURED). The screen is the game's 240 rows: its code writes CRTC 09h = 41h
   (each row scanned twice) over BIOS mode 12h's 480 lines and none of 06h, 07h, 10h or
   12h (MEASURED: the reference's port log), and the pages hold the picture in rows

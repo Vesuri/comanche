@@ -287,6 +287,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 |---|---|---|---|---|
 | 16b, computed calls by table | 5.81 → 5.78, within noise | 760 → 758, within noise | 38.80 → 31.33 (776 → 627 ms), −19.3% | dispatch 16.45% of the window (chains) → 1.80% (the table) and 0.01% (chains); 21 → 27 flips |
 | 16c, the VGA model's paths | 5.93 → 5.13 (119 → 103 ms), −13.5% | 798 → 806, within noise (9) | 31.21 → 24.72 (624 → 494 ms), −20.8% | the VGA model 7.76M → 3.44M cycle units a flip (26.1% → 11.9% of the window) |
+| 16g, the rows unchanged not converted | 5.22 → 3.56 (104 → 71 ms), −31.9% | 770 → 767, within noise (3) | 24.95 → 24.95, within noise | not profiled: a title measure, outside the flight's captures |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -308,6 +309,12 @@ instruction and data caches. The load's string ops are short (65,395 in 700 fiel
 their call overhead stays, and the load is within noise. 16c's session read the parent's
 load at 793–802 fields where 16b's read 757–760: the load's level moves between sessions
 (the emulated file system's reads, INFERRED), its two arms within one session agree.
+
+**16g.** The field task keeps a shadow of the four plane spans of each row it last
+showed and converts only the rows that differ, consecutive ones as one rectangle of the
+c2p (`src/platform/amiga/platform386.c`). The title's logo is still while its view
+moves, so most of its rows stay; in the flight every row changes and the gain is nil
+(MEASURED, the meter against 16c's image in one session).
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long
