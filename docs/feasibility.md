@@ -291,6 +291,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16k, no branch to the next instruction | within noise | 766.5 → 737.5 (14.7 s), −3.8% (noise 5) | within noise | the string ops' 437 branches to the next instruction, 4.0% of the 0.1 image's load: none in the 16f profile's load |
 | 16f, flags through calls | within noise | 737.5 → 661 (13.2 s), −10.4% (noise 5) | within noise | the flags image 11.1% of the 0.1 image's load (10.3% in the RLE loop's compares), 2.8% of the 16f image's; the RLE loop's compares keep CF only |
 | 16h, the flight's native twins | 3.62 → 3.15 (72 → 63 ms), −13.0% (noise 0.10) | 688 → 688.5, within noise (11) | 24.52 → 17.31 (490 → 346 ms), −29.4% (noise 0.21) | in the 16f image's flight (captures 13–18): the terrain march (root, 0F1E0h) 17.4%, the Sound Blaster mixer (root, 06AB0h) 16.4%, the column setup (root, 095B5h) 11.3% |
+| 16j, the loads' native twins | within noise | 700.5 → 495.5 (14.0 → 9.9 s), −29.3% (noise 1) | within noise | in the 16f image's load (captures 6–12): the RLE decoder (root, 17CDBh) 22.6%, the nearest-colour search with its remap (root, 2D2F0h, 2D419h) 26.8% |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -352,6 +353,13 @@ the Sound Blaster mixer (root, 06AB0h-06BA9h), interim until 16o takes the mixin
 Paula. The terrain twin reads each stub's patched displacement, column and roll from
 guest memory and draws a run's rows by one stride from the middle of the 64K, where the
 original runs the unrolled stub. Measured against 16f in one session.
+
+**16j.** Two more twins: the RLE decoder's loop (root, 17CF4h-17D38h), left at its
+refill's DOS reads and entered again where they return, and the nearest-colour search
+(root, 2D2F0h-2D36Ch), which the remap and eleven other palette loaders call. Each passes
+the boundary oracle in m04-attract-external (`tests/hle386.py`: the decoder on a
+stop-at-exit plan, 10 captures over its three entries; the search on 6). The remap's
+image pass stays generated (open work). Measured against 16h in one session.
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

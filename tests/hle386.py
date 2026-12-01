@@ -5,8 +5,8 @@ original's state at its routine's boundary.
 Written for this project (docs/translator-design.md D17, open work 16h).
 
 Capture: the host lockstep (tests/host386.py) of a milestone, the twin in it, with a hook
-at the label of the routine's entry (the row's first entry): at the chosen visits the guest state
-is saved there (the registers, the state block, all 4 MiB) with the image's own memory
+at the label of each entry the plan names (the row's first by default): at the chosen
+visits of each the guest state is saved there (the registers, the state block, all 4 MiB) with the image's own memory
 (the runtime's data, the leader tables), and the run stops after the last.
 
 Each capture then runs twice more, from that state:
@@ -20,7 +20,13 @@ Each capture then runs twice more, from that state:
   poll point it passes and is entered again from its poll check). A call into the
   platform fails.
 Compared: all 4 MiB, the eight registers, the return EIP (d7, the generated ret's popped
-EIP) and the status flags (the routine's ret keeps them all unless narrowed, step 16f).
+EIP) and the status flags the routine's ret keeps: all six, or a narrowed ret's (step 16f,
+translator/prog386.py narrow_rets: its return sites' live flags, the flags its generated
+code carries back).
+A row whose routine leaves through services the run cannot make (the RLE decoder's
+refill, a DOS read) is a stop-at-exit plan: the original runs to the first of the row's
+exits that is no entry, the twin to the same exit, and the exit reached stands for the
+return EIP.
 Each run also counts the twin's exits taken, and every exit of the row must be taken in
 some run (a path no capture reaches is not tested: choose other visits).
 
@@ -43,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host386 as H  # noqa: E402
 import uc as U  # noqa: E402
 from translator import interp as I  # noqa: E402
+from translator import prog386 as P  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 HLE = REPO / "annotations/hle.csv"
@@ -53,11 +60,17 @@ MAX_STEPS = 20_000_000
 FLAGS = ("CF", "OF", "ZF", "SF", "PF", "AF")
 REGS = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
 DREGS = ("d0", "d1", "d2", "d3", "d4", "d5", "a4", "a5")
-# The rows' capture plans: milestone and entry visits (1-based), chosen so that every
-# exit is taken in some run.
-PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80]),
-         "terrain": ("m04-attract-external", [1, 2, 3, 6, 10]),
-         "columns": ("m04-attract-external", [1, 2, 3, 6, 10])}
+# The rows' capture plans: milestone, the visits (1-based) of the first entry, the visits
+# of other entries, and whether the runs stop at the first exit (above). Chosen so that
+# every exit is taken in some run.
+PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
+         "terrain": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False),
+         "columns": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False),
+         # MEASURED to m04: 1,518,976 visits of 17CF4h, 168 of 17CFCh, 64 of 17D33h
+         "rle": ("m04-attract-external", [1, 300000, 900000, 1500000],
+                 {"17CFC": [1, 84, 168], "17D33": [1, 32, 64]}, True),
+         # MEASURED to m04: 6,144 searches
+         "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False)}
 
 
 def rows() -> list[dict]:
@@ -68,34 +81,38 @@ def rows() -> list[dict]:
 class Capture(H.Host):
     """The lockstep with a hook at the twin's routine entry."""
 
-    def __init__(self, ref, elf: Path, entry: int, visits: list[int]):
+    def __init__(self, ref, elf: Path, want: dict[int, list[int]]):
         super().__init__(ref, False, elf)
-        self.entry_lab = self.leaders[entry]
-        self.want = sorted(visits)
-        self.seen = 0
+        self.labs = {self.leaders[x]: x for x in want}
+        self.want = {x: set(v) for x, v in want.items()}
+        self.total = sum(len(v) for v in self.want.values())
+        self.seen: Counter = Counter()
         self.caps: list[dict] = []
         e = self.e
 
         @U.CODE_CB
         def at_entry(h, addr, size, user):
             try:
-                self.seen += 1
-                if self.seen in self.want:
-                    self.caps.append(self.capture())
-                    if len(self.caps) == len(self.want):
+                x = self.labs[addr]
+                self.seen[x] += 1
+                if self.seen[x] in self.want[x]:
+                    self.caps.append({**self.capture(), "visit": self.seen[x], "entry": x,
+                                      "label": addr})
+                    if len(self.caps) == self.total:
                         e.stop()
             except Exception as x:          # a harness error is a failure, never a pass
                 self.fail(f"harness error: {x!r}")
                 e.stop()
         self.at_entry = at_entry
-        e.hook_range(U.HOOK_CODE, at_entry, self.entry_lab, self.entry_lab)
+        for lab in self.labs:
+            e.hook_range(U.HOOK_CODE, at_entry, lab, lab)
 
     def capture(self) -> dict:
         e = self.e
         regs = {r: e.reg_read(U.M68K[r]) for r in U.M68K if r != "pc"}
         mem = [(v, e.read(v, n)) for v, _, n in self.elf.segments]
         guest = e.read(H.GUEST - STATE_SIZE, STATE_SIZE + H.GUEST_BYTES)
-        return {"visit": self.seen, "regs": regs, "image": mem, "guest": guest}
+        return {"regs": regs, "image": mem, "guest": guest}
 
 
 def guest_state(cap: dict, st: dict):
@@ -117,8 +134,11 @@ def guest_state(cap: dict, st: dict):
     return regs, flags, cache
 
 
-def original(cap: dict, st: dict) -> tuple[dict, dict, bytes, int, int]:
-    """The original's instructions from the capture's entry to the routine's return."""
+def original(cap: dict, st: dict, stops: set[int] = frozenset()) -> tuple[dict, dict, bytes, int, int, int | None]:
+    """The original's instructions from the capture's entry to the routine's return, or
+    to the first of the EIPs in stops (a stop-at-exit plan), which it returns as the
+    return EIP. The last value is the offset of the ret the run returned by (None at a
+    stop)."""
     regs, flags, cache = guest_state(cap, st)
     mem = bytearray(cap["guest"][STATE_SIZE:])
     eip = int.from_bytes(cap["guest"][STATE_SIZE + st["G_EIP"]:][:4], "big")
@@ -132,21 +152,29 @@ def original(cap: dict, st: dict) -> tuple[dict, dict, bytes, int, int]:
     ret = int.from_bytes(mem[ss + esp0:ss + esp0 + 4], "little")
     s.ip = cap["entry_ip"]
     steps = 0
+    last, ret_off = None, None
     while not (s.ip == ret and s.regs["esp"] == (esp0 + 4) & 0xFFFFFFFF):
+        if steps and s.ip in stops:
+            ret = s.ip
+            break
+        last = s.ip
         I.step(s)
         steps += 1
         if s.outs:
             raise I.InterpError(f"a port write {s.outs[0]} inside the routine")
         if steps > MAX_STEPS:
             raise I.InterpError("the original did not return")
+    else:
+        ret_off = last + PM_BASE
     del eip
-    return s.regs, s.flags, bytes(mem), ret, steps
+    return s.regs, s.flags, bytes(mem), ret, steps, ret_off
 
 
 class Twin:
     """A fresh engine of the image from a capture, the twin entered at its label."""
 
-    def __init__(self, elf: H.Elf, st: dict, cap: dict, irq: bool, exits: dict[int, int]):
+    def __init__(self, elf: H.Elf, st: dict, cap: dict, irq: bool, exits: dict[int, int],
+                 at_exits: set[int] = frozenset()):
         e = self.e = U.Engine(U.ARCH_M68K, U.MODE_BIG_ENDIAN, U.CPU_M68K_M68020)
         e.map(0, H.MAP_END)
         for v, data in cap["image"]:
@@ -164,6 +192,8 @@ class Twin:
         self.a7 = a7
         self.problem = None
         self.taken: Counter = Counter()
+        self.stopped = None             # the stop-at-exit plan's exit reached
+        self.snap = None                # and the registers and guest memory there
         plat = {elf.sym(n): n for n in elf.symbols if n.startswith("plat_")}
         stops = {elf.sym(n): n for n in ("rt_stop_c", "rt_twin_stop", "rt_trap", "rt_ret_stop",
                                          "rt_unmapped", "rt_fault", "rt_halt")}
@@ -172,7 +202,14 @@ class Twin:
         def code(h, addr, size, user):
             if addr in exits:
                 self.taken[exits[addr]] += 1
-            elif addr in plat or addr in stops:
+                if exits[addr] in at_exits and self.stopped is None:
+                    # the stop-at-exit plan's end: the state saved here, since a stop
+                    # from a hook may land past the exit
+                    self.stopped = exits[addr]
+                    self.snap = ({m: e.reg_read(U.M68K[m]) for m in DREGS + ("a7",)},
+                                 e.read(H.GUEST - STATE_SIZE, STATE_SIZE + H.GUEST_BYTES))
+                    e.stop()
+            elif self.stopped is None and (addr in plat or addr in stops):
                 self.problem = self.problem or f"reached {plat.get(addr) or stops[addr]}"
                 e.stop()
         self.code = code
@@ -182,28 +219,37 @@ class Twin:
     def run(self, label: int) -> None:
         err = self.e.start(label, SENTINEL, timeout_us=600_000_000)
         pc = self.e.reg_read(U.M68K["pc"])
+        if self.stopped is not None:
+            if self.problem is None and self.snap[0]["a7"] != self.a7:
+                self.problem = f"the host stack unbalanced at exit {self.stopped:05X}"
+            return
         if self.problem is None and (err or pc != SENTINEL):
             self.problem = f"68k error {err} at pc {pc:08x}"
         if self.problem is None and self.e.reg_read(U.M68K["a7"]) != self.a7 + 4:
             self.problem = "the host stack is not balanced at the return"
 
 
-def compare(st: dict, x86, twin: Twin) -> list[str]:
-    regs, flags, mem, ret, _ = x86
+def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]]) -> list[str]:
+    regs, flags, mem, ret, _, ret_off = x86
     e = twin.e
     out = []
+    reg = (lambda m: twin.snap[0][m]) if twin.snap else (lambda m: e.reg_read(U.M68K[m]))  # noqa: E731
     for r, m in zip(REGS, DREGS):
-        got = e.reg_read(U.M68K[m]) & 0xFFFFFFFF
+        got = reg(m) & 0xFFFFFFFF
         if got != regs[r]:
             out.append(f"{r} {got:08x}, the original {regs[r]:08x}")
-    if e.reg_read(U.M68K["d7"]) & 0xFFFFFFFF != ret:
+    if twin.stopped is not None:
+        if twin.stopped - PM_BASE != ret:
+            out.append(f"the exit {twin.stopped:05X}, the original's {ret + PM_BASE:05X}")
+    elif e.reg_read(U.M68K["d7"]) & 0xFFFFFFFF != ret:
         out.append(f"the return EIP {e.reg_read(U.M68K['d7']):08x}, the original {ret:08x}")
-    g = e.read(H.GUEST - STATE_SIZE, STATE_SIZE + H.GUEST_BYTES)
+    g = twin.snap[1] if twin.snap else e.read(H.GUEST - STATE_SIZE, STATE_SIZE + H.GUEST_BYTES)
     rd = lambda name, n: int.from_bytes(g[STATE_SIZE + st[name]:STATE_SIZE + st[name] + n], "big")  # noqa: E731
     ccr = rd("G_FL", 2)
     tf = {"CF": ccr & 1, "OF": ccr >> 1 & 1, "ZF": ccr >> 2 & 1, "SF": ccr >> 3 & 1,
           "PF": 1 - bin(rd("G_PF", 1)).count("1") % 2, "AF": rd("G_AF", 1) >> 4 & 1}
-    bad = [f for f in FLAGS if tf[f] != flags[f]]
+    keep = kept.get(ret_off, set(FLAGS)) if ret_off is not None else set(FLAGS)
+    bad = [f for f in FLAGS if f in keep and tf[f] != flags[f]]
     if bad:
         out.append(f"flags {' '.join(bad)} differ")
     diff = [k for k in range(H.GUEST_BYTES) if g[STATE_SIZE + k] != mem[k]] \
@@ -216,38 +262,49 @@ def compare(st: dict, x86, twin: Twin) -> list[str]:
 
 def check(row: dict, elf_path: Path, visits: list[int] | None) -> int:
     svc = row["service"]
-    first = int(row["entries"].split()[0], 16)
-    ms, plan = PLANS[svc]
-    visits = visits or plan
+    entries = [int(x, 16) for x in row["entries"].split()]
+    first = entries[0]
+    ms, plan, others, at_exit = PLANS[svc]
+    want = {first: visits or plan}
+    if not visits:
+        want.update({int(x, 16): v for x, v in others.items()})
     st = H.state_equates()
     ref = H.Reference(ms)
-    cap = Capture(ref, elf_path, first, visits)
+    cap = Capture(ref, elf_path, want)
     t0 = time.monotonic()
     cap.run(ms, 7200)
     caps = cap.caps
-    print(f"{svc}: {len(caps)} entry states captured in {ms} (visits "
-          f"{' '.join(str(c['visit']) for c in caps)}), {time.monotonic() - t0:.0f} s", flush=True)
-    if len(caps) != len(visits):
-        print(f"HLE386 FAIL {svc}: {len(caps)} of {len(visits)} captures ({cap.problem or 'too few visits'})")
+    at = lambda c: f"{c['entry']:05X} visit {c['visit']}"  # noqa: E731
+    print(f"{svc}: {len(caps)} entry states captured in {ms} ("
+          f"{', '.join(at(c) for c in caps)}), "
+          f"{time.monotonic() - t0:.0f} s", flush=True)
+    if len(caps) != cap.total:
+        seen = ", ".join(f"{x:05X} {cap.seen[x]}" for x in want)
+        print(f"HLE386 FAIL {svc}: {len(caps)} of {cap.total} captures "
+              f"({cap.problem or 'too few visits'}; visits made: {seen})")
         return 1
     exits = {cap.leaders[int(x, 16)]: int(x, 16) for x in row["exits"].split()}
+    prog = P.Program()
+    kept = {b.offs[-1]: {str(f) for f in b.live_out} & set(FLAGS)
+            for x, b in prog.blocks.items() if x in prog.ret_sites}
+    stops = {x for x in exits.values() if x not in entries} if at_exit else set()
     elf = cap.elf
     taken: Counter = Counter()
     bad = 0
     for c in caps:
-        c["entry_ip"] = first - PM_BASE
+        c["entry_ip"] = c["entry"] - PM_BASE
         t0 = time.monotonic()
         try:
-            x86 = original(c, st)
+            x86 = original(c, st, {x - PM_BASE for x in stops})
         except (I.InterpError, I.Trap) as x:
-            print(f"capture {c['visit']}: the original: {x}")
+            print(f"capture {c['entry']:05X} {c['visit']}: the original: {x}")
             bad += 1
             continue
-        line = f"capture {c['visit']}: the original {x86[4]} instructions ({time.monotonic() - t0:.0f} s)"
+        line = f"capture {c['entry']:05X} {c['visit']}: the original {x86[4]} instructions ({time.monotonic() - t0:.0f} s)"
         for irq in (False, True):
-            tw = Twin(elf, st, c, irq, exits)
-            tw.run(cap.entry_lab)
-            problems = [tw.problem] if tw.problem else compare(st, x86, tw)
+            tw = Twin(elf, st, c, irq, exits, stops)
+            tw.run(c["label"])
+            problems = [tw.problem] if tw.problem else compare(st, x86, tw, kept)
             taken.update(tw.taken)
             mode = "every poll exit" if irq else "no poll exit"
             line += f"; twin, {mode}: {'ok' if not problems else 'FAIL ' + '; '.join(problems)}"

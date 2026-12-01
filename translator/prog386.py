@@ -875,13 +875,32 @@ def twin_text(row: dict, prog: "Program | None" = None) -> list[str]:
     return out
 
 
+def twin_reach(prog: Program, first: int, last: int, entries: list[int], exits: list[int]) -> set[int]:
+    """The leaders the original's control flow reaches from the entries inside [first,
+    last] before an exit: a call also continues past itself (its ret returns there), a
+    block of unknown successors (a ret, an indirect jump) ends its path."""
+    seen, todo = set(), list(entries)
+    while todo:
+        x = todo.pop()
+        if x in seen or not first <= x <= last or x not in prog.blocks:
+            continue
+        seen.add(x)
+        b = prog.blocks[x]
+        nxt = [s for s in b.succ]
+        if b.insns[-1].op == "call":
+            nxt.append(b.offs[-1] + b.insns[-1].size)
+        todo += [s for s in nxt if s not in exits]
+    return seen
+
+
 def twin_checks(prog: Program, texts: dict[str, list[str]]) -> list[tuple[bool, str]]:
     """Each root row against the program: a twin row, its source defining hle_<service>,
     each entry a 32-bit leader in [first, last], each exit a leader, the twin's text
-    leaving only through its exits' labels, every poll point in [first, last] an exit (the
-    twin hands each pending interrupt to the poll check there, so the sync builds' visit
-    counts stay the generated code's), and every exit that is also an entry a poll point
-    (an exit the twin re-enters at once makes progress only through that poll check)."""
+    leaving only through its exits' labels, every poll point the original reaches from an
+    entry inside [first, last] before an exit an exit (twin_reach: the twin hands each
+    pending interrupt to the poll check there, so the sync builds' visit counts stay the
+    generated code's), and every exit that is also an entry a poll point (an exit the twin
+    re-enters at once makes progress only through that poll check)."""
     out = []
     for r in prog.twins:
         svc = r["service"]
@@ -905,8 +924,9 @@ def twin_checks(prog: Program, texts: dict[str, list[str]]) -> list[tuple[bool, 
         own = text[:text.index(f"hle_{svc}_exits:")] if f"hle_{svc}_exits:" in text else text
         used = {int(m, 16) for x in own for m in re.findall(r"\bR_([0-9A-F]{5})\b", x.split(";")[0])}
         problems += [f"the twin leaves through R_{x:05X}, not an exit" for x in sorted(used - set(exits))]
-        problems += [f"poll point {x:05X} in the region is no exit" for x in sorted(prog.polls)
-                     if first <= x <= last and x not in exits]
+        problems += [f"poll point {x:05X} the region reaches is no exit"
+                     for x in sorted(twin_reach(prog, first, last, entries, exits) & prog.polls)
+                     if x not in exits]
         problems += [f"exit {x:05X} is an entry but no poll point" for x in exits
                      if x in entries and x not in prog.polls]
         out.append((not problems, f"twin {svc} ({first:05X}-{last:05X}): {len(entries)} entries, "

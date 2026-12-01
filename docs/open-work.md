@@ -197,11 +197,12 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, and the load 13.2 s after 16f ([feasibility](feasibility.md#the-steps-a-b)).
-- 16j, the loads' native twins: in the 16f image's load (captures 6–12, MEASURED) the RLE
-  decoder (root, 17CDBh) 22.6%, with its refill's DOS read, and the nearest-colour search
-  (root, 2D2F0h, 2D419h) 26.8%. On the twins' entry and boundary oracle
-  ([translator design](translator-design.md), `tests/hle386.py`).
+the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, and the load 13.2 s after 16f and 9.9 s after 16j ([feasibility](feasibility.md#the-steps-a-b)).
+- 16j's remainder, the remap pass: the RLE decoder's loop and the nearest-colour search
+  are native twins (16j); the remap's image pass (root, 2D48Ah), which maps each byte of
+  the loaded picture through the table the searches build (the 16f profile's 26.8% at
+  (root, 2D2F0h, 2D419h) holds both), is priced by a load profile of the 16j image
+  (`tools/perf_flight.py`) before it is a third row.
 - 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
   mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
   samples with a patched shift and offset, into one Sound Blaster block a call from its

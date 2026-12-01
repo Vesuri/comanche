@@ -7,6 +7,7 @@ Written for this project (open work 16h).
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,11 +15,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # (plant, the twin it is in, the visits its check runs, what the defect is): visits that
 # exercise the plant's path (MEASURED: the mixer's visits 1-10 are silence, whose sums never
-# carry out of shr; the columns' visit 1 has no bank, so no column takes the carry path)
+# carry out of shr; the columns' visit 1 has no bank, so no column takes the carry path;
+# the RLE and search plants, early visits: a later one is never captured, the planted
+# picture or palette leaving the lockstep first; the search's visit 1 prices one entry)
 PLANTS = [
     ("TWIN_MIXER", "mixer", "1,40", "rcl's carry lost (src/hle386/mixer.s)"),
     ("TWIN_TERRAIN", "terrain", "1", "a drawn run one row short (src/hle386/terrain.s)"),
     ("TWIN_COLUMNS", "columns", "1,2", "a column's carry added twice (src/hle386/columns.s)"),
+    ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),
+    ("TWIN_NEAREST", "nearest", "2", "the third byte priced against the second (src/hle386/nearest.s)"),
 ]
 
 
@@ -28,7 +33,10 @@ def main() -> int:
         r = subprocess.run([sys.executable, "tests/hle386.py", svc, "--visits", visits, "--plant", plant],
                            cwd=REPO, capture_output=True, text=True)
         out = r.stdout + r.stderr
-        caught = r.returncode != 0 and f"HLE386 FAIL {svc}" in out and "differ" in out
+        # caught by the comparison: a twin run that differs from the original (not a
+        # capture short, a stop or a platform call)
+        caught = r.returncode != 0 and f"HLE386 FAIL {svc}" in out and \
+            re.search(r"twin, [a-z ]+: FAIL (?!reached|the host stack|68k error)", out) is not None
         print(f"plant {plant} ({what}): {'caught' if caught else 'MISSED'}", flush=True)
         if not caught:
             print(out[-1500:])
