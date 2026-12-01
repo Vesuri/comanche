@@ -206,6 +206,16 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
 - 16j, the loads' native twins: in the 16f image's load (captures 6–12, MEASURED) the RLE
   decoder (root, 17CDBh) 22.6%, with its refill's DOS read, and the nearest-colour search
   (root, 2D2F0h, 2D419h) 26.8%. On the same entry and oracle as 16h.
+- 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
+  mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
+  samples with a patched shift and offset, into one Sound Blaster block a call from its
+  IRQ 7 handler (root, 06AB0h; with an echo ring and an output table, DERIVED from the
+  code); today that block is one stream on voice 3 and the music takes voices 0-2. In live
+  builds: each channel to a Paula voice at its step's period and its shift's volume, the
+  channels' state advanced as the mixer advances it (its ends and the game's refill calls
+  at (root, 06A91h, 06BF1h, 06C51h)), and a priority between the music's voices and the
+  channels for the four voices. Its measure: the mixer's 16.4% of the flight gone, and a
+  check of what plays against the channels' state.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
   menu window for the meter and the profile (`tools/perf_meter.py` and
