@@ -236,10 +236,22 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
   320-wide chunky frame and gives that to the c2p. In the 16f image's flight the VGA model's
   stores take 10.8% (`rt_vga_string_c`, `rt_vga_st8`, `rt_vga_string`), the planes to chunky
   (`amiga386_field`) 5.6% and the c2p 3.7% (MEASURED; the frame copy's own part of the stores
-  not yet split). The candidate: the c2p from the game's own buffer, the planes kept only as
-  far as the guest and the lockstep read them; with 16m on the same rows.
+  not yet split). Two routes, to be priced against each other:
+  - the c2p from the game's own buffer, the planes kept only as far as the guest and the
+    lockstep read them; it covers the 3D view only;
+  - the planar c2p: the c2p reading the shown page's four planes itself, without the
+    chunky frame. X-Wing's `c2p_vga_030` reads its chunky VGA window in place (Kalms'
+    `c2p1x1_8_c5_030_2` with its source reversed); here a long of plane p holds four
+    pixels four apart, so a 32-pixel group is two longs of each plane in a fixed order,
+    which the swap stages' register pairs absorb as X-Wing's do its reversal (INFERRED).
+    The base is Kalms' unmodified `c2p1x1_8_c5_030_2` (AmigaXDev's kalms-c2p; this
+    port's guest RAM is not reversed), with X-Wing's run-of-rows wrapper and its
+    `tests/test_c2p_vga.py` adapted; the planes 64 KiB apart take an index register or
+    a 32-bit displacement in pass 1. Rows wrapping at 64 KiB and the border rows keep
+    today's path, the shadow its planes. Its prize: the planes-to-chunky pass (5.6%) and
+    the c2p's own read of the frame, on every shown row, not only the view's.
+  With 16m on the same rows: a view row with planes 0 and 1 equal and 2 and 3 equal (the
+  copy's map masks) is a wide-pixel row, for Kalms' `c2p2x1_8_c5_030`.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
-  flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
-  shown page's four planes itself, without the chunky pass (its whole prize the pass's
-  3.4% of the flight, under the flight's 4.2% threshold; the title's share went to 16g).
+  flight); the title's retrace wait (17.9%, a wait the game makes); the planar c2p is in 16n.
