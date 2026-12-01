@@ -46,13 +46,27 @@ OUT = REPO / "tmp/amiga-replay386"
 EXTRA_MEMORY = "--zorro_iii_memory=65536"
 
 
+def int_dead() -> dict[tuple[str, int], int]:
+    """build/gen/int-dead.csv (translator/prog386.py, step 16f): each int site's status
+    flags dead after it, by the service event's offset (svc at the int, svc_ret past it)."""
+    import csv
+    out = {}
+    for r in csv.DictReader((H.REPO / "build/gen/int-dead.csv").open()):
+        off, dead = int(r["offset"], 16), int(r["dead"], 16)
+        out["svc", off], out["svc_ret", off + int(r["size"])] = dead, dead
+    return out
+
+
 def service_hash(ref: H.Reference, n: int) -> int:
-    """src/runtime386/machine386.c rt_service: FNV-1a over the first n events."""
-    names = ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "ds", "es", "ss", "flags")
+    """src/runtime386/machine386.c rt_service: FNV-1a over the first n events, the FLAGS
+    word without the int's dead status flags (stale in the port's, int_dead)."""
+    names = ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "ds", "es", "ss")
+    dead = int_dead()
     h = 2166136261
-    for kind, vec, regs, _ in ref.services[:n]:
+    for (kind, vec, regs, _), site in list(zip(ref.services, ref.service_offsets))[:n]:
         h = ((h ^ (kind == "svc_ret")) * 16777619) & 0xFFFFFFFF
-        for w in [regs[x] for x in names] + [vec]:
+        flags = regs["flags"] & ~dead.get((kind, site), 0) & 0xFFFF
+        for w in [regs[x] for x in names] + [flags, vec]:
             h = ((h ^ (w & 0xFF)) * 16777619) & 0xFFFFFFFF
             h = ((h ^ (w >> 8)) * 16777619) & 0xFFFFFFFF
     return h

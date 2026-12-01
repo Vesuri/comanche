@@ -127,6 +127,7 @@ class Reference:
         if not self.trace.exists():
             raise SystemExit(f"HOST386 FAIL: no host reference {self.run} (make host-ref)")
         self.services, self.irqs, self.snaps = [], [], []
+        self.service_offsets: list[int] = []    # each service event's site (its int, or past it)
         self.irq_icounts: list[int] = []        # per interrupt row
         self.snap_icounts: dict[str, int] = {}
         with gzip.open(self.trace / "events.csv.gz", "rt") as f:
@@ -137,6 +138,7 @@ class Reference:
                     regs = dict(x.split("=") for x in kv)
                     self.services.append((kind, int(vec, 16), {k: int(v, 16) for k, v in regs.items()},
                                           int(row["icount"])))
+                    self.service_offsets.append(int(row["offset"], 16))
                 elif kind == "irq":
                     vec, svc, hits = row["detail"].split()
                     self.irqs.append((int(svc[4:]), int(row["offset"], 16), int(hits[5:]), int(vec, 16)))
@@ -440,7 +442,8 @@ class Host:
     def service(self) -> None:
         ret, vec = self.arg(0), self.arg(1)
         names = ("ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "ds", "es", "ss", "flags")
-        got = dict(zip(names, struct.unpack(">12H", self.e.read(self.elf.sym("rt_service_regs"), 24))))
+        regs = struct.unpack(">14H", self.e.read(self.elf.sym("rt_service_regs"), 28))
+        got, dead = dict(zip(names, regs)), regs[13]    # the int's dead status flags (16f)
         k = self.svc_at
         if k >= len(self.ref.services) and self.done and self.exit_code is not None and not ret \
                 and vec == 0x21 and got["ax"] == 0x4C00 | self.exit_code:
@@ -451,7 +454,8 @@ class Host:
         kind, rvec, want, icount = self.ref.services[k]
         self.svc_at += 1
         mine = "svc_ret" if ret else "svc"
-        diffs = [f"{n} {got[n]:04x} (reference {want[n]:04x})" for n in names if got[n] != want[n]]
+        diffs = [f"{n} {got[n]:04x} (reference {want[n]:04x})" for n in names
+                 if (got[n] ^ (want[n] & ~dead if n == "flags" else want[n])) & 0xFFFF]
         if kind != mine or rvec != vec or diffs:
             self.fail(f"service event {k} (icount {icount}): {mine} {vec:02x} against the reference's "
                       f"{kind} {rvec:02x}: {'; '.join(diffs) or 'kind or vector'}")
@@ -715,11 +719,84 @@ class Host:
             self.problem = self.compare_files(milestone)
         if self.problem is None and self.done and self.exit_code is not None:
             self.problem = self.exit_problem()
+        if self.problem is None and self.done and not self.exited:
+            self.problem = self.narrow_entry_problem()
         if self.problem or not self.done:
             print(f"HOST386 FAIL {milestone}: {self.problem or 'the run ended before its last snapshot'}")
             return 1
         print(f"HOST386 PASS {milestone}")
         return 0
+
+    def narrow_entry_problem(self) -> str | None:
+        """machine386.c code_at's stop on no run's path, after the run in its 32-bit code:
+        the dispatcher entering a block of a narrowed ret's region (the leader table's bit 3,
+        translator/prog386.py narrow_rets, step 16f) stops; its control, a 32-bit leader
+        outside every region, dispatches to its label."""
+        e, PM_BASE = self.e, self.st["PM_BASE"]
+        a, end = self.elf.sym("__leaders"), self.elf.sym("__leaders_end")
+        rows = [struct.unpack_from(">II", e.read(a, end - a), k) for k in range(0, end - a - 8, 8)]
+        narrow = next((o & 0xFFFFFF, lab) for o, lab in rows if o >> 24 == 0xC)
+        plain = next((o & 0xFFFFFF, lab) for o, lab in rows if o >> 24 == 0x4)
+        ret = self.elf.sym("plat_exit") + 2     # a stop address no call reaches
+        got = {}
+        for what, (off, lab) in (("narrowed", narrow), ("plain", plain)):
+            e.write(STACK_TOP - 8, struct.pack(">II", ret, off - PM_BASE))
+            e.reg_write(U.M68K["sr"], 0x2700)
+            e.reg_write(U.M68K["a7"], STACK_TOP - 8)
+            logged, problem = len(self.log), self.problem
+            e.start(self.elf.sym("rt_dispatch_c"), ret, timeout_us=1_000_000)
+            self.problem = problem
+            line = self.log[-1] if len(self.log) > logged else ""
+            pc = e.reg_read(U.M68K["pc"])
+            got[what] = (pc == ret and e.reg_read(U.M68K["d0"]) == lab, line)
+        if "another mode" in got["plain"][1]:
+            print("dispatcher's narrowed-region stop: not checked, the run ends outside 32-bit code")
+            return None
+        print(f"dispatcher's narrowed-region stop: narrowed {got['narrowed'][1] or 'dispatched'}; "
+              f"plain {'dispatched' if got['plain'][0] else got['plain'][1] or 'wrong'}")
+        if not got["plain"][0]:
+            return f"the dispatcher's control: a plain leader not dispatched ({got['plain'][1]})"
+        if "keep only their callers' flags" not in got["narrowed"][1]:
+            return "the dispatcher entered a narrowed region"
+        return self.unwind_check_problem(rows)
+
+    def unwind_check_problem(self, rows) -> str | None:
+        """rt_ret_mismatch's unwinding from a narrowed ret (d6 4E52h and its kept flags,
+        step 16f) to a translated call's return site, entered with that call's frame: a
+        site with live status flags (__leader_live) stops when the ret kept none of them;
+        its control, the ret keeping them all, lands on the site's return check."""
+        e, PM_BASE = self.e, self.st["PM_BASE"]
+        live = struct.unpack(f">{len(rows)}H", e.read(self.elf.sym("__leader_live"), 2 * len(rows)))
+        lo, hi = self.elf.sym("__code"), self.elf.sym("__code_end")
+        code = e.read(lo, hi - lo)
+        site = None
+        for (o, _), f in zip(rows, live):
+            if o >> 24 & 4 and f:
+                k = code.find(b"\xbe\xbc" + struct.pack(">I", (o & 0xFFFFFF) - PM_BASE))
+                if k >= 0 and k % 2 == 0:
+                    site = (o & 0xFFFFFF, f, lo + k)
+                    break
+        if site is None:
+            return "the unwinding check: no 32-bit return site with live flags"
+        off, flags, at = site
+        got = {}
+        for what, kept in (("none kept", 0), ("all kept", 0x8D5)):
+            e.write(STACK_TOP - 4, struct.pack(">I", at))
+            e.reg_write(U.M68K["sr"], 0x2700)
+            e.reg_write(U.M68K["a7"], STACK_TOP - 4)
+            e.reg_write(U.M68K["d7"], off - PM_BASE)
+            e.reg_write(U.M68K["d6"], 0x4E520000 | kept)
+            logged, problem = len(self.log), self.problem
+            e.start(self.elf.sym("rt_ret_mismatch"), at, timeout_us=1_000_000)
+            self.problem = problem
+            got[what] = (e.reg_read(U.M68K["pc"]) == at, self.log[-1] if len(self.log) > logged else "")
+        print(f"the unwinding past a narrowed ret at ({off:05X}h, live {flags:03x}): none kept "
+              f"{got['none kept'][1] or 'landed'}; all kept {'landed' if got['all kept'][0] else got['all kept'][1]}")
+        if not got["all kept"][0]:
+            return f"the unwinding check's control did not land ({got['all kept'][1]})"
+        if "needs a flag it did not keep" not in got["none kept"][1]:
+            return "the unwinding past a narrowed ret not checked"
+        return None
 
 
 def run_all(jobs: int, extra: list[str]) -> int:

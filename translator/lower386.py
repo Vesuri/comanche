@@ -151,8 +151,8 @@ def side_live(i: Insn, stack: int) -> set:
                 open_to.remove(op.args[0])
         elif op.op == "br":
             open_to.append(op.args[1])
-        elif op.op in RUNTIME_EXITS:
-            return set(ALL) - written
+        elif op.op in RUNTIME_EXITS and not (op.op == "int" and i.op == "int"):
+            return set(ALL) - written           # (int n: its successor's flags, prog386 16f)
         elif not open_to:
             if op.op == "flags":
                 written |= ref_written(op.args[0])

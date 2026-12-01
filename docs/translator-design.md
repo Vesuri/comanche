@@ -112,7 +112,17 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   (`and eax`) before its real-mode `int 8`; the default entry (root, 2CA1h) is the
   game's unexpected-interrupt report, which the PIC model never reaches. The only push
   before a write is (root, 3098h)'s `int 40h`, the early IRQ0 gate's first instruction.
-  Any other would show as a RAM difference, never a silent pass. A block whose last line branches to the next block's entry falls
+  Any other would show as a RAM difference, never a silent pass. Since step 16f an
+  `int` continues at its next instruction for the liveness, so the flags dead after it
+  are stale in the frame it pushes and in its service records: the runtime masks them
+  (`rt_flag_masks`, `rt_service_regs[13]`, the FLAGS word hashed without them) and the
+  replay masks the reference's by site (`build/gen/int-dead.csv`); the handlers above
+  read no frame. A near `ret` whose routine is entered only by direct calls and push
+  calls keeps only the live flags of those calls' return sites (`narrow_rets`, 133 of
+  288); the dispatcher stops at any block of such a routine (the leader table's bit 3),
+  the unwinding past such a `ret` (its kept flags in d6) stops where the site needs one it
+  did not keep, and the audit checks every call reaching it returns to one of its sites
+  (plants NARROW_ENTRY, UNWIND_FLAGS, INT_DEAD and the audit's). A block whose last line branches to the next block's entry falls
   through. DF is 0 under the DF-0 contract (D11): `tests/m68k_prog386.py` starts every
   case with DF 0 and requires the trap where the oracle's POPF or IRET sets it. The audit (`tests/audit386.csv`, X-Wing's rule: a count above its
   expectation fails) counts spills by guest operation, full-flag materializations,

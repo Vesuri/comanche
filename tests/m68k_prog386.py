@@ -161,10 +161,17 @@ class Liveness:
     """The test's own flag liveness at each decoded start of the map, written apart from
     translator/prog386.py (only its decoded instructions and map tables are shared):
     every flag is live at a successor outside the instructions' own direct transfers (an
-    indirect, a return, an interrupt, a self-modified far jump, a start outside the map;
-    another self-modified instruction falls through, its written field an operand); a poll
+    indirect, a return, a self-modified far jump, a start outside the map; another
+    self-modified instruction falls through, its written field an operand); a poll
 point needs only its own (X-Wing's rule); a call's live-out is its callee's live-in, a static far
-    transfer's its far reference's."""
+    transfer's its far reference's; an int n's its next instruction's (step 16f). A near
+    ret keeps only its return sites' (step 16f) when, by the routine's flow (a call or a
+    push call steps to its return address), no instruction reaching it is entered from
+    outside (an entry, a computed-jump entry, a traced indirect or far target, a resume
+    point, a stored pointer, a self-modified site, 16-bit or real-mode code, an indirect
+    push call), each one without a predecessor is a call target and no call to one
+    returns past inline data (annotations/inline-args.csv): its sites are those calls'
+    return addresses (narrow)."""
 
     def __init__(self, prog: P.Program):
         self.p = prog
@@ -172,16 +179,19 @@ point needs only its own (X-Wing's rule); a call's live-out is its callee's live
         for off, i in prog.insn.items():
             self.scan(off, i)
         self.live = {off: set() for off in prog.insn}
+        self.narrow = self.narrowed()
         preds = {off: [] for off in prog.insn}
         for off, ss in self.succ.items():
-            for t in ss or ():
+            for t in (ss or []) + self.narrow.get(off, []):
                 if t in preds:
                     preds[t].append(off)
         work = list(prog.insn)
         while work:
             off = work.pop()
             ss = self.succ[off]
-            if ss is None or any(t not in self.live for t in ss):
+            if off in self.narrow:
+                out = set().union(*(self.live[t] for t in self.narrow[off]))
+            elif ss is None or any(t not in self.live for t in ss):
                 out = set(ALL)
             else:
                 out = set().union(*(self.live[t] for t in ss))
@@ -189,6 +199,88 @@ point needs only its own (X-Wing's rule); a call's live-out is its callee's live
             if new != self.live[off]:
                 self.live[off] = new
                 work += preds[off]
+
+    def out(self, off: int) -> set:
+        """The flags live after the instruction at off (an int n's or a narrowed ret's exit)."""
+        if off in self.narrow:
+            return set().union(*(self.live[t] for t in self.narrow[off]))
+        ss = self.succ[off]
+        if ss is None or any(t not in self.live for t in ss):
+            return set(ALL)
+        return set().union(*(self.live[t] for t in ss))
+
+    def narrowed(self) -> dict[int, list[int]]:
+        """Each narrowed near ret's return sites (the class docstring), by instruction."""
+        import csv
+        p = self.p
+        inline = set()
+        with (P.REPO / "annotations/inline-args.csv").open() as f:
+            for r in csv.DictReader(f):
+                if r["module"] == P.ROOT:
+                    inline.add(int(r["callee"], 16))
+        to = {}                                 # push imm; jmp: the jmp -> the pushed return
+        for off, i in p.insn.items():
+            o, nxt = (i.operands[0] if i.operands else None), p.insn.get(off + i.size)
+            if (i.op == "push" and isinstance(o, D.Imm) and nxt is not None and nxt.op == "jmp"
+                    and nxt.bits == i.bits):
+                conv = (lambda ip: ip + P.PM_BASE) if i.bits == 32 else (lambda ip: ip)
+                ret = conv(o.value & (0xFFFFFFFF if i.osize == 32 else 0xFFFF))
+                if ret in p.insn and p.mode.get(ret) == p.mode.get(off):
+                    to[off + i.size] = ret
+        intra, callers, outside = {}, {}, set()
+        for off, i in p.insn.items():
+            o = i.operands[0] if i.operands else None
+            conv = (lambda ip: ip + P.PM_BASE) if i.bits == 32 else (lambda ip: ip)
+            fall = off + i.size
+            if p.mode.get(off) != "pm32" or off in p.smc:
+                outside.add(off)
+            if i.op == "call":
+                if isinstance(o, D.Rel) and off not in p.smc:
+                    t = conv(o.target)
+                    callers.setdefault(t, []).append(None if t in inline or fall not in p.insn else fall)
+                intra[off] = [fall]
+            elif i.op == "callf":
+                intra[off] = [fall]
+            elif i.op == "jmp" and isinstance(o, D.Rel):
+                intra[off] = [conv(o.target)]
+                prev = to.get(off)
+                if prev is not None:            # push imm; jmp: a call returning to imm
+                    callers.setdefault(conv(o.target), []).append(prev)
+                    intra[off] = [prev]
+            elif i.op in ("ret", "retf", "iret", "hlt") or i.op == "jmpf" and off in p.smc:
+                intra[off] = []
+            elif i.op == "jcc" or i.op.startswith("loop"):
+                intra[off] = [conv(o.target), fall]
+            elif i.op == "jmp":                 # indirect: its traced targets are outside
+                intra[off] = list(p.indirect.get(off, []))
+                outside.add(off) if off in to else None
+            elif i.op == "jmpf":
+                intra[off] = [p.far[off][1]] if off in p.far else []
+            else:
+                intra[off] = [fall]
+        outside |= set(p.entries) | p.table_entries | p.resumes | p.stored
+        outside |= {t for ts in p.indirect.values() for t in ts} | {t for _, t in p.far.values()}
+        preds = {off: set() for off in p.insn}
+        for off, ss in intra.items():
+            for t in ss:
+                if t in preds:
+                    preds[t].add(off)
+        out = {}
+        for r, i in p.insn.items():
+            if i.op != "ret" or r in p.smc:
+                continue
+            region, work = set(), [r]
+            while work:
+                x = work.pop()
+                if x not in region:
+                    region.add(x)
+                    work += preds[x]
+            if any(x in outside or (not preds[x] and x not in callers) for x in region):
+                continue
+            sites = [rs for t in region if t in callers for rs in callers[t]]
+            if None not in sites:
+                out[r] = sorted(set(sites))
+        return out
 
     def scan(self, off: int, i) -> None:
         reads, kills = set(), set()
@@ -202,8 +294,8 @@ point needs only its own (X-Wing's rule); a call's live-out is its callee's live
                 reads |= set(CC[op.args[0]].split()) - kills
             elif op.op == "bcd":
                 reads |= {"CF", "AF"} - kills
-            elif op.op in ("fault", "trap", "int", "halt"):
-                reads |= set(ALL) - kills
+            elif op.op in ("fault", "trap", "int", "halt") and not (op.op == "int" and i.op == "int"):
+                reads |= set(ALL) - kills           # (int n: its next instruction's, 16f)
             if op.op == "flags" and not branched:
                 kills |= L.ref_written(op.args[0])
             elif op.op == "setflag" and op.args[0] in ALL and not branched:
@@ -222,6 +314,8 @@ point needs only its own (X-Wing's rule); a call's live-out is its callee's live
             self.succ[off] = [to(o.target)]
         elif i.op in ("jmpf", "callf") and isinstance(o, D.Far) and off in self.p.far:
             self.succ[off] = [self.p.far[off][1]]
+        elif i.op == "int":
+            self.succ[off] = [fall]             # rt_int returns past it (step 16f)
         elif i.op in ENDS:
             self.succ[off] = None
         else:
@@ -294,7 +388,8 @@ class Harness(M.Harness):
                   "data_loads": {i.ip for i in b.insns if any(
                       op.op == "sload" and op.args[0] in ("ds", "es", "fs", "gs")
                       for op in L.lift(i, 32 if self.cache(st)["ss"][1] else 16))},
-                  "guard": guard, "ip": b.insns[0].ip,
+                  "guard": guard, "ip": b.insns[0].ip, "end": b.offs[-1],
+                  "end_op": b.insns[-1].op, "end_next": b.insns[-1].next_ip,
                   "df_sets": {i.ip for i in b.insns if i.op in ("popf", "iret")}}
         self.pending.append((label, code, mode, st, self.cache(st), body, expect))
         if len(self.pending) >= M.BATCH:
@@ -316,9 +411,15 @@ class Harness(M.Harness):
             return []
         if df:
             return [f"uc sets DF, the 68k does not stop ({stop})"]
+        dead = None
         if stop == "T_LEADER":
             # flags the reached leader does not read before writing (Liveness)
             dead = ALL - self.live.live[info["a0"]]
+        elif stop == "T_INT" and ex["end_op"] == "int" and info["d7"] == ex["end_next"]:
+            dead = ALL - self.live.out(ex["end"])     # its next instruction's (16f)
+        elif stop == "T_RET" and ex["end"] in self.live.narrow:
+            dead = ALL - self.live.out(ex["end"])     # its return sites' (16f)
+        if dead is not None:
             ex = dict(ex, undef=ex["undef"] | dead,
                       ref={x: v for x, v in ex["ref"].items() if x not in dead})
         return super().compare(st, ex, got, f, info)

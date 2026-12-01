@@ -10,6 +10,7 @@ uint8_t *rt_guest;
 extern uint32_t rt_return_eip;
 extern char rt_return_stub[];
 extern const uint32_t __leaders[], __leaders_end[], __polls[];
+extern const uint16_t __leader_live[];
 extern const uint16_t __poll_dead[];
 
 #ifndef RT_LIVE
@@ -162,7 +163,8 @@ static int mode_bit(void)
     return !pmode() ? 1 : big_of(S_CS) ? 4 : 2;
 }
 
-static void *leader(uint32_t off, int bit)
+/* The index of the leader at image offset off, or -1. */
+static int32_t leader_index(uint32_t off)
 {
     const uint32_t *lo = __leaders;     /* pairs, the last (-1, 0) not counted */
     uint32_t n = (uint32_t)((uintptr_t)__leaders_end - (uintptr_t)__leaders) / 8 - 1;
@@ -176,10 +178,23 @@ static void *leader(uint32_t off, int bit)
             b = m;
         }
     }
-    if (a < n && (lo[2 * a] & 0xFFFFFF) == off) {
+    return a < n && (lo[2 * a] & 0xFFFFFF) == off ? (int32_t)a : -1;
+}
+
+static void *leader(uint32_t off, int bit)
+{
+    const uint32_t *lo = __leaders;
+    int32_t a = leader_index(off);
+    if (a >= 0) {
         if (!((lo[2 * a] >> 24) & bit)) {
             rt_stop("a transfer into code of another mode", off, (uint32_t)bit);
         }
+#ifndef PLANT_NARROW_ENTRY
+        if ((lo[2 * a] >> 24) & 8) {    /* tests/host386_sabotage.py: not checked */
+            /* translator/prog386.py narrow_rets: its rets keep only their callers' flags */
+            rt_stop("a dynamic transfer into code whose rets keep only their callers' flags", off, 0);
+        }
+#endif
         return (void *)lo[2 * a + 1];
     }
     return 0;
@@ -203,6 +218,21 @@ static void *code_at(uint32_t eip)
         rt_stop("a transfer to an image offset that is no leader", lin - LOAD_LIN, eip);
     }
     return c;
+}
+
+/* rt_ret_mismatch's unwinding from a narrowed ret (translator/prog386.py narrow_rets,
+ * step 16f) to the enclosing call returning at CS:eip: the status flags live there
+ * (__leader_live) must be among those the ret kept. */
+void rt_unwind_check_c(uint32_t eip, uint32_t kept)
+{
+    uint32_t lin = base_of(S_CS) + eip;
+    int32_t k = in_image(lin) ? leader_index(lin - LOAD_LIN) : -1;
+    if (k < 0) {
+        rt_stop("an unwound return to no leader", lin, eip);
+    }
+    if (__leader_live[k] & ~kept & 0x8d5) {
+        rt_stop("an unwound return past a narrowed ret needs a flag it did not keep", eip, kept);
+    }
 }
 
 /* -- interrupts ---------------------------------------------------------------------- */
@@ -291,10 +321,25 @@ void bios_retf(void)
 }
 
 static uint8_t svc_kind[64];
+static uint16_t svc_dead[64];           /* each open service's dead status flags (16f) */
+static uint16_t int_dead;               /* the current int's */
 static int svc_depth;
 
-void *rt_int_c(uint32_t vector, uint32_t next)
+void *rt_int_c(uint32_t d, uint32_t next)
 {
+    uint32_t vector = d & 0xff;
+    /* d's upper word: the status flags dead after the int (translator/prog386.py, step 16f),
+     * stale in the FLAGS image its frame holds and in its service records (svc_dead) */
+    uint16_t dead = (uint16_t)(d >> 16);
+#ifdef PLANT_INT_DEAD
+    dead = 0;                           /* tests/host386_sabotage.py */
+#endif
+    int_dead = dead;
+#ifndef RT_LIVE
+#define INT_DEAD(lin) do { if (dead) flag_mask((lin), dead); } while (0)
+#else
+#define INT_DEAD(lin) ((void)0)
+#endif
     if (svc_depth >= 64) {
         rt_stop("interrupts nested too deep", vector, next);
     }
@@ -302,7 +347,8 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     /* int imm8 (2 bytes) as the delivered handler's first instruction */
     int first = next - 2 == entry_eip && sel_of(S_CS) == entry_cs;
     entry_eip = 0xFFFFFFFFu;
-#define FIRST_INT() do { if (first && entry_dead) flag_mask(frame_flags, entry_dead); } while (0)
+#define FIRST_INT() do { if (first && (entry_dead | dead)) flag_mask(frame_flags, entry_dead | dead); \
+                         else INT_DEAD(frame_flags); } while (0)
 #else
 #define FIRST_INT() ((void)0)
 #endif
@@ -317,6 +363,7 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     uint32_t v = rd32(vector * 4);
     uint32_t target = (v >> 16 << 4) + (v & 0xFFFF);
     if (in_image(target)) {
+        svc_dead[svc_depth] = dead;
         svc_kind[svc_depth++] = (uint8_t)(0x80 | vector);
         void *c = deliver((int)vector, next);
         FIRST_INT();
@@ -342,6 +389,7 @@ void *rt_int_c(uint32_t vector, uint32_t next)
     wr16(stack_lin(-6), (uint16_t)next);
     wr16(stack_lin(-4), sel_of(S_CS));
     wr16(stack_lin(-2), flags_word());
+    INT_DEAD(stack_lin(-2));
     rt_service(1, (int)vector);
     return 0;
 }
@@ -354,6 +402,7 @@ void rt_int_done_c(uint32_t eip)
     }
     uint8_t k = svc_kind[--svc_depth];
     if (k & 0x80) {
+        int_dead = svc_dead[svc_depth];
         rt_service(1, k & 0x7F);
     }
 }
@@ -551,7 +600,7 @@ void *rt_poll_c(uint32_t eip)
  * reference's event. rt_service_hash is FNV-1a over each event's kind and its words
  * (tests/amiga_replay386.py checks it on the 68030 model, where nothing breaks per
  * event). */
-uint16_t rt_service_regs[13];
+uint16_t rt_service_regs[14];           /* [13]: the int's dead status flags, stale in [11] */
 uint32_t rt_service_hash = 2166136261u;
 void __attribute__((noinline)) rt_service_hook(int ret, int vector)
 {
@@ -563,7 +612,10 @@ void rt_service(int ret, int vector)
     uint16_t *r = rt_service_regs;
     r[0] = AX; r[1] = BX; r[2] = CX; r[3] = DX; r[4] = SI; r[5] = DI;
     r[6] = (uint16_t)rt_r.ebp; r[7] = (uint16_t)rt_r.esp;
-    r[8] = sel_of(S_DS); r[9] = sel_of(S_ES); r[10] = sel_of(S_SS); r[11] = flags_word();
+    r[8] = sel_of(S_DS); r[9] = sel_of(S_ES); r[10] = sel_of(S_SS);
+    r[13] = int_dead;                   /* stale in the FLAGS word: not hashed (16f; rt_int_c
+                                         * and rt_int_done_c, its only callers, set it) */
+    r[11] = flags_word() & (uint16_t)~r[13];
     r[12] = (uint16_t)vector;
     uint32_t h = (rt_service_hash ^ (uint32_t)ret) * 16777619u;
     for (int k = 0; k < 13; ++k) {

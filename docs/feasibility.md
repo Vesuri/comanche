@@ -289,6 +289,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16c, the VGA model's paths | 5.93 → 5.13 (119 → 103 ms), −13.5% | 798 → 806, within noise (9) | 31.21 → 24.72 (624 → 494 ms), −20.8% | the VGA model 7.76M → 3.44M cycle units a flip (26.1% → 11.9% of the window) |
 | 16g, the rows unchanged not converted | 5.22 → 3.56 (104 → 71 ms), −31.9% | 770 → 767, within noise (3) | 24.95 → 24.95, within noise | not profiled: a title measure, outside the flight's captures |
 | 16k, no branch to the next instruction | within noise | 766.5 → 737.5 (14.7 s), −3.8% (noise 5) | within noise | the string ops' 437 branches to the next instruction, 4.0% of the 0.1 image's load: none in the 16f profile's load |
+| 16f, flags through calls | within noise | 737.5 → 661 (13.2 s), −10.4% (noise 5) | within noise | the flags image 11.1% of the 0.1 image's load (10.3% in the RLE loop's compares), 2.8% of the 16f image's; the RLE loop's compares keep CF only |
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
@@ -332,6 +333,15 @@ emitted (the backward one, or the only one under the DF-0 contract) branched to 
 instruction after it, and no longer does (`translator/lower386.py` string; the
 plant "a single string op runs both loops" drops the forward loop's branch, `tests/m68k_386_sabotage.py`).
 Measured against 16g in the session of 16f (16i is not in the tree).
+
+**16f.** The RLE loop's PF and AF were live because its refill (root, 17BE5h), entered by
+push calls from the loop, starts with the DOS read's `int 21h`, an unknown successor, and
+returns by a `ret`, another. An `int` now continues at its next instruction for the
+liveness, and a near `ret` whose routine is entered only by direct calls and push calls
+keeps only its return sites' live flags (133 of the 288; `translator/prog386.py`
+`narrow_rets`, `docs/translator-design.md`). The flags an `int` leaves dead are stale in
+its frame and its service records, masked by the comparisons. Measured against 16k in
+the session of 16k.
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

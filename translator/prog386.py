@@ -48,6 +48,12 @@ block's entry falls through instead (the audit's `fall-through`).
 
 Flags: liveness over the program's blocks (lower386.transfer per instruction); every flag
 is live where a successor is unknown (an indirect or far transfer, a return, the runtime).
+An int's successor is its next instruction (rt_int returns there; the flags it leaves
+dead are stale in its frame and its service records, which the comparisons mask: d6's
+upper word, int-dead.csv). A near ret whose routine is entered only by direct calls and
+push calls keeps only its return sites' live flags (narrow_rets, step 16f), with two
+runtime checks for what that assumes: the dispatcher stops entering such code, and the
+unwinding past such a ret stops where the site needs a flag it did not keep.
 A poll point needs only its own live flags (X-Wing's rule): an interrupt taken there
 pushes stale values in the dead ones (__poll_dead), and its handler's iret restores them
 dead; the runtime records each such FLAGS image for the comparisons (machine386.c
@@ -70,6 +76,7 @@ REPO = Path(__file__).resolve().parent.parent
 MAP = REPO / "tmp/map"
 ROOT = "COMANCHE.EXE"
 LOAD = 0x0824                       # MEASURED: the reference's load segment (feasibility)
+NR_TAG = 0x4E52                     # d6's upper word from a narrowed ret (narrow_rets, 16f)
 PM_BASE = 0x1800                    # 32-bit code: selector 20h at image offset 1800h
 MODES = {1: "real", 2: "pm16", 4: "pm32"}
 START = (1, 3)                      # sweep classes of a decoded start (tools/sweep.py)
@@ -410,7 +417,9 @@ class Program:
                 unknown = True
             else:
                 succ = [t]
-        elif last.op in ("ret", "retf", "iret", "int", "hlt"):
+        elif last.op == "int":
+            succ = [nxt]                        # rt_int returns past it (16f)
+        elif last.op in ("ret", "retf", "iret", "hlt"):
             unknown = True
         else:
             succ = [nxt]
@@ -429,19 +438,87 @@ class Program:
             out |= live
         return out
 
+    def narrow_rets(self) -> None:
+        """The near rets whose live flags are their return sites' (step 16f). A ret's region
+        is every block it is reached from by the flow inside a routine: a call (direct,
+        indirect, far or a push call) steps to its return site, a ret, retf or iret ends.
+        A ret is narrowed when its region holds no block entered from outside (an entry, a
+        computed-jump or traced indirect target, a far target, a resume point, a stored
+        pointer, an indirect push call, a self-modified site, 16-bit or real-mode code),
+        every block of it without a predecessor is a call target and no call to a call
+        target in it returns past inline data: then it returns only to those calls' return
+        sites, whose live flags are its own. What could break that stops loudly instead:
+        the dispatcher entering a block of a narrowed region (the leader table's bit 3,
+        machine386.c code_at), and a ret of one returning past its call to an enclosing
+        one whose return site needs a flag it did not keep (the ret passes its kept flags
+        in d6 to rt_ret_mismatch's unwinding, which checks __leader_live: machine386.c
+        rt_unwind_check_c).
+        Sets ret_sites (ret -> return sites) and narrow_blocks."""
+        B = self.blocks
+        callers: dict[int, list[int | None]] = {}
+        intra: dict[int, list[int]] = {}
+        for x, b in B.items():
+            i, off = b.insns[-1], b.offs[-1]
+            o = i.operands[0] if i.operands else None
+            nxt = off + i.size
+            if i.op in ("call", "callf"):
+                if i.op == "call" and isinstance(o, Rel) and off not in self.smc:
+                    callers.setdefault(self.off_of(i, o.target), []).append(nxt if nxt in B else None)
+                intra[x] = [nxt] if nxt in B else []
+            elif off in self.push_calls and isinstance(o, Rel):
+                rs = self.push_calls[off]
+                callers.setdefault(self.off_of(i, o.target), []).append(rs if rs in B else None)
+                intra[x] = [rs] if rs in B else []
+            elif i.op in ("ret", "retf", "iret"):
+                intra[x] = []
+            else:
+                intra[x] = list(b.succ)
+        preds: dict[int, set[int]] = {x: set() for x in B}
+        for x, ss in intra.items():
+            for s in ss:
+                preds[s].add(x)
+        outside = set(self.entries) | self.table_entries | self.resumes | self.stored
+        outside |= {t for ts in self.indirect.values() for t in ts} | {t for _, t in self.far.values()}
+        outside |= {x for x, b in B.items() if b.mode != "pm32" or any(o in self.smc for o in b.offs)
+                    or (b.offs[-1] in self.push_calls and not isinstance(b.insns[-1].operands[0], Rel))}
+        self.intra = intra                      # for the audit (audit: narrowed rets)
+        self.ret_sites: dict[int, list[int]] = {}
+        self.narrow_blocks: set[int] = set()
+        for r, b in B.items():
+            if b.insns[-1].op != "ret":
+                continue
+            region, work = set(), [r]
+            while work:
+                x = work.pop()
+                if x not in region:
+                    region.add(x)
+                    work += preds[x]
+            if any(x in outside or (not preds[x] and x not in callers) for x in region):
+                continue
+            targets = [t for t in region if t in callers]
+            sites = [rs for t in targets for rs in callers[t]]
+            if None in sites:
+                continue
+            self.ret_sites[r] = sorted(set(sites))
+            self.narrow_blocks |= region
+
     def liveness(self) -> None:
+        if not hasattr(self, "push_calls"):
+            self.push_calls = self.find_push_calls()
+        self.narrow_rets()
         for b in self.blocks.values():
             b.live_in = set()
         preds: dict[int, list[int]] = {x: [] for x in self.blocks}
         for b in self.blocks.values():
-            for s in b.succ:
+            for s in b.succ + self.ret_sites.get(b.off, []):
                 preds[s].append(b.off)
         work = list(self.blocks)
         while work:
             x = work.pop()
             b = self.blocks[x]
-            out = set(ALL) if b.unknown else set()
-            for s in b.succ:
+            sites = self.ret_sites.get(x)
+            out = set() if sites is not None else set(ALL) if b.unknown else set()
+            for s in b.succ + (sites or []):
                 out |= self.blocks[s].live_in
             b.live_out = out
             new = self.block_live_in(b, out)   # a poll point: its own live flags (X-Wing)
@@ -544,12 +621,19 @@ class Program:
 
     def leader_table(self) -> list[str]:
         """Every leader for the runtime's dispatcher, in offset order: its offset with its
-        code mode in the top byte (1 real, 2 16-bit, 4 32-bit protected), its label."""
+        code mode in the top byte (1 real, 2 16-bit, 4 32-bit protected; 8 a narrowed ret's
+        region, Program.narrow_rets), its label."""
         bit = {"real": 1, "pm16": 2, "pm32": 4}
         out = ["__leaders:"]
         for x in sorted(self.blocks):
-            out.append(f"\tdc.l\t${bit[self.blocks[x].mode] << 24 | x:x},{label(x)}")
-        return out + ["\tdc.l\t-1,0", "__leaders_end:"]
+            m = bit[self.blocks[x].mode] | (8 if x in self.narrow_blocks else 0)
+            out.append(f"\tdc.l\t${m << 24 | x:x},{label(x)}")
+        out += ["\tdc.l\t-1,0", "__leaders_end:"]
+        # each leader's live status flags as FLAGS bits, in the same order (16f: the
+        # unwinding past a narrowed ret checks them against what it kept)
+        out += ["__leader_live:"] + [f"\tdc.w\t${sum(FLAG_BITS[f] for f in self.blocks[x].live_in):x}"
+                                     for x in sorted(self.blocks)]
+        return out
 
 
     def poll_table(self) -> list[str]:
@@ -700,7 +784,13 @@ class ProgramExits(L.TestExits):
     def jump_reg(self, lw, kind: str) -> list[str]:
         i = lw.i
         if kind == "ret" or i.op in ("retf", "iret"):
-            return ["rts"]
+            # d6 for rt_ret_mismatch's unwinding (16f): a narrowed ret's kept status flags
+            # tagged NR_TAG, any other's 0
+            if i.op == "ret" and self.b.off in self.p.ret_sites:
+                lw.stats["narrowed ret"] += 1
+                kept = sum(FLAG_BITS[f] for f in self.b.live_out)
+                return [f"move.l #${NR_TAG << 16 | kept:x},d6", "rts"]
+            return ["moveq #0,d6", "rts"]
         ret = i.next_ip & L.MASK[i.osize]
         if kind == "jump" and self.p.site(i) in self.p.push_calls:
             # a push call through a computed target: jsr'd, checked against the pushed address
@@ -730,7 +820,12 @@ class ProgramExits(L.TestExits):
         return ["jsr rt_dispatch_farcall"] + self.ret_check(lw, ret, cs) + self.after(lw)
 
     def int(self, lw, vector: int, next_ip: int) -> list[str]:
-        return [f"move.l #{L.hx(next_ip)},d7", f"move.l #{L.hx(vector)},d6", "jsr rt_int"] + \
+        """d6's upper word: the status flags dead after it (16f), stale in its frame and its
+        service records (int-dead.csv: the replay's service hash masks them too)."""
+        dead = sum(FLAG_BITS[f] for f in ALL - set(lw.c.live))
+        if hasattr(self.p, "int_dead"):
+            self.p.int_dead[self.p.site(lw.i)] = (lw.i.size, dead)
+        return [f"move.l #{L.hx(next_ip)},d7", f"move.l #{L.hx(dead << 16 | vector)},d6", "jsr rt_int"] + \
             self.ret_check(lw, next_ip) + self.after(lw)
 
     def fault(self, lw, vector: int) -> list[str]:
@@ -802,6 +897,35 @@ def audit(prog: Program, stats: Counter, text: list[str]) -> int:
         unled = sorted(want - set(prog.blocks))
         checks.append((not unled, f"{name} without a block: {len(unled)} of {len(want)}"
                                   f" {' '.join(f'{o:05X}' for o in unled[:12])}"))
+    # the narrowed rets (16f), the other way round: every direct call and push call, read
+    # again from the instructions, whose target reaches a narrowed ret by the routine's
+    # flow (forward from the target) returns to one of that ret's sites
+    calls_in, missed = 0, []
+    for x, b in prog.blocks.items():
+        i, off = b.insns[-1], b.offs[-1]
+        o = i.operands[0] if i.operands else None
+        if not isinstance(o, Rel) or off in prog.smc:
+            continue
+        if i.op == "call":
+            rs = off + i.size
+        elif i.op == "jmp" and off in prog.push_calls:
+            rs = prog.push_calls[off]
+        else:
+            continue
+        t = prog.off_of(i, o.target)
+        seen, work = set(), [t] if t in prog.blocks else []
+        while work:
+            y = work.pop()
+            if y not in seen:
+                seen.add(y)
+                work += prog.intra.get(y, [])
+        for r in seen & set(prog.ret_sites):
+            calls_in += 1
+            if rs not in prog.ret_sites[r]:
+                missed.append((x, r))
+    checks.append((not missed, f"narrowed rets: {len(prog.ret_sites)}, {calls_in} calls reaching them, "
+                               f"returning past their sites {len(missed)}"
+                               f" {' '.join(f'{x:05X}->{r:05X}' for x, r in missed[:6])}"))
     covered = {o for b in prog.blocks.values() for o in b.offs}
     missing = sorted(prog.executed - covered)
     checks.append((not missing, f"executed starts outside the program: {len(missing)}"
@@ -828,6 +952,7 @@ def main() -> int:
     import subprocess
     from . import support386
     prog = Program()
+    prog.int_dead = {}
     text, stats = prog.generate()
     h = hashlib.sha256()
     for f in sorted((REPO / "translator").glob("*386.py")) + [REPO / "translator/decode.py",
@@ -841,7 +966,7 @@ def main() -> int:
     h.update((REPO / "annotations/inline-args.csv").read_bytes())
     h.update(prog.image)
     body = "\n".join([support386.equates(), *[f"\txref\t{n}" for n in RUNTIME_NAMES],
-                      "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__polls", "\txdef\t__poll_dead",
+                      "\txdef\t__leaders", "\txdef\t__leaders_end", "\txdef\t__leader_live", "\txdef\t__polls", "\txdef\t__poll_dead",
                       "\txdef\t__code", "\txdef\t__code_end",
                       f"LOADSEG\tequ\t${prog.load:x}", "\tsection\t.text,code",
                       "__code:", *text, "__code_end:", *prog.table_text(), *prog.leader_table(), *prog.poll_table(), support386.HELPERS]) + "\n"
@@ -853,6 +978,8 @@ def main() -> int:
         + f"#define IMAGE_BYTES 0x{len(prog.image):x}\n#define PM_BASE 0x{PM_BASE:x}\n")
     (OUT / "state386.inc").write_text(f"; {VERSION}: the state block below a6; never edit\n"
                                       + support386.equates())
+    (OUT / "int-dead.csv").write_text(
+        "offset,size,dead\n" + "".join(f"{o:05x},{n},{d:04x}\n" for o, (n, d) in sorted(prog.int_dead.items())))
     out = OUT / "root386.s"
     out.write_text(f"; {VERSION}: generated from the P2 map and the root image; never edit\n"
                    f"; inputs {h.hexdigest()}\n" + body)

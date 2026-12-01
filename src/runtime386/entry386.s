@@ -51,6 +51,7 @@
 	xref	rt_vga_ld_c
 	xref	rt_vga_st_c
 	xref	rt_vga_string_c
+	xref	rt_unwind_check_c
 	xref	vga_planes
 	xref	vga_win_base
 	xref	vga_win_size
@@ -273,11 +274,13 @@ rt_vga_string:
 ; early exit to its caller's caller) returns to an enclosing translated call: then every
 ; host frame up to that call's is a translated call site (its `cmp.l #ret,d7`, after at
 ; most one bra: a chain's jsr), and the frames it skipped are dropped. Any other frame,
-; or no match, stops.
+; or no match, stops. A narrowed ret (d6's upper word 4E52h, its kept status flags below)
+; may land only where those flags are all the site needs (machine386.c rt_unwind_check_c).
 rt_ret_mismatch:
 	ifd	PLANT_UNWIND
 	bra	rt_ret_stop			; tests/host386_sabotage.py
 	endc
+	move.l	d6,rt_ret_kept			; a narrowed ret's kept flags, tagged (16f), or 0
 	movea.l	a7,a0
 .frame:
 	move.l	(a0)+,d6
@@ -306,7 +309,22 @@ rt_ret_mismatch:
 	cmp.l	2(a1),d7
 	bne.s	.frame
 	movea.l	a0,a7
-	movea.l	a1,a0
+	move.l	rt_ret_kept,d6			; from a narrowed ret (translator/prog386.py
+	swap	d6				; narrow_rets): the site's live flags must
+	cmpi.w	#$4e52,d6			; be among those it kept
+	bne.s	.go
+	ifnd	PLANT_UNWIND_FLAGS		; tests/host386_sabotage.py: not checked
+	movem.l	d7/a1,-(a7)
+	RT_SAVE
+	swap	d6
+	move.l	d6,-(a7)
+	move.l	d7,-(a7)
+	jsr	rt_unwind_check_c
+	addq.l	#8,a7
+	RT_LOAD
+	movem.l	(a7)+,d7/a1
+	endc
+.go:	movea.l	a1,a0
 	movea.l	G_ESH(a6),a1
 	jmp	(a0)
 
@@ -327,3 +345,4 @@ rt_lost_return:	RTSTOP	7
 
 	section	.bss,bss
 rt_return_eip:	ds.l	1
+rt_ret_kept:	ds.l	1

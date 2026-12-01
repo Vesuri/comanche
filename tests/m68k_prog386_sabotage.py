@@ -167,6 +167,13 @@ def extra_spill(prog):
     prog.lower_block = lower_block.__get__(prog)
 
 
+def narrow_push_sites_lost(prog):
+    """The narrowed rets without their push calls' return sites (step 16f)."""
+    pushed = set(prog.push_calls.values())
+    for r in prog.ret_sites:
+        prog.ret_sites[r] = [x for x in prog.ret_sites[r] if x not in pushed]
+
+
 def lose_trace_entry(prog):
     """An executed start left outside the program."""
     x = min(prog.trace_entries)
@@ -220,7 +227,7 @@ def lose_stored_pointer(prog):
     prog.liveness()
 
 
-AUDIT_PLANTS = [drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry,
+AUDIT_PLANTS = [narrow_push_sites_lost, drop_poll, extra_spill, lose_trace_entry, stray_dispatch, root_hle, lose_table_entry,
                 lose_resume, lose_stored_pointer]
 
 
