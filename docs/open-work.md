@@ -206,6 +206,11 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, the title's flight 71 ms
 - 16j, the loads' native twins: in the 16f image's load (captures 6–12, MEASURED) the RLE
   decoder (root, 17CDBh) 22.6%, with its refill's DOS read, and the nearest-colour search
   (root, 2D2F0h, 2D419h) 26.8%. On the same entry and oracle as 16h.
+- 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
+  menu and the others the keyed milestones reach, m07–m26) and make them faster. First a
+  menu window for the meter and the profile (`tools/perf_meter.py` and
+  `tools/perf_flight.py` time the demo's load, title and flight only), then price it
+  and order its changes with the items above.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the c2p reading the
