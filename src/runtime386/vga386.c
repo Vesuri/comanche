@@ -258,11 +258,7 @@ static inline void fast_wr(uint32_t off, uint8_t v)
         if (m & 8) vga_planes[3][off] = v;
     } else {
         if (m & 1) vga_planes[0][off] = latch[0];
-#ifdef PLANT_FAST_LATCH
-        if (m & 2) vga_planes[1][off] = v;  /* tests/host386_sabotage.py */
-#else
         if (m & 2) vga_planes[1][off] = latch[1];
-#endif
         if (m & 4) vga_planes[2][off] = latch[2];
         if (m & 8) vga_planes[3][off] = latch[3];
     }
@@ -611,11 +607,6 @@ static int string_fast(int stos, int rep, int a32, int src, uint32_t k, uint32_t
             continue;
         }
         uint8_t l = latch[p];
-#ifdef PLANT_FAST_LATCH
-        if (p == 1) {
-            l = (uint8_t)(pat >> 24);   /* tests/host386_sabotage.py: the byte, not the latch */
-        }
-#endif
         for (uint32_t o = off, j = 0; j < bytes; o = 0) {
             uint32_t run = bytes - j < 0x10000u - o ? bytes - j : 0x10000u - o;
             if (w_fast == FAST_LATCH) {
@@ -642,6 +633,73 @@ static int string_fast(int stos, int rep, int a32, int src, uint32_t k, uint32_t
     return 1;
 }
 
+/* 16n: the direct path of a whole movs forward (DF 0), n elements of k bytes, whose source
+ * is inside the window, unchained (no chain 4), neither its source nor its destination
+ * wrapping at 64 KiB (the planes' or 16-bit addressing's). Each byte read loads the four
+ * latches, so they end as the last byte's. To memory outside the VGA's addresses in read
+ * mode 0: the read map's bytes (the load's and the view switch's copies of the console's
+ * planes, movsd). To the window in write mode 1, bytes (k = 1: a wider element writes
+ * every byte from its last byte's latches) and the runs apart: each enabled plane's bytes
+ * copied, the VGA's latched copy (the console between pages). Returns 0, nothing done,
+ * when the op is not of that form. */
+static int string_from_vga(int rep, int a32, int src, uint32_t k, uint32_t n)
+{
+    uint32_t di = a32 ? rt_r.edi : (rt_r.edi & 0xffff);
+    uint32_t si = a32 ? rt_r.esi : (rt_r.esi & 0xffff);
+    if ((seq[4] & 8) || n > 0x10000u) {
+        return 0;
+    }
+    uint32_t bytes = n * k;
+    if (!a32 && (di + bytes > 0x10000u || si + bytes > 0x10000u)) {
+        return 0;
+    }
+    uint32_t from = base_of(src) + si - win_base;
+    if (from >= win_size || bytes > win_size - from || (from & 0xffff) + bytes > 0x10000u) {
+        return 0;
+    }
+    from &= 0xffff;
+    uint32_t to = base_of(S_ES) + di;
+    if (to + bytes > 0xa0000u && to < 0xc0000u) {
+        uint32_t off = to - win_base;
+        if (w_fast != FAST_LATCH || k != 1 || off >= win_size || bytes > win_size - off ||
+            (off & 0xffff) + bytes > 0x10000u) {
+            return 0;
+        }
+        off &= 0xffff;
+        if (off < from + bytes && from < off + bytes) {
+            return 0;                   /* overlapping runs: the bytes' own order */
+        }
+        mark_run(off, bytes);
+        for (int p = 0; p < 4; ++p) {
+            if (w_mask & (1 << p)) {
+#ifndef PLANT_FROM_VGA_LATCH
+                plane_copy(&vga_planes[p][off], &vga_planes[p][from], bytes);
+#else
+                plane_copy(&vga_planes[p][off], &vga_planes[p][from + 1], bytes);  /* tests/host386_sabotage.py */
+#endif
+            }
+        }
+    } else {
+        if (!r_fast || to + bytes > GUEST_BYTES || to + bytes < to) {
+            return 0;
+        }
+#ifndef PLANT_FROM_VGA
+        plane_copy(rt_guest + to, &vga_planes[gc[4] & 3][from], bytes);
+#else
+        plane_copy(rt_guest + to, &vga_planes[(gc[4] + 1) & 3][from], bytes);  /* tests/host386_sabotage.py */
+#endif
+    }
+    for (int p = 0; p < 4; ++p) {
+        latch[p] = vga_planes[p][from + bytes - 1];
+    }
+    rt_r.esi = index_step(rt_r.esi, (int32_t)bytes, a32);
+    rt_r.edi = index_step(rt_r.edi, (int32_t)bytes, a32);
+    if (rep) {
+        rt_r.ecx = a32 ? rt_r.ecx - n : (rt_r.ecx & 0xffff0000u) | ((rt_r.ecx - n) & 0xffff);
+    }
+    return 1;
+}
+
 /* movs or stos at a VGA site, whole: d = op (0 movs, 1 stos) | bytes << 4 | rep << 8 |
  * 32-bit addresses << 9 | the source segment << 12. A movs element is read whole, then
  * written (DOSBox-X's readd before writed: the latches hold the last byte read). */
@@ -651,6 +709,9 @@ void rt_vga_string_c(uint32_t d)
     uint32_t k = (d >> 4) & 0xf;
     int32_t step = ST8(G_DF) ? -(int32_t)k : (int32_t)k;
     uint32_t n = !rep ? 1 : a32 ? rt_r.ecx : (rt_r.ecx & 0xffff);
+    if (!stos && step > 0 && n && string_from_vga(rep, a32, src, k, n)) {
+        return;
+    }
     if (w_fast && step > 0 && n && n <= 0x20000u >> (k >> 1) && string_fast(stos, rep, a32, src, k, n)) {
         return;
     }

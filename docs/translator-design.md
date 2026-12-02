@@ -240,7 +240,8 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   enabled planes in `entry386.s` itself (`rt_vga_st8`, from `vga_st_plain`, the window's
   bounds and the shown page's), a forward string op into the window writes each enabled
   plane whole by longs, and a map-mask write updates only the mask
-  (`tests/host386_sabotage.py`: `VGA_ST8`, `FAST_PLAIN`, `FAST_LATCH`, `FAST_STRING`).
+  (`tests/host386_sabotage.py`: `VGA_ST8`, `FAST_PLAIN`, `FAST_STRING`; write mode 1's
+  latch form there is reached by no milestone since the movs from the window, so it has none).
   A word store takes the same direct path (`rt_vga_st16`, plant `VGA_ST16`), and a single
   `stos` at a VGA site lowers as a VGA store and EDI's step, not a string op
   (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in
@@ -252,7 +253,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   to the enabled planes in `entry386.s` itself, before any C (`rt_vga_string`, 16n,
   plants `VGA_STRING` and `VGA_STRING_EDI`; `FAST_PLAIN` and `FAST_STRING`, the C path's,
   now reached in the pilot selector): the flight's string ops are short, so the C call was most of
-  their cost.
+  their cost. A movs forward whose source is in the window, unchained, takes the C path's
+  own direct form (`vga386.c string_from_vga`, 16n): into memory in read mode 0 the read
+  map's bytes, into the window in write mode 1 bytes apart each enabled plane's bytes
+  copied (the VGA's latched copy), the latches as the last byte read leaves them (plants
+  `FROM_VGA`, `FROM_VGA_LATCH`).
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
 - The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in

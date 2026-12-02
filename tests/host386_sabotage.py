@@ -35,8 +35,9 @@ PLANTS = [
     # and its EDI step first read, in the pilot selector
     ("FAST_PLAIN", "plane 3 dropped by the direct write in mode 0 (vga386.c fast_wr, string_fast)", "m07-pilots",
      "VRAM", []),
-    ("FAST_LATCH", "plane 1 given the byte, not its latch, in write mode 1 (vga386.c fast_wr, string_fast)",
-     "m02-logo", "VRAM", []),
+    # write mode 1 outside a movs from the window (fast_wr's and string_fast's latch form)
+    # is reached by no milestone since 16n's string_from_vga (MEASURED: a stop in both, the
+    # 26 milestones pass), so it has no plant: the latched copy's is FROM_VGA_LATCH
     ("FAST_STRING", "EDI one element short after a direct string op (vga386.c string_fast)",
      "m07-pilots", "", []),
     ("VGA_ST8", "plane 3 dropped by a byte store's own direct path (entry386.s rt_vga_st8)",
@@ -47,6 +48,12 @@ PLANTS = [
      "m03-title", "VRAM", []),
     ("VGA_STRING_EDI", "EDI one byte short after a movs's own direct path (entry386.s rt_vga_string)",
      "m05-attract-cockpit", "", []),
+    # the title's end and the demo's load: the console's latched copy between pages, and
+    # its planes read into memory by movsd
+    ("FROM_VGA_LATCH", "the latched copy one byte on in its source (vga386.c string_from_vga)",
+     "m04-attract-external", "m04-attract-external-0", []),
+    ("FROM_VGA", "the next plane's bytes from a movs out of the window (vga386.c string_from_vga)",
+     "m04-attract-external", "m04-attract-external-0", []),
     ("VGA_LD8", "plane 0's byte for every read map from a byte load's own direct path (entry386.s rt_vga_ld8)",
      "m08-main-menu", "m08-main-menu", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",

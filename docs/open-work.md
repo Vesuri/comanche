@@ -198,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms and after 16n's transpose and string path 312 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p and 6.2 s after the remap's twin, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -229,7 +229,9 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
   transpose in registers (the flight −3.2%), and a movs into the window takes its own
   direct path in `entry386.s` (`rt_vga_string`; the flight −4.4%, the title −4.8%;
   [feasibility](feasibility.md#the-steps-a-b)). After both (MEASURED, the transpose's
-  image): the planes to chunky 5.2%, the c2p 5.0%, `rt_vga_st8` 6.4%.
+  image): the planes to chunky 5.2%, the c2p 5.0%, `rt_vga_st8` 6.4%. A movs out of the
+  window (into memory in read mode 0, or the latched copy in write mode 1) takes a direct
+  form of the C path (`string_from_vga`; the load −16.0%, the flight −3.5%).
   Two routes for the rest, to be priced against each other:
   - the c2p from the game's own buffer, the planes kept only as far as the guest and the
     lockstep read them; it covers the 3D view only;
