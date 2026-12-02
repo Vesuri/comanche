@@ -301,6 +301,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16o, the digital channels on Paula (MEASURED 2026-12-02, against 0.2's image) | 3.14 → 3.01, within noise (0.09) | 366.5 → 360, within noise (8) | 17.41 → 17.02 (348 → 340 ms), −2.3% (noise 0.07) | not profiled; the switch 48.5 → 42.5 fields, within noise (4). The mixer's twin mixes only the samples in which a channel ends, the voices play from Chip by DMA |
 | 16n's transpose, the planes to chunky by longs (MEASURED 2026-12-02, against 16o's image) | 2.99 → 2.89, within noise (0.07) | 406 → 406, within noise (17) | 16.85 → 16.31 (337 → 326 ms), −3.2% (noise 0.17) | in the 16o image's demo flight (captures 9–13): the planes to chunky (`amiga386_field`) 7.8%, built a byte at a time; the switch 43 → 43 |
 | 16n's string path, a movs's own direct path (MEASURED 2026-12-02, against the transpose's image) | 2.89 → 2.75 (58 → 55 ms), −4.8% (noise 0.05) | 328.5 → 329, within noise (2) | 16.31 → 15.59 (326 → 312 ms), −4.4% (noise 0.21) | in the transpose image's demo flight (captures 9–13): `rt_vga_string_c` 10.3%, 65 calls a field at about 1,600 cycle units each, some 24 bytes a plane a call (the profile's per-PC counts); the switch 43 → 43 |
+| 16j's remainder, the remap's image pass as a twin (MEASURED 2026-12-02, against the string path's image) | within noise | 330 → 310.5 (6.6 → 6.2 s), −5.9% (noise 1) | within noise | in the string path's image's load (captures 6–8): the remap's pass (root, 2D48Ah) 31.1% of capture 7 and 6.9% of capture 8 |
 
 The releases, the same way (the 0.1 archive's image against 0.2's, `tools/perf_meter.py`,
 two runs an arm, MEASURED 2026-12-01): the title 5.81 → 3.22 fields a shown frame (116 →
@@ -374,8 +375,11 @@ original runs the unrolled stub. Measured against 16f in one session.
 refill's DOS reads and entered again where they return, and the nearest-colour search
 (root, 2D2F0h-2D36Ch), which the remap and eleven other palette loaders call. Each passes
 the boundary oracle in m04-attract-external (`tests/hle386.py`: the decoder on a
-stop-at-exit plan, 10 captures over its three entries; the search on 6). The remap's
-image pass stays generated (open work). Measured against 16h in one session.
+stop-at-exit plan, 10 captures over its three entries; the search on 6). Measured against
+16h in one session. Its remainder, the remap's image pass (root, 2D48Ah-2D495h), a third
+twin since: priced by the 16n image's load profile (31.1% of capture 7, 6.9% of capture 8,
+one generated block), it maps a word a poll visit as the original does, without the word
+store's byte swap (`tests/hle386.py`, a stop-at-exit plan, 5 captures; plant `TWIN_REMAP`).
 
 **16p.** Two changes, each measured on its own against 16j in one session (two runs an
 arm), then together. The console's fill at (root, 088D7h-08A62h) runs `cmp ax,[edi];

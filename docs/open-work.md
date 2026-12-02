@@ -198,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms and after 16n's transpose and string path 312 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms and after 16n's transpose and string path 312 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p and 6.2 s after the remap's twin, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -246,11 +246,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
     the c2p's own read of the frame, on every shown row, not only the view's.
   With 16m on the same rows: a view row with planes 0 and 1 equal and 2 and 3 equal (the
   copy's map masks) is a wide-pixel row, for Kalms' `c2p2x1_8_c5_030`.
-- 16j's remainder, the remap pass: the RLE decoder's loop and the nearest-colour search
-  are native twins (16j); the remap's image pass (root, 2D48Ah), which maps each byte of
-  the loaded picture through the table the searches build (the 16f profile's 26.8% at
-  (root, 2D2F0h, 2D419h) holds both), is priced by a load profile of the 16p image
-  (`tools/perf_flight.py`) before it is a third row.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes); the planar c2p is in 16n.

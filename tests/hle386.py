@@ -78,7 +78,8 @@ PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
          "rle": ("m04-attract-external", [1, 300000, 900000, 1500000],
                  {"17CFC": [1, 84, 168], "17D33": [1, 32, 64]}, True),
          # MEASURED to m04: 6,144 searches
-         "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False)}
+         "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False),
+         "remap": ("m04-attract-external", [1, 2, 3, 16000, 32000], {}, True)}
 LIVE = {"mixer"}                # the rows with live paths (RT_LIVE)
 LIVE_REGS = ("eax", "edx", "ebx")
 

@@ -26,6 +26,7 @@ PLANTS = [
     ("TWIN_COLUMNS", "columns", "1,2", "a column's carry added twice (src/hle386/columns.s)"),
     ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),
     ("TWIN_NEAREST", "nearest", "2", "the third byte priced against the second (src/hle386/nearest.s)"),
+    ("TWIN_REMAP", "remap", "1", "each word's second byte mapped through its next entry (src/hle386/remap.s)"),
 ]
 
 
