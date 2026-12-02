@@ -198,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms and after 16o 340 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms and after 16n's transpose 326 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -208,20 +208,26 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms and aft
   as a native twin (its box remapped per plane in `vga_planes`, an `annotations/hle.csv`
   row and its oracle), if the owner wants it; then the other menus' keys by the
   milestones' schedules, each priced the same way.
-- 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the terrain renderer
-  writes wide pixels, wider still with "small pixels" off (INFERRED, the owner's
-  observation; to be MEASURED on the shown pages), so a c2p that knows a row's pixel width
-  converts a fraction of its pixels. In the 16f image's flight the c2p takes 3.7%
-  (MEASURED); first measure how many of the flight's shown rows repeat each pixel, in both
-  settings, and price it against that share.
+- 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the view's pixels are
+  wide on the shown pages (`tools/wide_pixels.py` over the reference's snapshots, MEASURED:
+  in the view's rows 12-165, columns 40-279, 96% of the 4-pixel groups are two pairs in
+  m05 and m11 with small pixels, and in m17 with large ones; one colour in 72-74% with
+  small pixels, 96% with large; no row repeats the one above; the menus' pictures, the
+  control, 38-41% paired). The HUD's one-pixel lines break the pairs, so a pair c2p
+  needs a check per group or per row. In the 16o image's demo flight (captures 9-13 of
+  `tools/perf_flight.py --after-open COMA.RLE --captures 25`) the c2p takes 5.3%, so a
+  pair c2p would save at most about half of that: to be taken with 16n's planar c2p
+  (below), not alone.
 - 16n, no chunky copies before the c2p (owner, 2026-12-01): the game draws the 3D view in
   system memory, one byte a wide pixel, and (root, 0939Fh, 09435h) copy it to the VGA
   window by `rep movsw` under map masks 0011b and 1100b, each byte two screen pixels in two
   planes (DERIVED from the code); the platform then interleaves the four planes into its
-  320-wide chunky frame and gives that to the c2p. In the 16f image's flight the VGA model's
-  stores take 10.8% (`rt_vga_string_c`, `rt_vga_st8`, `rt_vga_string`), the planes to chunky
-  (`amiga386_field`) 5.6% and the c2p 3.7% (MEASURED; the frame copy's own part of the stores
-  not yet split). Two routes, to be priced against each other:
+  320-wide chunky frame and gives that to the c2p. In the 16o image's demo flight (captures
+  9-13, MEASURED) the VGA model's stores take 17.4% (`rt_vga_string_c` 10.5%, `rt_vga_st8`
+  6.2%, `rt_vga_string` 0.7%) and its port writes about 4.7%, the planes to chunky
+  (`amiga386_field`) 7.8% and the c2p 5.3%. The planes now go to chunky by longs, a 4x4 byte
+  transpose in registers (the flight −3.2%, [feasibility](feasibility.md#the-steps-a-b)).
+  Two routes for the rest, to be priced against each other:
   - the c2p from the game's own buffer, the planes kept only as far as the guest and the
     lockstep read them; it covers the 3D view only;
   - the planar c2p: the c2p reading the shown page's four planes itself, without the
@@ -233,7 +239,7 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms and aft
     port's guest RAM is not reversed), with X-Wing's run-of-rows wrapper and its
     `tests/test_c2p_vga.py` adapted; the planes 64 KiB apart take an index register or
     a 32-bit displacement in pass 1. Rows wrapping at 64 KiB and the border rows keep
-    today's path, the shadow its planes. Its prize: the planes-to-chunky pass (5.6%) and
+    today's path, the shadow its planes. Its prize: what remains of the planes-to-chunky pass and
     the c2p's own read of the frame, on every shown row, not only the view's.
   With 16m on the same rows: a view row with planes 0 and 1 equal and 2 and 3 equal (the
   copy's map masks) is a wide-pixel row, for Kalms' `c2p2x1_8_c5_030`.

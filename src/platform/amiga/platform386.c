@@ -202,7 +202,7 @@ void amiga_report_stop(void)
 }
 
 /* -- the display ------------------------------------------------------------------- */
-static uint8_t chunky[320 * AMIGA_SCREEN_ROWS];
+static uint8_t chunky[320 * AMIGA_SCREEN_ROWS] __attribute__((aligned(4)));
 /* Step 16g: each screen row's source as last converted, so a row whose source has not
  * changed is neither rebuilt in chunky nor given to the c2p (the title's logo, the
  * page flips' unchanged rows): a picture row's four plane spans (4 x 80 bytes, as 80
@@ -454,23 +454,42 @@ void amiga386_field(void)
                         continue;       /* the row as last converted */
                     }
                 }
+                /* Step 16n: a long of each plane is 16 pixels, every fourth (plane p's byte o
+                 * is pixel 4o + p); a 4x4 byte transpose in registers makes them four chunky
+                 * longs (big-endian: a long's first byte is its lowest address). */
+                uint32_t *out = (uint32_t *)(void *)d;
                 for (uint32_t k = 0; k < 20; ++k) {
-                    sh[k] = p0[k];
-                    sh[20 + k] = p1[k];
-                    sh[40 + k] = p2[k];
-                    sh[60 + k] = p3[k];
+                    uint32_t a = p0[k], b = p1[k], c = p2[k], e = p3[k];
+                    sh[k] = a;
+                    sh[20 + k] = b;
+                    sh[40 + k] = c;
+                    sh[60 + k] = e;
+                    uint32_t t0 = (a & 0xff00ff00u) | (b >> 8 & 0x00ff00ffu);   /* A0 B0 A2 B2 */
+                    uint32_t t1 = (a << 8 & 0xff00ff00u) | (b & 0x00ff00ffu);   /* A1 B1 A3 B3 */
+                    uint32_t t2 = (c & 0xff00ff00u) | (e >> 8 & 0x00ff00ffu);   /* C0 D0 C2 D2 */
+                    uint32_t t3 = (c << 8 & 0xff00ff00u) | (e & 0x00ff00ffu);   /* C1 D1 C3 D3 */
+                    out[0] = (t0 & 0xffff0000u) | t2 >> 16;
+                    out[1] = (t1 & 0xffff0000u) | t3 >> 16;
+#ifndef PLANT_TRANSPOSE
+                    out[2] = t0 << 16 | (t2 & 0xffffu);
+                    out[3] = t1 << 16 | (t3 & 0xffffu);
+#else
+                    out[3] = t0 << 16 | (t2 & 0xffffu);  /* tests/amiga_smoke386_sabotage.py */
+                    out[2] = t1 << 16 | (t3 & 0xffffu);
+#endif
+                    out += 4;
                 }
                 shadow_kind[y] = 0;
             } else {
                 shadow_kind[y] = 0xffff;    /* wraps at 64 KiB: converted every time */
-            }
-            for (uint32_t x = 0; x < 80; ++x) {
-                uint32_t o = (row + x) & 0xffff;
-                d[0] = vga_planes[0][o];
-                d[1] = vga_planes[1][o];
-                d[2] = vga_planes[2][o];
-                d[3] = vga_planes[3][o];
-                d += 4;
+                for (uint32_t x = 0; x < 80; ++x) {
+                    uint32_t o = (row + x) & 0xffff;
+                    d[0] = vga_planes[0][o];
+                    d[1] = vga_planes[1][o];
+                    d[2] = vga_planes[2][o];
+                    d[3] = vga_planes[3][o];
+                    d += 4;
+                }
             }
         }
         if (n && shown_rects[n - 1].y1 == y) {
