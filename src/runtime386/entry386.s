@@ -347,7 +347,116 @@ rt_vga_st16:
 	VGA_ST	16
 rt_vga_st32:	VGA_ST	32
 
+; rt_vga_string's direct path (step 16n), as vga386.c string_fast's for its commonest
+; form: movs forward with 32-bit addresses (every VGA string site's, MEASURED in the
+; generated root) while the write form is mode 0's plain one, n elements (1 without rep,
+; ECX with it; 0 takes the C path) of k bytes at most 64 KiB, the destination inside the
+; window and one plane run, the source outside the VGA's addresses. Marked as mark_run
+; marks, copied to each enabled plane by longs; ESI and EDI step by the bytes, a rep's
+; ECX ends 0. Any other op takes the C path. The flight's string ops are short (some 24
+; bytes a plane, MEASURED in the 16n profile), so the C call was most of their cost.
 rt_vga_string:
+	btst	#0,d6			; stos
+	bne	.c
+	btst	#9,d6			; 16-bit addresses
+	beq	.c
+	tst.b	vga_st_plain
+	beq	.c
+	tst.b	G_DF(a6)
+	bne	.c
+	movem.l	d2-d5/a1-a3,-(a7)
+	moveq	#1,d2
+	btst	#8,d6
+	beq.s	.one
+	move.l	d1,d2			; rep: ECX elements
+	beq	.c2
+.one:	cmp.l	#$10000,d2
+	bhi	.c2
+	move.l	d6,d4
+	lsr.l	#4,d4
+	andi.l	#15,d4			; k
+	mulu.l	d2,d4			; the bytes
+	cmp.l	#$10000,d4
+	bhi	.c2
+	move.l	a1,d7			; the destination's window offset
+	sub.l	a6,d7
+	add.l	a5,d7
+	sub.l	vga_win_base,d7
+	cmp.l	vga_win_size,d7
+	bhs	.c2
+	move.l	vga_win_size,d3
+	sub.l	d7,d3
+	cmp.l	d3,d4
+	bhi	.c2
+	andi.l	#$ffff,d7		; the plane offset; no wrap at 64 KiB
+	move.l	d7,d3
+	add.l	d4,d3
+	cmp.l	#$10000,d3
+	bhi	.c2
+	move.l	d6,d3			; the source segment's host base, G_ESH - 4 * src
+	lsr.l	#8,d3
+	lsr.l	#2,d3
+	andi.l	#$1c,d3
+	neg.l	d3
+	movea.l	G_ESH(a6,d3.l),a0
+	adda.l	a4,a0			; + ESI: the source
+	move.l	a0,d3
+	sub.l	a6,d3			; its linear address
+	move.l	d3,d2
+	add.l	d4,d2
+	bcs	.c2
+	cmp.l	#$a0000,d2
+	bls.s	.src
+	cmp.l	#$c0000,d3
+	blo	.c2
+.src:	move.l	vga_shown_bytes,d3	; mark_run
+	beq.s	.copy
+	move.l	d7,d2
+	sub.l	vga_shown_start,d2
+	andi.l	#$ffff,d2
+	cmp.l	d3,d2
+	blo.s	.mark
+	add.l	d4,d2
+	cmp.l	#$10000,d2
+	bls.s	.copy
+.mark:	addq.l	#1,vga_shown_changes
+.copy:	lea	vga_planes,a2
+	adda.l	d7,a2
+	move.b	vga_st_plain,d3
+	ifd	PLANT_VGA_STRING
+	andi.b	#7,d3			; tests/host386_sabotage.py: plane 3 dropped
+	endc
+	moveq	#3,d5
+.plane:	lsr.b	#1,d3
+	bcc.s	.next
+	movea.l	a0,a3
+	movea.l	a2,a1
+	move.l	d4,d2
+	lsr.l	#2,d2
+	subq.w	#1,d2
+	bmi.s	.tail
+.long:	move.l	(a3)+,(a1)+
+	dbra	d2,.long
+.tail:	move.w	d4,d2
+	andi.w	#3,d2
+	subq.w	#1,d2
+	bmi.s	.next
+.byte:	move.b	(a3)+,(a1)+
+	dbra	d2,.byte
+.next:	adda.l	#$10000,a2
+	dbra	d5,.plane
+	adda.l	d4,a4			; ESI, EDI
+	adda.l	d4,a5
+	ifd	PLANT_VGA_STRING_EDI
+	subq.l	#1,a5			; tests/host386_sabotage.py: EDI one byte short
+	endc
+	btst	#8,d6
+	beq.s	.done
+	moveq	#0,d1			; ECX - n
+.done:	movem.l	(a7)+,d2-d5/a1-a3
+	rts
+.c2:	movem.l	(a7)+,d2-d5/a1-a3
+.c:
 	RT_SAVE
 	move.l	d6,-(a7)
 	jsr	rt_vga_string_c

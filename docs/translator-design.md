@@ -246,7 +246,13 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in
   `tests/m68k_prog386_sabotage.py`). A byte load in read mode 0 unchained loads the
   latches and returns the read map's byte in `entry386.s` itself (`rt_vga_ld8`, from
-  `vga_ld_plain`: the read map + 1, 0 for any other form; 16l, plant `VGA_LD8`).
+  `vga_ld_plain`: the read map + 1, 0 for any other form; 16l, plant `VGA_LD8`). A movs
+  forward with 32-bit addresses (every VGA string site's) in write mode 0's plain form,
+  inside the window and one plane run, its source outside the VGA's addresses, copies
+  to the enabled planes in `entry386.s` itself, before any C (`rt_vga_string`, 16n,
+  plants `VGA_STRING` and `VGA_STRING_EDI`; `FAST_PLAIN` and `FAST_STRING`, the C path's,
+  now reached in the pilot selector): the flight's string ops are short, so the C call was most of
+  their cost.
 - Interrupts and ports are replayed in host runs (`replay386.c`): each reference
   interrupt at its poll point, service count and visit; each port read with its value.
 - The gameport (`gameport386.c`, step 14): two joysticks on 201h, the four one-shots in

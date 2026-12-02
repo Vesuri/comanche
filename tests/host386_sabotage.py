@@ -30,18 +30,23 @@ PLANTS = [
      "RAM", []),
     ("LIVE_FLAG_PUSHED", "a live status flag inverted in a delivered frame (machine386.c rt_poll_c)",
      "m04-attract-external", "", []),
-    # m02-logo's single stosw takes rt_vga_st16's own path since 16p: string_fast's plain
-    # form is first reached at the title, its EDI step first read at the cockpit
-    ("FAST_PLAIN", "plane 3 dropped by the direct write in mode 0 (vga386.c fast_wr, string_fast)", "m03-title",
+    # m02-logo's single stosw takes rt_vga_st16's own path since 16p, and every movs at a
+    # VGA site rt_vga_string's since 16n: string_fast's plain form (a stos) is first reached,
+    # and its EDI step first read, in the pilot selector
+    ("FAST_PLAIN", "plane 3 dropped by the direct write in mode 0 (vga386.c fast_wr, string_fast)", "m07-pilots",
      "VRAM", []),
     ("FAST_LATCH", "plane 1 given the byte, not its latch, in write mode 1 (vga386.c fast_wr, string_fast)",
      "m02-logo", "VRAM", []),
     ("FAST_STRING", "EDI one element short after a direct string op (vga386.c string_fast)",
-     "m05-attract-cockpit", "", []),
+     "m07-pilots", "", []),
     ("VGA_ST8", "plane 3 dropped by a byte store's own direct path (entry386.s rt_vga_st8)",
      "m04-attract-external", "m04-attract-external-0", []),
     ("VGA_ST16", "plane 3 dropped by a word store's own direct path (entry386.s rt_vga_st16)",
      "m04-attract-external", "m04-attract-external-0", []),
+    ("VGA_STRING", "plane 3 dropped by a movs's own direct path (entry386.s rt_vga_string)",
+     "m03-title", "VRAM", []),
+    ("VGA_STRING_EDI", "EDI one byte short after a movs's own direct path (entry386.s rt_vga_string)",
+     "m05-attract-cockpit", "", []),
     ("VGA_LD8", "plane 0's byte for every read map from a byte load's own direct path (entry386.s rt_vga_ld8)",
      "m08-main-menu", "m08-main-menu", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",
