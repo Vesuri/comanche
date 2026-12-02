@@ -20,8 +20,8 @@ import subprocess
 from pathlib import Path
 from package_release import ORIGINAL_HASHES, PREFIX, ROOT, crc16, members
 
-DATE = '01.12.2026'
-STAMP = (((2026 - 1980) << 9) | (12 << 5) | 1) << 16
+DATE = '02.12.2026'
+STAMP = (((2026 - 1980) << 9) | (12 << 5) | 2) << 16
 INSTALL = Path(os.environ.get('COM_INSTALLED', ROOT / 'tmp/dos/installed/COMANCHE'))
 UNPACKED = Path(os.environ.get('COM_UNPACKED', ROOT / 'tmp/dos/inspect/unpacked'))
 IMAGES = Path(os.environ.get('COM_DISK_IMAGES', ROOT / 'tmp/dos/disks'))

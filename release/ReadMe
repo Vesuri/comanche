@@ -30,8 +30,8 @@
  every call the game made matched the original.
 
  What to expect when playing:
- - Speed: version 0.2 is about twice as fast as 0.1 (see History), but on
-   a 68030 the game still runs at a few frames per second, and the menus
+ - Speed: version 0.3 is more than twice as fast as 0.1 (see History), but
+   on a 68030 the game still runs at a few frames per second, and the menus
    and scene loads are slow too. There are plenty of known optimization
    opportunities, and future releases will address them: making it faster
    is the port's next step.
@@ -141,6 +141,18 @@
 
  History:
  --------
+ version 0.3 (02.12.2026):
+ - faster in flight: a frame in 0.30 s instead of 0.35 s on an A1200 with
+   a 50 MHz 68030 (emulated, the attract demo)
+ - faster scene loads: the demo's 5.3 s instead of 6.9 s
+ - the title's flight in 55 ms a frame instead of 62 ms
+ - the pilot selector's highlight follows the cursor keys within about a
+   tenth of a second, instead of a quarter
+ - the sound effects play straight from Chip memory by Paula's DMA,
+   without the processor mixing them
+ - the music is 6 dB quieter, so the sound effects are no longer drowned
+   out by it
+
  version 0.2 (01.12.2026):
  - about twice as fast in flight: a frame in 0.35 s instead of 0.77 s on
    an A1200 with a 50 MHz 68030 (emulated, the attract demo)

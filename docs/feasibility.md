@@ -311,6 +311,13 @@ the flight 38.52 → 17.33 fields a frame (770 → 347 ms), −55.0% (noise 0.73
 196 → 45.5 fields (3.9 → 0.91 s), −76.8% (noise 1). The 0.2 ReadMe's history entry
 quotes them, and 16l's cursor on the test image (below).
 
+0.2's archive image against 0.3's (`tools/perf_meter.py`, two runs an arm, MEASURED
+2026-12-02): the title 3.11 → 2.74 fields a shown frame (62 → 55 ms), −11.8% (noise
+0.10); the load 343.5 → 266.5 fields (6.9 → 5.3 s), −22.4% (noise 5); the flight 17.36 →
+14.78 fields a frame (347 → 296 ms), −14.9% (noise 0.03); the switch 46.5 → 42.5, within
+noise (3). The 0.3 ReadMe's history entry quotes them, and 16l's cursor after the
+highlight's twins on the test image (below).
+
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
 run's entries (`translator/prog386.py`, `chain`). A target outside the table is still

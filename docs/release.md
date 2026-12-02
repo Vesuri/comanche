@@ -11,7 +11,7 @@ Copied from X-Wing's at `eecf1ba` (itself from Secret Weapons of the Luftwaffe's
 adapted ([upstream](upstream.md)). X-Wing's and SWOTL's `docs/release.md` hold the reasons
 behind the rules kept here. The slave is in [whdload](whdload.md).
 
-- **Version:** `VERSION` holds `0.2`. The literal version and the date 01.12.2026 appear in
+- **Version:** `VERSION` holds `0.3`. The literal version and the date 02.12.2026 appear in
   the game's `$VER` (`src/platform/amiga/version.s`), in the slave's `slv_info` and `$VER`,
   in the helper's `$VER` (`tools/install-data/install_config.h`), in `Install`'s `$VER`
   and in the ReadMe's History. Nothing is stamped at build time, so
@@ -25,7 +25,7 @@ behind the rules kept here. The slave is in [whdload](whdload.md).
   with the drawer icon: `Comanche` (the stripped image), `Comanche.slave`, `Comanche.inf`,
   `ComancheInstallData`, `Install`, `Install.info`, `ReadMe`, `ReadMe.info` and
   `LICENSE.LGPL.txt`. AmigaXDev's `amigaxdev.release` packs them: LH5, level-0 headers,
-  sorted members, the DOS stamp of 01.12.2026. Any member whose SHA-256 is an original's
+  sorted members, the DOS stamp of 02.12.2026. Any member whose SHA-256 is an original's
   (every manifest that pins original material) is refused, and so is an existing archive.
 - **Audit:** `tools/check_release.py` decodes every member with Lhasa and checks the CRCs,
   the exact member set and identity with the build outputs; the HUNK and icon magics and

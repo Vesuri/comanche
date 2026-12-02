@@ -6,7 +6,7 @@
 
 Adapted from the WHDLoad project's common/tools/publish_release.py. From VERSION and the
 release date it derives:
-  tag      the version (0.2), a lightweight tag on HEAD, the commit whose build outputs
+  tag      the version (0.3), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    Comanche <version> (dd.mm.yyyy)
   notes    the early-alpha notice and the change points of the version's history entry in
