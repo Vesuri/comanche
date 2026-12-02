@@ -70,11 +70,11 @@ unchanged between `7d52e3c` and `eecf1ba`.
 |---|---|
 | `src/platform/amiga/fm_paula.{c,h}` | copied; the change below |
 | `tools/fm_check.cpp` | copied; the changes below |
-| `src/platform/amiga/Audio.{cpp,h}` | adapted: no prerendered effects, effect player or cache (`fx_play.*`, `sfx.c`, `fm_effect_run.s` not imported: the game's effects are digital); the Sound Blaster stream on voice 3 for the whole takeover in place of `sb_play.c`'s voice; the runtime's names from `rt386.h` |
-| `src/platform/amiga/sb_stream.{c,h}` | written after `sb_play.{c,h}`: its field accounting, silent loop and Chip blocks; the chunks and restarts replaced by Paula's latch for back-to-back blocks |
-| `tests/test_sb_stream.py` | written after `tests/test_sb_play.py`, with a model of Paula's latch |
-| `amiga/Makefile` | the audio objects (`Audio.o`, `fm_paula.o`, `sb_stream.o`) |
-| `Makefile` | `sound-reference`, `t-fm`, `t-sab-fm` after X-Wing's; `t-sb-stream`, `t-sab-sb-stream` |
+| `src/platform/amiga/Audio.{cpp,h}` | adapted: no prerendered effects, effect player or cache (`fx_play.*`, `sfx.c`, `fm_effect_run.s` not imported: the game's effects are digital); the game's three digital channels on voices 3, 2, 1, 0 while they play, taken from the re-hoster by `FM_RESERVE` as X-Wing's effects take them, in place of `sb_play.c`'s voice, their banks in a Chip pool; the runtime's names from `rt386.h` |
+| `src/platform/amiga/pcm_paula.{c,h}`, `pcm386.c` | written for this project (open work 16o): the channels from the driver's state at each DSP block, each played from Chip copies of its banks; the voices handed to the re-hoster's commands as X-Wing's `fx_play` hands its effects |
+| `tests/test_pcm_paula.py` | written for this project: a synthetic driver and the recorded lockstep calls against a model of Paula's latch |
+| `amiga/Makefile` | the audio objects (`Audio.o`, `fm_paula.o`, `pcm_paula.o`, `pcm386.o`); the root assembled per image with `RT_LIVE` in the live ones |
+| `Makefile` | `sound-reference`, `t-fm`, `t-sab-fm` after X-Wing's; `t-pcm`, `t-sab-pcm`; the host's live root assembled with `RT_LIVE` |
 
 ## Local changes
 

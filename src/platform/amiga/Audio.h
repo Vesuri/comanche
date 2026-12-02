@@ -5,12 +5,13 @@
 #include <stdint.h>
 
 // The sound on Paula: the game's AdLib music through the FM re-hoster (fm_paula.c, Secret
-// Weapons of the Luftwaffe's docs/sound-plan.md) on voices 0-2, its Sound Blaster stream
-// (sb_stream.c) on voice 3. The field task computes the FM voices' commands; the vertical
-// blank puts them and the stream's registers on Paula. DMA stays on, silence is volume 0.
+// Weapons of the Luftwaffe's docs/sound-plan.md), its Sound Blaster mixer's three channels
+// (pcm_paula.c) each on a voice it borrows from the music while it plays. The field task
+// computes the voices' commands; the vertical blank puts them on Paula. DMA stays on,
+// silence is volume 0.
 class Audio {
 public:
-    // The Chip loop pool, the stream's blocks and the re-hoster (before the takeover);
+    // The Chip loop pool, the channels' bank pool and the re-hoster (before the takeover);
     // false without the Chip RAM.
     static bool begin();
     static void end();

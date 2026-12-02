@@ -15,7 +15,8 @@ with no input. From each run's flips and file opens, in emulated fields (PAL, 20
           open of DEMO1.SCR), the picture's few flips included
   flight  fields per frame over the demo flight's first FLIGHT fields: from its first flip,
           the flips before FLIGHT fields have passed, up to the first pause (an interval over
-          four times the median): the demo pauses its flight for some 220 fields after its
+          four times the median, the first interval never: it follows the load's last
+          picture, 44-53 fields, MEASURED): the demo pauses its flight for some 220 fields after its
           29th frame (MEASURED, the images of 16b and 16c), so the same 29 frames in a build
           fast enough to reach the pause inside the window
   switch  the demo's first view switch (the pause): the first open of CONSOL5S.PCX after
@@ -84,7 +85,8 @@ def parse(lines, flight):
     if fflips[-1][0] < f0[0] + flight:
         sys.exit("perf_meter: the run ended before the flight window did")
     gaps = [b[0] - a[0] for a, b in zip(fl, fl[1:])]
-    cut = next((k for k, g in enumerate(gaps) if g > 4 * statistics.median(gaps)), None)
+    # the first interval, from the load's last picture, is never the pause
+    cut = next((k for k, g in enumerate(gaps) if k and g > 4 * statistics.median(gaps)), None)
     if cut is not None:
         fl = fl[:cut + 1]                   # the flips before the pause
     if len(fl) < 10:

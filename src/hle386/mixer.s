@@ -14,6 +14,14 @@
 ; aliasing it assumes (the output and the ring clear of what it holds) is checked at each
 ; entry; a failure stops (rt_twin_stop). An entry at a poll point continues past that
 ; point's check, which the generated code has just made.
+;
+; Live builds (RT_LIVE, open work 16o) play the channels on Paula from their state
+; (src/platform/amiga/pcm_paula.c), so nothing hears the mix: at each sample boundary the
+; twin skips to the sample in which the next channel ends (mx_skip), each position
+; advanced by its step times the samples skipped and the ring count by them, and mixes
+; only the samples in which a channel ends, as the original does. The channels' state
+; leaves as the original's; the output half and the ring's bytes do not
+; (tests/hle386.py --live).
 	xref	rt_twin_stop
 
 MX_POS0	equ	0			; the positions, native: [41FEh], [4202h], [4206h]
@@ -144,7 +152,12 @@ hle_mixer:
 	jmp	rt_twin_stop
 
 ; one sample: (root, 06AEAh) to (root, 06BA3h)
-.l0:	tst.b	G_IRQ(a6)
+.l0:
+	ifd	RT_LIVE
+	bsr	mx_skip
+	beq	.end			; the samples left skipped
+	endc
+	tst.b	G_IRQ(a6)
 	bne	.x52ea
 .e52ea:	move.l	MX_POS0(a1),d3
 	clr.w	d3
@@ -208,7 +221,7 @@ hle_mixer:
 	addq.l	#1,a5
 	cmpa.l	MX_END(a1),a5
 	bne	.l0
-	bsr.s	mx_store
+.end:	bsr.s	mx_store
 	move.b	#4,G_FL+1(a6)		; cmp edi, [5070h] equal: ZF, PF (result 0), no AF
 	clr.b	G_PF(a6)
 	clr.b	G_AF(a6)
@@ -238,6 +251,74 @@ mx_store:
 	MX_ST	d6,($4228,a3)
 	movea.l	G_ESH(a6),a1
 	rts
+
+	ifd	RT_LIVE
+; The samples before the first channel's end, at most those left: the positions, the ring
+; count and the output pointer moved past them. Z when the output is full. a1 the frame,
+; a4/d1/d5 the steps, a5 the output.
+mx_skip:
+	movem.l	d0/d2-d4/d7,-(a7)
+	move.l	MX_END(a1),d7
+	sub.l	a5,d7
+	move.l	MX_POS0(a1),d0
+	move.l	MX_LIM0(a1),d2
+	move.l	a4,d3
+	bsr.s	mx_ends
+	move.l	MX_POS1(a1),d0
+	move.l	MX_LIM1(a1),d2
+	move.l	d1,d3
+	bsr.s	mx_ends
+	move.l	MX_POS2(a1),d0
+	move.l	MX_LIM2(a1),d2
+	move.l	d5,d3
+	bsr.s	mx_ends
+	tst.l	d7
+	beq.s	.none
+	move.l	a4,d0
+	mulu.l	d7,d0
+	add.l	d0,MX_POS0(a1)
+	move.l	d1,d0
+	mulu.l	d7,d0
+	add.l	d0,MX_POS1(a1)
+	move.l	d5,d0
+	mulu.l	d7,d0
+	add.l	d0,MX_POS2(a1)
+	ifnd	PLANT_LIVE_MIXER
+	add.l	d7,MX_CNT(a1)		; tests/hle386_sabotage.py: the ring count left behind
+	endc
+	adda.l	d7,a5
+.none:	movem.l	(a7)+,d0/d2-d4/d7
+	cmpa.l	MX_END(a1),a5
+	rts
+
+; d0 a channel's position, d2 its end, d3 its step: d7 the lesser of d7 and the samples
+; it reads before its end check fails ((root, 06AF3h)). None when the position can wrap
+; before the end (the samples then go one by one); all when the step is 0 or the end is
+; past any position's sample.
+mx_ends:
+	move.l	d0,d4
+	clr.w	d4
+	swap	d4
+	cmp.l	d2,d4
+	bcc.s	.zero
+	tst.l	d3
+	beq.s	.all
+	cmpi.l	#$10000,d2
+	bcc.s	.all
+	swap	d2
+	clr.w	d2
+	add.l	d3,d2
+	bcs.s	.zero
+	subq.l	#1,d2
+	sub.l	d0,d2
+	divu.l	d3,d2			; the samples left: (end << 16 - position) / step, rounded up
+	cmp.l	d7,d2
+	bcc.s	.all
+	move.l	d2,d7
+.all:	rts
+.zero:	moveq	#0,d7
+	rts
+	endc
 
 	section	.bss,bss
 hle_mixer_f:	ds.b	MX_SIZE

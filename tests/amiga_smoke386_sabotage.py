@@ -28,7 +28,7 @@ PLANTS = [
     ("EXIT", "the guest returns at once (platform386.c rt_run_guest)", "EARLY_EXIT"),
     ("OPL_KEYON", "the OPL's key-on edges never counted (devices386.c opl_data)", "the sound:"),
     ("FM_FIELD", "the field task never runs the FM re-hoster (Audio.cpp service)", "the sound:"),
-    ("SB_QUEUE", "the DSP's blocks never queued on the stream (Audio.cpp plat_sb_block)", "the sound:"),
+    ("PCM_BLOCK", "the digital channels never read at a DSP block (pcm386.c plat_sb_block)", "the sound:"),
     ("SCAN", "the Amiga's keys never reach the keyboard controller (platform386.c amiga386_scan)",
      "the key:"),
     ("SPRITE_DMA", "the I/O window leaves the OS's sprite DMA on (Comanche.cpp endIO)", "sprite DMA on"),

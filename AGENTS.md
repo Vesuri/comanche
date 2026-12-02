@@ -5,7 +5,7 @@ release, translated offline to 68020 assembly with X-Wing's translator, runtime 
 harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–12 and 14 of the plan
 (`docs/port-plan.md`) are done, step 13 is in progress, step 15's 0.1 alpha package
 is published (`make release`, `make publish`, `docs/release.md`), and step 16 (speed) has
-its profile, plan and meter, 16b's dispatch tables, 16h's and 16j's native twins, 16p's view switch and 16l's first menu change (`docs/feasibility.md`, `docs/open-work.md`). The disks are inventoried (`make inspect`). The patched
+its profile, plan and meter, 16b's dispatch tables, 16h's and 16j's native twins, 16p's view switch, 16l's first menu change and 16o's digital channels on Paula (`docs/feasibility.md`, `docs/open-work.md`). The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the
@@ -27,7 +27,7 @@ the game without the reference, on the host and on the 68030 model (`make t-live
 `make t-amiga-live386`); the A1200 image shows it from the takeover, a frame equal to the
 reference's logo (`make smoke`). The first target profile is measured, and the VGA model's direct path and the flags at
 the poll points cut its costs (`docs/feasibility.md`). The keyboard reaches the game
-through port 60h and IRQ1, and the music and the Sound Blaster stream play on Paula.
+through port 60h and IRQ1, and the music and the Sound Blaster's three channels play on Paula.
 The joystick reaches the game through the gameport's model, port 201h, from port 2
 (digital, or analog with a throttle); the 1992 release has no mouse. Step 13's lockstep is
 clean over all twenty-six milestones, the keys, the joystick, the abort's roster file and

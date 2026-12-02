@@ -13,13 +13,15 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-# (plant, the twin it is in, the visits its check runs, what the defect is): visits that
+# (plant, the twin it is in, the visits its check runs, what the defect is, whether its
+# check is the live one, tests/hle386.py --live): visits that
 # exercise the plant's path (MEASURED: the mixer's visits 1-10 are silence, whose sums never
 # carry out of shr; the columns' visit 1 has no bank, so no column takes the carry path;
 # the RLE and search plants, early visits: a later one is never captured, the planted
 # picture or palette leaving the lockstep first; the search's visit 1 prices one entry)
 PLANTS = [
     ("TWIN_MIXER", "mixer", "1,40", "rcl's carry lost (src/hle386/mixer.s)"),
+    ("LIVE_MIXER", "mixer", "1,40", "the live skip leaves the ring count behind (src/hle386/mixer.s mx_skip)", True),
     ("TWIN_TERRAIN", "terrain", "1", "a drawn run one row short (src/hle386/terrain.s)"),
     ("TWIN_COLUMNS", "columns", "1,2", "a column's carry added twice (src/hle386/columns.s)"),
     ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),
@@ -29,8 +31,9 @@ PLANTS = [
 
 def main() -> int:
     missed = []
-    for plant, svc, visits, what in PLANTS:
-        r = subprocess.run([sys.executable, "tests/hle386.py", svc, "--visits", visits, "--plant", plant],
+    for plant, svc, visits, what, *live in PLANTS:
+        r = subprocess.run([sys.executable, "tests/hle386.py", svc, "--visits", visits, "--plant", plant]
+                           + (["--live"] if live else []),
                            cwd=REPO, capture_output=True, text=True)
         out = r.stdout + r.stderr
         # caught by the comparison: a twin run that differs from the original (not a

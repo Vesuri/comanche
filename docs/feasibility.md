@@ -298,6 +298,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16h, the flight's native twins | 3.62 → 3.15 (72 → 63 ms), −13.0% (noise 0.10) | 688 → 688.5, within noise (11) | 24.52 → 17.31 (490 → 346 ms), −29.4% (noise 0.21) | in the 16f image's flight (captures 13–18): the terrain march (root, 0F1E0h) 17.4%, the Sound Blaster mixer (root, 06AB0h) 16.4%, the column setup (root, 095B5h) 11.3% |
 | 16j, the loads' native twins | within noise | 700.5 → 495.5 (14.0 → 9.9 s), −29.3% (noise 1) | within noise | in the 16f image's load (captures 6–12): the RLE decoder (root, 17CDBh) 22.6%, the nearest-colour search with its remap (root, 2D2F0h, 2D419h) 26.8% |
 | 16p, the view switch | within noise | 495.5 → 349.5 (9.9 → 7.0 s), −29.5% (noise 3) | within noise | the switch 156.5 → 47 fields (3.1 → 0.94 s), −70.0% (noise 4); in the 16j image's switch: the interrupt poll and the flags image 60% of its first 100 fields, the VGA model's string ops 61% of the next |
+| 16o, the digital channels on Paula (MEASURED 2026-12-02, against 0.2's image) | 3.14 → 3.01, within noise (0.09) | 366.5 → 360, within noise (8) | 17.41 → 17.02 (348 → 340 ms), −2.3% (noise 0.07) | not profiled; the switch 48.5 → 42.5 fields, within noise (4). The mixer's twin mixes only the samples in which a channel ends, the voices play from Chip by DMA |
 
 The releases, the same way (the 0.1 archive's image against 0.2's, `tools/perf_meter.py`,
 two runs an arm, MEASURED 2026-12-01): the title 5.81 → 3.22 fields a shown frame (116 →
@@ -362,8 +363,8 @@ the session of 16k.
 boundary oracle over its captures in m04-attract-external (`tests/hle386.py`): the
 terrain's march and draw (root, 0C7E0h-10BA7h), its 192 column stubs entered and left as
 exits and continuations; the column setup (root, 0963Dh-0C7DEh), one straight run; and
-the Sound Blaster mixer (root, 06AB0h-06BA9h), interim until 16o takes the mixing to
-Paula. The terrain twin reads each stub's patched displacement, column and roll from
+the Sound Blaster mixer (root, 06AB0h-06BA9h), which in live builds skips the mixing
+since 16o (the channels on Paula). The terrain twin reads each stub's patched displacement, column and roll from
 guest memory and draws a run's rows by one stride from the middle of the 64K, where the
 original runs the unrolled stub. Measured against 16f in one session.
 

@@ -20,8 +20,9 @@
  * throttle with the ANALOG option, a Shell switch or the icon's tooltype) into the
  * gameport's model (amiga386_joystick: port 201h).
  *
- * The sound: Audio.cpp, the OPL's registers through the FM re-hoster and the DSP's
- * blocks (plat_sb_block) as one stream on Paula. */
+ * The sound: Audio.cpp, the OPL's registers through the FM re-hoster, and the sound
+ * driver's digital channels each on a Paula voice (pcm386.c at each DSP block,
+ * pcm_paula.c). */
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <exec/memory.h>
@@ -55,11 +56,14 @@ uint8_t *amiga386_guest = 0;
 int32_t amiga_guest_call(void *stack_top);  /* amiga_run.s */
 
 /* -- the game's files ---------------------------------------------------------------- */
+void pcm386_opened(void);               /* pcm386.c: the sound banks may load again */
+
 int32_t plat_open(const char *path, int32_t mode)
 {
     if (mode != 0) {
         return -1;                      /* the 386 runtime opens for reading only */
     }
+    pcm386_opened();
     int32_t handle = -1;
     amiga_io_begin();
     for (int32_t h = 1; h < MAX_FILES; ++h) {

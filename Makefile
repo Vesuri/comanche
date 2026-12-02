@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-hle386 t-sab-hle386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-sb-stream t-sab-sb-stream t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-hle386 t-sab-hle386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-pcm t-sab-pcm t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 install-data test-install-data affected \
 	amiga-release whdload test-whdload test-release-installer t-sab-release-installer \
 	test-release-workbench t-sab-release-workbench release release-check publish
 
@@ -49,7 +49,7 @@ help:
 	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites, joystick) must each fail it'
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
-	@echo 'make t-sb-stream    the Sound Blaster stream against a model of Paula; t-sab-sb-stream'
+	@echo 'make t-pcm          the digital channels on Paula against the driver and the original; t-sab-pcm'
 	@echo 'make t-gameport     the gameport model against the joystick references; t-sab-gameport'
 	@echo 'make t-vga386       the VGA model: the shown rows over the game mode set; t-sab-vga386'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
@@ -238,7 +238,12 @@ RT386_CFLAGS = -m68020 -O2 -ffreestanding -nostdlib -fomit-frame-pointer \
 	-fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -Isrc/runtime386 \
 	-Ibuild/gen -ffunction-sections -fdata-sections
 HOST386_OBJ  = $(H386)/host_s.o $(H386)/host386.o $(H386)/entry386.o \
-	$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) build/gen/root386.o
+	$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) $(H386)/root386.o
+# The root assembled per image: RT_LIVE gives the live builds their twins' live paths
+# (src/hle386/mixer.s).
+$(H386)/root386.o: build/gen/root386.s
+	@mkdir -p $(dir $@)
+	@$(ENV) $(VASMELF) $(PLANT386) -o $@ $<
 $(H386)/entry386.o: src/runtime386/entry386.s build/gen/state386.inc
 	@mkdir -p $(dir $@)
 	@$(ENV) $(VASMELF) $(PLANT386) -Ibuild/gen -o $@ $<
@@ -265,9 +270,10 @@ t-host386: host386
 t-sab-host386: host386
 	$(call RUN,sabotage-host386,python3 tests/host386_sabotage.py,$(HOST386_IN) --input tests/host386_sabotage.py)
 # D17, the native twins (annotations/hle.csv's root rows, src/hle386) against the original
-# at their routines' boundaries (tests/hle386.py), and one plant in each.
+# at their routines' boundaries (tests/hle386.py), their live paths too (--live), and one
+# plant in each.
 t-hle386: host386
-	$(call RUN,hle386,python3 tests/hle386.py,$(HOST386_IN) --input tests/hle386.py)
+	$(call RUN,hle386,sh -c 'python3 tests/hle386.py && python3 tests/hle386.py --live',$(HOST386_IN) --input tests/hle386.py)
 t-sab-hle386: host386
 	$(call RUN,sabotage-hle386,python3 tests/hle386_sabotage.py,$(HOST386_IN) --input tests/hle386.py --input tests/hle386_sabotage.py)
 # Step 12's DOS loader (src/runtime386/load386.c): m01-boot to m04-attract-external from
@@ -328,8 +334,9 @@ t-sab-amiga-stop386: gen386
 # (src/platform/amiga/fm_paula.c) on the OPL logs of four milestone runs (make
 # sound-reference: tools/reference.py --opl, ref/dosbox/runs/sound-*) against Nuked OPL
 # from the reference emulator's tree (tools/fm_check.cpp), and its planted pitch and level
-# faults; the Sound Blaster stream (src/platform/amiga/sb_stream.c) against a model of
-# Paula's latch (tests/test_sb_stream.py), and its plants.
+# faults; the digital channels' player (src/platform/amiga/pcm_paula.c) against a model of
+# the driver and of Paula's latch, and against the original's channels, plays and queues
+# recorded from the host lockstep (tests/test_pcm_paula.py), and its plants.
 NUKED = $(COM_DOSBOX_X_SRC)/src/hardware
 FM_RUNS = m02-logo m04-attract-external m06-attract-second m11-flight
 FM_OPL = ref/dosbox/runs/sound-$(1)/trace/opl.csv
@@ -346,10 +353,12 @@ t-fm: build/tools/fm_check
 	$(call RUN,fm-paula,sh -c 'mkdir -p tmp/sound && for r in $(FM_RUNS); do build/tools/fm_check ref/dosbox/runs/sound-$$r/trace/opl.csv tmp/sound/$$r-paula.wav || exit 1; done',$(FM_IN))
 t-sab-fm: build/tools/fm_check
 	$(call RUN,sabotage-fm-paula,sh -c 'mkdir -p tmp/test && for s in pitch level; do ! build/tools/fm_check $(call FM_OPL,m11-flight) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done',$(FM_IN))
-t-sb-stream:
-	$(call RUN,sb-stream,python3 tests/test_sb_stream.py,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
-t-sab-sb-stream:
-	$(call RUN,sabotage-sb-stream,python3 tests/test_sb_stream.py --sabotage,--input src/platform/amiga/sb_stream.c --input src/platform/amiga/sb_stream.h)
+PCM_IN = $(HOST386_IN) --input src/platform/amiga/pcm_paula.c --input src/platform/amiga/pcm_paula.h \
+	--input src/platform/amiga/fm_paula.h --input tests/test_pcm_paula.py
+t-pcm: host386
+	$(call RUN,pcm-paula,python3 tests/test_pcm_paula.py,$(PCM_IN))
+t-sab-pcm: host386
+	$(call RUN,sabotage-pcm-paula,python3 tests/test_pcm_paula.py --sabotage,$(PCM_IN))
 # The gameport (step 14): the model against the joystick milestones' recorded 201h (make host-ref).
 GAMEPORT_IN = --input src/runtime386/gameport386.c --input src/runtime386/gameport386.h \
 	--input ref/dosbox/runs/host-m13-joystick --input ref/dosbox/runs/host-m14-flightstick \

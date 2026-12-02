@@ -31,6 +31,14 @@ Each run also counts the twin's exits taken, and every exit of the row must be t
 some run (a path no capture reaches is not tested: choose other visits).
 
 --plant NAME assembles the program with -DPLANT_NAME (tests/hle386_sabotage.py).
+
+--live checks the rows with live paths (LIVE: the mixer, open work 16o) as the live builds
+assemble them (-DRT_LIVE), captured from the same lockstep: the live mixer skips the
+samples no channel ends in, as nothing hears its mix (the channels play on Paula), so its
+output half (the 4 KiB from [506Ch]), its ring's bytes ([422Ch] + 1 from 4230h) and the
+mix's registers (EAX, EDX, EBX; the IRQ 7 handler (root, 03967h) restores them after the
+call) are not compared; everything else is, the channels' positions and the ring count
+included.
 """
 
 from __future__ import annotations
@@ -71,6 +79,8 @@ PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
                  {"17CFC": [1, 84, 168], "17D33": [1, 32, 64]}, True),
          # MEASURED to m04: 6,144 searches
          "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False)}
+LIVE = {"mixer"}                # the rows with live paths (RT_LIVE)
+LIVE_REGS = ("eax", "edx", "ebx")
 
 
 def rows() -> list[dict]:
@@ -229,12 +239,25 @@ class Twin:
             self.problem = "the host stack is not balanced at the return"
 
 
-def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]]) -> list[str]:
+def live_skips(cap: dict, st: dict) -> set[int]:
+    """The live mixer's uncompared bytes (the module docstring), linear, from its entry state."""
+    _, _, cache = guest_state(cap, st)
+    ds = cache["ds"][0]
+    g = cap["guest"][STATE_SIZE:]
+    rd = lambda a: int.from_bytes(g[ds + a:ds + a + 4], "little")  # noqa: E731
+    out = ds + rd(0x506C)
+    return set(range(out, out + 0x1000)) | set(range(ds + 0x4230, ds + 0x4230 + rd(0x422C) + 1))
+
+
+def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]],
+            skips: set[int] = frozenset()) -> list[str]:
     regs, flags, mem, ret, _, ret_off = x86
     e = twin.e
     out = []
     reg = (lambda m: twin.snap[0][m]) if twin.snap else (lambda m: e.reg_read(U.M68K[m]))  # noqa: E731
     for r, m in zip(REGS, DREGS):
+        if skips and r in LIVE_REGS:
+            continue
         got = reg(m) & 0xFFFFFFFF
         if got != regs[r]:
             out.append(f"{r} {got:08x}, the original {regs[r]:08x}")
@@ -252,7 +275,7 @@ def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]]) -> list[str]:
     bad = [f for f in FLAGS if f in keep and tf[f] != flags[f]]
     if bad:
         out.append(f"flags {' '.join(bad)} differ")
-    diff = [k for k in range(H.GUEST_BYTES) if g[STATE_SIZE + k] != mem[k]] \
+    diff = [k for k in range(H.GUEST_BYTES) if g[STATE_SIZE + k] != mem[k] and k not in skips] \
         if g[STATE_SIZE:] != mem else []
     if diff:
         out.append(f"RAM differs at {len(diff)} bytes from {diff[0]:05X} "
@@ -260,7 +283,7 @@ def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]]) -> list[str]:
     return out
 
 
-def check(row: dict, elf_path: Path, visits: list[int] | None) -> int:
+def check(row: dict, elf_path: Path, visits: list[int] | None, live: bool = False) -> int:
     svc = row["service"]
     entries = [int(x, 16) for x in row["entries"].split()]
     first = entries[0]
@@ -304,7 +327,8 @@ def check(row: dict, elf_path: Path, visits: list[int] | None) -> int:
         for irq in (False, True):
             tw = Twin(elf, st, c, irq, exits, stops)
             tw.run(c["label"])
-            problems = [tw.problem] if tw.problem else compare(st, x86, tw, kept)
+            problems = [tw.problem] if tw.problem else compare(st, x86, tw, kept,
+                                                               live_skips(c, st) if live else frozenset())
             taken.update(tw.taken)
             mode = "every poll exit" if irq else "no poll exit"
             line += f"; twin, {mode}: {'ok' if not problems else 'FAIL ' + '; '.join(problems)}"
@@ -315,19 +339,21 @@ def check(row: dict, elf_path: Path, visits: list[int] | None) -> int:
     if untested:
         print(f"{svc}: exits no run takes: {' '.join(f'{x:05X}' for x in untested)}")
         bad += 1
-    print(f"HLE386 {'FAIL' if bad else 'PASS'} {svc}")
+    print(f"HLE386 {'FAIL' if bad else 'PASS'} {svc}{' (live)' if live else ''}")
     return 1 if bad else 0
 
 
-def build_plant(name: str) -> Path:
-    """The host image with the program assembled under -DPLANT_<name>."""
-    out = REPO / "build/hle386-plant"
+def build_plant(name: str | None, live: bool = False) -> Path:
+    """The host image with the program assembled under -DPLANT_<name> and, live, -DRT_LIVE
+    (the runtime itself the sync build's: the captures are the lockstep's)."""
+    out = REPO / ("build/hle386-live" if live and not name else "build/hle386-plant")
     out.mkdir(parents=True, exist_ok=True)
+    defs = (f"-DPLANT_{name} " if name else "") + ("-DRT_LIVE" if live else "")
     env = ["sh", "-c", ". amiga/env.sh >/dev/null 2>&1; "
-           f"$VASM -quiet -m68020 -Felf -DPLANT_{name} -o '{out}/root386.o' build/gen/root386.s && "
-           f"make -s H386=build/hle386-plant build/hle386-plant/comanche386.elf "
+           f"$VASM -quiet -m68020 -Felf {defs} -o '{out}/root-hle.o' build/gen/root386.s && "
+           f"make -s H386={out.relative_to(REPO)} {out.relative_to(REPO)}/comanche386.elf "
            f"'HOST386_OBJ=$(H386)/host_s.o $(H386)/host386.o $(H386)/entry386.o "
-           f"$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) build/hle386-plant/root386.o'"]
+           f"$(patsubst src/runtime386/%.c,$(H386)/%.o,$(RT386_C)) {out.relative_to(REPO)}/root-hle.o'"]
     subprocess.run(env, cwd=REPO, check=True)
     return out / "comanche386.elf"
 
@@ -337,12 +363,13 @@ def main() -> int:
     ap.add_argument("service", nargs="*", help="the rows' services (all by default)")
     ap.add_argument("--visits", type=lambda s: [int(x) for x in s.split(",")])
     ap.add_argument("--plant")
+    ap.add_argument("--live", action="store_true", help="the LIVE rows as the live builds assemble them")
     args = ap.parse_args()
-    elf = build_plant(args.plant) if args.plant else H.ELF
+    elf = build_plant(args.plant, args.live) if args.plant or args.live else H.ELF
     bad = 0
     for r in rows():
-        if not args.service or r["service"] in args.service:
-            bad += check(r, elf, args.visits)
+        if (not args.service or r["service"] in args.service) and (not args.live or r["service"] in LIVE):
+            bad += check(r, elf, args.visits, args.live)
     return 1 if bad else 0
 
 

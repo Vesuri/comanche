@@ -1,35 +1,35 @@
 // Adapted from X-Wing src/platform/amiga/Audio.cpp at eecf1ba (itself Secret Weapons of the
-// Luftwaffe's): without its prerendered effects and their cache, and with the Sound
-// Blaster stream (sb_stream.c) in place of its speech player (docs/upstream.md).
+// Luftwaffe's): without its prerendered effects and their cache, and with the game's
+// digital channels (pcm_paula.c, pcm386.c) in place of its speech player (docs/upstream.md).
 #include <proto/exec.h>
 #include <exec/memory.h>
 #include <hardware/dmabits.h>
 extern "C" {
 #include "fm_paula.h"
-#include "sb_stream.h"
+#include "pcm_paula.h"
 #include "amiga_platform.h"
+void pcm386_pool(int8_t* chip, uint32_t bytes);
 }
 #include "Audio.h"
 #include "AmigaHardware.h"
 
 // The runtime's (src/runtime386/rt386.h): the OPL's registers and key-on edges, the DSP's
-// speaker, guest RAM.
+// speaker.
 extern "C" {
 extern uint8_t rt_opl[256];
 extern volatile uint8_t rt_opl_keyon[9];
 extern uint8_t rt_sb_speaker;
-extern uint8_t* rt_guest;
-void rt_stop(const char* why, uint32_t a, uint32_t b) __attribute__((noreturn));
 }
 
-// Voice v plays on Paula channel v: 0 and 3 left, 1 and 2 right. The FM re-hoster has
-// voices 0-2; the stream has voice 3 for the whole takeover (FM_RESERVE), as the game's
-// blocks come back to back while it plays (sb_stream.c).
+// Voice v plays on Paula channel v: 0 and 3 left, 1 and 2 right. The FM re-hoster has the
+// voices no digital channel holds; a channel takes voice 3, 2, 1 or 0 while it plays
+// (pcm_paula.c, FM_RESERVE). The channels' samples are copied to PCM_POOL_BYTES of Chip,
+// a bank at a time (pcm386.c): the three banks of flight hold 287,113 bytes (MEASURED).
 #define POOL_BYTES (FM_POOL_BYTES)
+#define PCM_POOL_BYTES (320u * 1024u)
 #define SILENCE_BYTES 4
 #define AUDIO_DMA (DMAF_AUD0 | DMAF_AUD1 | DMAF_AUD2 | DMAF_AUD3)
 #define PERIOD_FLOOR 124
-#define GUEST_LIMIT 0x400000u       // rt386.h GUEST_BYTES
 // A restart's DMA-off window: Paula goes idle only at the end of a period in
 // its second-byte state, up to two outgoing periods (AUDxPER does not cut a
 // countdown short; Revs, Rescue on Fractalus, Vette), capped; a loop
@@ -47,8 +47,7 @@ struct Channel {
 
 static int8_t* pool = 0;
 static const int8_t* silence = 0;
-static int8_t* sbChip = 0;
-#define SB_CHIP_BYTES (SB_SLOTS * SB_SLOT_BYTES)
+static int8_t* pcmChip = 0;
 static struct fm_voice pending[FM_VOICES];
 static volatile bool fresh = false;
 static volatile bool muted = false;
@@ -67,27 +66,27 @@ bool Audio::begin()
     pool = (int8_t*)AllocMem(POOL_BYTES + SILENCE_BYTES, MEMF_CHIP | MEMF_CLEAR);
     if (!pool) return false;
     silence = pool + POOL_BYTES;
-    sbChip = (int8_t*)AllocMem(SB_CHIP_BYTES, MEMF_CHIP | MEMF_CLEAR);
-    if (!sbChip) return false;
+    pcmChip = (int8_t*)AllocMem(PCM_POOL_BYTES, MEMF_CHIP);
+    if (!pcmChip) return false;
     fm_ntsc = amiga_ntsc;
     fm_init(pool, POOL_BYTES);
-    int8_t* slot[SB_SLOTS];
-    for (uint16_t k = 0; k < SB_SLOTS; ++k) slot[k] = sbChip + k * SB_SLOT_BYTES;
-    sb_stream_init(silence, slot, amiga_ntsc);
+    pcm_init(silence, amiga_ntsc);
+    pcm386_pool(pcmChip, PCM_POOL_BYTES);
     return true;
 }
 
 void Audio::end()
 {
-    if (sbChip) FreeMem(sbChip, SB_CHIP_BYTES);
-    sbChip = 0;
+    pcm386_pool(0, 0);
+    if (pcmChip) FreeMem(pcmChip, PCM_POOL_BYTES);
+    pcmChip = 0;
     if (pool) FreeMem(pool, POOL_BYTES + SILENCE_BYTES);
     pool = 0;
 }
 
 void Audio::takeOver()
 {
-    if (!pool || !sbChip) return;
+    if (!pool || !pcmChip) return;
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
         PAULA[c].vol = 0;
         PAULA[c].lc = silence;
@@ -105,6 +104,7 @@ void Audio::takeOver()
 void Audio::handBack()
 {
     running = false;
+    pcm_clear();
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
         PAULA[c].vol = 0;
     }
@@ -124,13 +124,19 @@ void Audio::service()
     for (uint16_t k = 0; k < 256; k += 4) *(Long*)(opl + k) = *(const Long*)(rt_opl + k);
     for (uint16_t k = 0; k < 9; ++k) keyon[k] = rt_opl_keyon[k];
     Enable();
-    struct fm_voice v[FM_VOICES];
+    struct fm_voice v[FM_VOICES], pcm[FM_VOICES];
+    uint16_t held = pcm_field(amiga_frames, pcm);
 #ifndef PLANT_FM_FIELD
-    fm_field(opl, keyon, FM_RESERVE(SB_VOICE), v);  // tests/amiga_smoke386_sabotage.py: never
+    fm_field(opl, keyon, held, v);  // tests/amiga_smoke386_sabotage.py: never
 #else
     (void)keyon;
     return;
 #endif
+    for (uint16_t c = 0; c < FM_VOICES; ++c) {
+        if (!(held & FM_RESERVE(c))) continue;
+        v[c] = pcm[c];
+        if (!rt_sb_speaker) v[c].volume = 0;    // DSP D3h: the speaker off
+    }
     ++amiga_audio_fields;
     Disable();
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
@@ -154,32 +160,13 @@ static void waitLines(uint16_t lines)
     }
 }
 
-// The stream first, at the top of the vertical blank: its writes land early in the
-// field, as sb_stream.c counts on.
-static void stream()
-{
-    uint32_t now = amiga_frames, fields = now - lastField;
-    lastField = now;
-    if (!fields) return;
-    struct sb_paula p;
-    sb_stream_field(fields, rt_sb_speaker, &p);
-    if (p.write) {
-        PAULA[SB_VOICE].lc = p.lc;  // taken at the end of the loop playing
-        PAULA[SB_VOICE].len = p.words;
-    }
-    PAULA[SB_VOICE].per = p.period;
-    PAULA[SB_VOICE].vol = muted ? 0 : p.volume;
-}
-
 void Audio::verticalBlank()
 {
     if (!running) return;
-    stream();
     if (!fresh) return;
     fresh = false;
     uint16_t restart = 0, outgoing = 0;
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        if (c == SB_VOICE) continue;
         const struct fm_voice& v = pending[c];
         if (muted || !v.loop) {
             PAULA[c].vol = 0;   // silence: the loop plays on, unheard
@@ -228,13 +215,6 @@ void Audio::mute(bool on)
         for (uint16_t c = 0; c < FM_VOICES; ++c) {
             PAULA[c].vol = 0;
         }
-        if (running) {
-            Disable();
-            sb_stream_flush();
-            PAULA[SB_VOICE].lc = silence;   // what the voice holds plays out unheard
-            PAULA[SB_VOICE].len = SILENCE_BYTES / 2;
-            Enable();
-        }
     } else {
         fresh = true;   // the next vertical blank restores the volumes
     }
@@ -243,39 +223,4 @@ void Audio::mute(bool on)
 extern "C" void amiga_audio_service(void)
 {
     Audio::service();
-}
-
-// DSP 14h (devices386.c, plat_sb_block): the block's guest bytes (unsigned) converted to
-// signed in a free Chip slot, padded with a zero to an even length, queued on the stream.
-// A block the stream cannot follow (over a slot, under three fields) is a loud stop; with
-// every slot held the block is dropped and counted (sb_dropped).
-extern "C" void plat_sb_block(uint32_t linear, uint32_t bytes, uint32_t rate)
-{
-    if (!sbChip) return;
-    uint32_t even = (bytes + 1) & ~1u;
-    uint32_t field = amiga_ntsc ? rate * 119665u / 7159090u : rate * 71051u / 3546895u;  // samples a field
-    if (even > SB_SLOT_BYTES || bytes < 3 * field + 3 || linear + bytes > GUEST_LIMIT) {
-        rt_stop("a Sound Blaster block the stream cannot play (linear, bytes)", linear, bytes);
-    }
-    Disable();
-    int s = sb_stream_free();
-    Enable();
-    if (s < 0) return;
-    int8_t* chip = sbChip + s * SB_SLOT_BYTES;
-    const uint8_t* src = rt_guest + linear;
-    for (uint32_t k = 0; k < bytes; ++k) chip[k] = (int8_t)(src[k] ^ 0x80);
-    if (bytes & 1) chip[bytes] = 0;
-#ifndef PLANT_SB_QUEUE
-    Disable();
-    sb_stream_block(s, even, rate);     // tests/amiga_smoke386_sabotage.py: never queued
-    Enable();
-#endif
-}
-
-// DSP D0h on a playing block or a reset (1), D4h (0).
-extern "C" void plat_sb_halt(uint8_t halted)
-{
-    Disable();
-    sb_stream_halt(halted);
-    Enable();
 }

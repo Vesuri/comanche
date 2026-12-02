@@ -57,8 +57,8 @@ Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited:
   the reference's m02-logo frame, takes a key and plays the sound, with the sprites blank
   (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5)). The
   keys reach the game through the keyboard controller's model, port 60h and IRQ1; the
-  AdLib music plays through the FM re-hoster (`make t-fm`) and the Sound Blaster stream on
-  one Paula voice (`make t-sb-stream`). The target profile is in
+  AdLib music plays through the FM re-hoster (`make t-fm`) and the Sound Blaster's three
+  channels each on a Paula voice from Chip (`make t-pcm`). The target profile is in
   [feasibility](feasibility.md#the-target-profile-step-12).
 - Step 14, P7 the platform ([translator design](translator-design.md#comanches-runtime-p5)),
   each surface checked against the reference:
@@ -75,7 +75,8 @@ Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited:
     test (the smoke's `JOYAT`). The 1992 release has no mouse support (MEASURED);
   - the sound: the AdLib music against Nuked OPL on four sound references (`make t-fm`),
     the Sound Blaster blocks against the reference's DSP writes in the live host run
-    (`make t-live386`) and chained on Paula (`make t-sb-stream`), both in the smoke.
+    (`make t-live386`) and the channels' voices against the driver's plays and queues (`make t-pcm`), both in
+    the smoke.
 
 Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
 - done: the lockstep against the host references is clean over all twenty-six milestones,
@@ -197,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms and after 16o 340 ms, the title's flight 71 ms a shown frame after 16g and 63 ms after 16h, the load 13.2 s after 16f, 9.9 s after 16j and 7.0 s after 16p, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -207,20 +208,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms and after 16h 346 ms, the
   as a native twin (its box remapped per plane in `vga_planes`, an `annotations/hle.csv`
   row and its oracle), if the owner wants it; then the other menus' keys by the
   milestones' schedules, each priced the same way.
-- 16o, the digital channels on Paula (owner, 2026-12-01, [design](design.md)): no software
-  mixing. The game mixes three 8-bit channels, each a 16.16 position and step over its
-  samples with a patched shift and offset, into one Sound Blaster block a call from its
-  IRQ 7 handler (root, 06AB0h; with an echo ring and an output table, DERIVED from the
-  code); today that block is one stream on voice 3 and the music takes voices 0-2. In live
-  builds: each channel to a Paula voice at its step's period and its shift's volume, the
-  channels' state advanced as the mixer advances it (its ends and the game's refill calls
-  at (root, 06A91h, 06BF1h, 06C51h)), and a priority between the music's voices and the
-  channels for the four voices: a channel borrows a music voice only while it plays and
-  gives it back as soon as it ends (preferred, owner); a simpler first step, if it helps,
-  is one voice for the channels, the latest sample cutting off the one before. Until then
-  the mixer runs as its native twin (16h, `src/hle386/mixer.s`), still mixing in software;
-  16o retires it in live builds. Its measure: the twin's share of the flight gone, and a
-  check of what plays against the channels' state.
 - 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the terrain renderer
   writes wide pixels, wider still with "small pixels" off (INFERRED, the owner's
   observation; to be MEASURED on the shown pages), so a c2p that knows a row's pixel width

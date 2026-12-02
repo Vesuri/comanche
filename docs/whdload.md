@@ -31,15 +31,21 @@ test-whdload`). Packaging: [release](release.md).
 
 - **Reservation:** `CHIPMEMSIZE` `$200000`; `FASTMEMSIZE` `$600000`, so ExpMem is 6.5 MiB
   with the Kickstart image.
-- **Free low-water marks (MEASURED, 2026-11-30):** the `MemFree` slave on the 68030 model
-  without MMU, Kickstart 40.68, 3,000 fields from the start (the logo, the title and the
-  attract flights):
-  - `FASTMEMSIZE` `$680000` on the preset's memory: 1,280,504 bytes Fast, 755,688 Chip;
-  - `FASTMEMSIZE` `$600000` on 8 MiB Zorro II alone (`--fast 8192 --z3 0`): 756,216
-    bytes Fast, 1,804,264 Chip.
+- **Free low-water marks (MEASURED, 2026-12-02):** the `MemFree` slave (`make -C whdload
+  memfree FASTSIZE=<bytes>`, decimal; `tools/test_whdload.py --mode run --slave ...`) on
+  the 68030 model without MMU, Kickstart 40.68, 3,000 fields from the start (the logo, the
+  title and the attract flights, their sound played):
+  - `FASTMEMSIZE` `$680000` on the preset's memory: 1,368,056 bytes Fast, 1,492,968 Chip;
+  - `FASTMEMSIZE` `$600000` on 8 MiB Zorro II alone (`--fast 8192 --z3 0`): 843,768
+    bytes Fast, 1,492,968 Chip.
+
+  The digital channels' Chip pool (320 KiB, `Audio.cpp`, open work 16o) takes 311,296
+  bytes of Chip more than 0.2's stream did and 5,208 bytes of Fast (0.2's image under the
+  same slaves: 1,373,264 and 848,976 Fast, 1,804,264 Chip).
 
   The guest's memory is one fixed block (4 MiB of guest RAM and the state block,
-  `platform386.c`) and the sound's Chip pools are fixed too, so flight allocates nothing
+  `platform386.c`) and the sound's Chip pools are fixed too (the banks copied into the
+  channels' pool, never allocated), so flight allocates nothing
   the attract does not (DERIVED from the allocation sites).
 - **Host:** WHDLoad runs the game on an 8 MiB Zorro II machine, the 8 MB target
   (`docs/design.md`, Memory).

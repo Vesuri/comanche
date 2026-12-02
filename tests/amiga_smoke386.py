@@ -29,11 +29,10 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
   (root, 03595h)) is 1. The segment's base is the reference snapshot's.
 - the sound plays: the game's OPL writes keyed notes on (rt_opl_keyon), the FM re-hoster
   ran on at least 100 fields (Audio.cpp's field task) and restarted Paula voices for
-  them, and the Sound Blaster stream (sb_stream.c) queued at least two of the game's
-  blocks and started one, none dropped. The chained blocks and underruns (a block too
-  late to be latched) are printed: the I/O windows of the logo's loads flush the stream,
-  and the 68030 model's speed sets when the blocks come (the chaining is
-  tests/test_sb_stream.py's).
+  them, and the digital channels were read at two DSP blocks or more (pcm386.c) and a
+  voice started on a channel from its bank's Chip copy (pcm_paula.c; the title's
+  rotor). Their latches and voices given back are printed (the order is
+  tests/test_pcm_paula.py's).
 - the sprites stay blank: at the end sprite DMA is off (DMACONR; the OS turns it on in
   the I/O windows, which run before the end) and both copper lists load all eight sprite
   pointers with Comanche.cpp's blank sprite, whose control words are zero.
@@ -61,8 +60,9 @@ AMIGA = REPO / "amiga"
 IMAGE = AMIGA / "out/Comanche"
 OUT = REPO / "tmp/amiga-smoke386"
 MILESTONE = "m02-logo"
-KEY_AT = 100                # the field at which Enter is pressed (the logo matched at 45);
-                            # it leaves the logo for a still: no frame is shown after it
+KEY_AT = 700                # the field at which Enter is pressed: in the title's flight, its
+                            # rotor on a digital channel (the logo matched at 26); it leaves
+                            # the title for the menus' still, the channel silenced
 JOY_AT = 60                 # the field at which joystick A's button 1 is held, for 5 fields
 JOY_EDGES = 0x19E82         # the IRQ0 handler's button 1 edge counter, (root, 03595h)
 WIDTH, STRIDE, ROWS = 320, 82, 240
@@ -192,7 +192,7 @@ commands
   if $k >= {captures}
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
-    printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
+    printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
     sprites
     joystick
     quit 0
@@ -204,7 +204,7 @@ commands
   silent
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
-  printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u queued=%u started=%u chained=%u dropped=%u underruns=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, sb_queued, sb_started, sb_chained, sb_dropped, sb_underruns
+  printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
   sprites
   joystick
   quit 0
@@ -245,7 +245,7 @@ def colours(table: bytes) -> list[tuple[int, int, int]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--captures", type=int, default=60, help="shown frames to capture")
+    ap.add_argument("--captures", type=int, default=400, help="shown frames to capture")
     ap.add_argument("--fields", type=int, default=KEY_AT + 150, help="fields before the run ends")
     ap.add_argument("--limit", type=float, default=3600, help="seconds for the model run")
     ap.add_argument("--no-build", action="store_true")
@@ -319,22 +319,22 @@ def main() -> int:
     if fields <= KEY_AT + 5 or not kb or (keys, *map(int, kb.groups())) != (2, 2, 0, 2):
         problems.append(f"the key: {keys} events, controller {kb.groups() if kb else None} "
                         f"(want 2 events, 2 bytes, 0 dropped, 2 IRQ1)")
-    au = re.search(r"^COM_SMOKE_AUDIO keyons=(\d+) fields=(\d+) restarts=(\d+) queued=(\d+) started=(\d+) "
-                   r"chained=(\d+) dropped=(\d+) underruns=(\d+)", log, re.M)
+    au = re.search(r"^COM_SMOKE_AUDIO keyons=(\d+) fields=(\d+) restarts=(\d+) blocks=(\d+) starts=(\d+) "
+                   r"latches=(\d+) releases=(\d+) copies=(\d+)", log, re.M)
     if au:
         # gdb prints a symbol the linker dropped (a planted image's dead counter) as garbage:
         # such a counter is 0
-        names = ["rt_opl_keyon", "amiga_audio_fields", "amiga_audio_restarts", "sb_queued", "sb_started",
-                 "sb_chained", "sb_dropped", "sb_underruns"]
+        names = ["rt_opl_keyon", "amiga_audio_fields", "amiga_audio_restarts", "pcm_blocks", "pcm_starts",
+                 "pcm_latches", "pcm_releases", "pcm386_copies"]
         have = linked(elf)
-        keyons, fm_fields, restarts, queued, started, chained, dropped, under = (
+        keyons, fm_fields, restarts, blocks, starts, latches, releases, copies = (
             int(v) if n in have else 0 for n, v in zip(names, au.groups()))
-        print(f"sound: {keyons} OPL key-ons, the re-hoster {fm_fields} fields and {restarts} FM restarts; "
-              f"Sound Blaster {queued} blocks queued, {started} started, {chained} chained, {dropped} dropped, "
-              f"{under} underruns")
-    if not au or not (keyons and fm_fields >= 100 and restarts and queued >= 2 and started and not dropped):
+        print(f"sound: {keyons} OPL key-ons, the re-hoster {fm_fields} fields and {restarts} restarts; "
+              f"the digital channels read at {blocks} DSP blocks: {starts} voice starts, {latches} latches, "
+              f"{releases} voices given back, {copies} banks copied to Chip")
+    if not au or not (keyons and fm_fields >= 100 and restarts and blocks >= 2 and starts and copies):
         problems.append(f"the sound: {au.groups() if au else None} (want key-ons, 100 re-hoster fields, "
-                        f"FM restarts, 2 blocks queued, one started, none dropped)")
+                        f"restarts, the channels read at 2 blocks, a voice started from a bank's copy)")
     joy = re.search(r"^COM_SMOKE_JOYSTICK events=(\d+) edges=(\d+)", log, re.M)
     print(f"joystick: {joy.group(1) if joy else '?'} changes to the gameport, the game counted "
           f"{joy.group(2) if joy else '?'} button 1 presses")

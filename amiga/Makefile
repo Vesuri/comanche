@@ -49,7 +49,7 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
 	obj/platform386.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
-	obj/Audio.o obj/fm_paula.o obj/sb_stream.o \
+	obj/Audio.o obj/fm_paula.o obj/pcm_paula.o obj/pcm386.o \
 	$(O386I)/entry386.o $(patsubst $(RT386)/%.c,$(O386I)/rt386_%.o,$(wildcard $(RT386)/*.c)) \
 	$(O386I)/root386.o
 
@@ -93,11 +93,11 @@ obj/Input.o: $(AMIGA_SRC)/Input.cpp | obj
 obj/Audio.o: $(AMIGA_SRC)/Audio.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
 
-# The FM re-hoster and the Sound Blaster stream: plain C (the host checks build them too).
+# The FM re-hoster and the digital channels' player: plain C (the host checks build them too).
 obj/fm_paula.o: $(AMIGA_SRC)/fm_paula.c | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 
-obj/sb_stream.o: $(AMIGA_SRC)/sb_stream.c | obj
+obj/pcm_paula.o: $(AMIGA_SRC)/pcm_paula.c $(AMIGA_SRC)/pcm_paula.h | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 
 obj/GCCRuntime.o: $(AMIGA_SRC)/GCCRuntime.cpp | obj
@@ -132,6 +132,8 @@ obj/platform386.o: $(AMIGA_SRC)/platform386.c $(RT386)/rt386.h $(GEN)/state386.h
 	$(CC386I) -c -o $@ $<
 obj/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
 	$(CC386I) -c -o $@ $<
+obj/pcm386.o: $(AMIGA_SRC)/pcm386.c $(AMIGA_SRC)/pcm_paula.h $(RT386)/rt386.h $(GEN)/state386.h | obj
+	$(CC386I) -c -o $@ $<
 $(O386I):
 	mkdir -p $@
 $(O386I)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386I)
@@ -139,7 +141,7 @@ $(O386I)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386I)
 $(O386I)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386I)
 	$(VASM) $(VASMGEN) -I"$(GEN)" -o $@ $<
 $(O386I)/root386.o: $(GEN)/root386.s | $(O386I)
-	$(VASM) $(VASMGEN) -o $@ $<
+	$(VASM) $(VASMGEN) -DRT_LIVE -o $@ $<
 
 obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
@@ -215,7 +217,7 @@ $(O386L)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
 $(O386L)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386L)
 	$(VASM) $(VASMGEN) $(PLANT386) -I"$(GEN)" -o $@ $<
 $(O386L)/root386.o: $(GEN)/root386.s | $(O386L)
-	$(VASM) $(VASMGEN) -o $@ $<
+	$(VASM) $(VASMGEN) -DRT_LIVE -o $@ $<
 $(OUT386L).elf: $(OBJ386L) | out verify-runtime
 	$(CC) $(CCFLAGS) -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT386L).map $(OBJ386L) -o $@
 	@test "$$($(OBJDUMP) -t $@ | awk '$$NF == "_start" && $$4 == ".text" { print $$1 }')" = 00000000 || \
