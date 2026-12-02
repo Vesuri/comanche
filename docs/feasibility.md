@@ -413,7 +413,20 @@ fields (MEASURED, the profile's counts), the VGA model 69% of the response's 25 
 0 now takes its own direct path in `entry386.s` (`rt_vga_ld8`): the response 24.5 → 13.5
 fields to the present (0.49 → 0.27 s), −45% (noise 1; `tools/perf_keys.py`, two runs an
 arm, the 16p test image the control; 30.5 at 40 MHz, its plant). What remains of it (MEASURED, the same window):
-the highlight's own generated code, `rt_vga_ld8` 14.8% and `rt_vga_st16` 10.9%.
+the highlight's own generated code, `rt_vga_ld8` 14.8% and `rt_vga_st16` 10.9%. The
+highlight's four plane passes (root, 27BDBh, 27C11h, 27C47h, 27C7Ch) are now native twins
+(`src/hle386/highlight0.s`: each word's two bytes of the read map's plane remapped in
+`vga_planes` in place, the latches and the shown page's change as the original's reads
+and writes leave them; `tests/hle386.py` runs the original on a model of the VGA's read
+mode 0 and write mode 0, six captures a pass, plant `TWIN_HIGHLIGHT`). Priced by the 16n
+image's first 25 fields from the key (MEASURED, `tools/perf_flight.py --keys
+1600:44,+400:4D --after-key 4D --fields 25`): the routine's generated code 7.5%,
+`rt_vga_ld8` 14.7%, `rt_vga_st16` 11.7%; with the twins `hle_highlight_pass` 1.7% and the
+routine's other code 0.4%. The response 13 → 4 fields to the present (0.26 → 0.08 s),
+−69.2% (noise 1; `tools/perf_keys.py`, two runs an arm, the 16n test image the control;
+17 at 40 MHz, its plant), against the original's 20 ms. The meter now times the last
+present with changed rows before the menu waits again: at 40 MHz the cursor's present
+came two fields before the flip, outside the field before it that the meter accepted.
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long

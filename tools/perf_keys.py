@@ -11,11 +11,12 @@ key held 5 fields, a +field counted from the previous make). The default list is
 the attract demo's flight (field 1600: the pilot selector) and cursor down 400 fields later.
 The keys MEASURE (default: the last) are timed; the others lead to the menu (Enter opens a
 screen: its files, a present and flips, in no fixed order). In emulated fields (PAL, 20 ms):
-  key-K   from key K's make to the first present with changed rows from the field before
-          the first page flip after it ((root, 17487h): the menus flip once their change
-          is drawn; the pilot selector draws it on the page shown, so the present that
-          shows it can come in the field before the flip: 16l's image, MEASURED): the
-          response shown
+  key-K   from key K's make to the last present with changed rows before the menu waits
+          again, with a page flip ((root, 17487h)) between the make and that wait: the
+          response shown. The menus flip once their change is drawn, but the pilot
+          selector draws it on the page shown, so its present comes before or after the
+          flip (MEASURED: the 16l images, one field after to two before, the only present
+          after the make)
 A run counts only when the menu waits again WAIT fields after each make: the keyboard poll
 (root, 1A252h) called 1,000 times or more in one field (some 2,700 while the pilot
 selector waits, MEASURED); WAIT must be longer than any response. The noise of a measure
@@ -66,7 +67,7 @@ def parse(lines, nkeys, measured):
         if k not in measured:
             continue
         flip = next((f for f in flips if m <= f < wf), None)
-        shown = next((p for p in presents if flip is not None and flip - 1 <= p < wf), None)
+        shown = max((p for p in presents if flip is not None and m <= p < wf), default=None)
         if shown is None:
             sys.exit(f"perf_keys: key {k} (make at field {m}): no flip and present before field {wf}")
         out[f"key-{k}"], out[f"key-{k}_flip"] = shown - m, flip

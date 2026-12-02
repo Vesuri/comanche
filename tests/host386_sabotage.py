@@ -54,8 +54,11 @@ PLANTS = [
      "m04-attract-external", "m04-attract-external-0", []),
     ("FROM_VGA", "the next plane's bytes from a movs out of the window (vga386.c string_from_vga)",
      "m04-attract-external", "m04-attract-external-0", []),
+    # the highlight's byte loads are its twins' since 16l (src/hle386/highlight0.s): the
+    # direct path's first reads a snapshot shows are the about screen's (MEASURED: missed on
+    # m07-pilots, m08-main-menu and m09-briefing, caught on m23-about)
     ("VGA_LD8", "plane 0's byte for every read map from a byte load's own direct path (entry386.s rt_vga_ld8)",
-     "m08-main-menu", "m08-main-menu", []),
+     "m23-about", "m23-about", []),
     ("UNWIND", "no unwind of a dropped return address (entry386.s rt_ret_mismatch)", "m04-attract-external",
      "rt_ret_mismatch", []),
     ("INT_DEAD", "an int's dead status flags not masked in its frame and records (machine386.c rt_int_c)",

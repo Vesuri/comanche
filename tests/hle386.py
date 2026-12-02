@@ -32,6 +32,15 @@ some run (a path no capture reaches is not tested: choose other visits).
 
 --plant NAME assembles the program with -DPLANT_NAME (tests/hle386_sabotage.py).
 
+A row whose routine reads and writes the VGA's window (VGA: the highlight's plane passes,
+16l) runs the original against a model of the VGA (VgaState) from the capture's VGA model
+state (the image's vga_planes, vga_latch and vga386.c's graphics controller and
+sequencer registers): a byte read in read mode 0 unchained loads the four latches and
+returns the read map's byte, a byte written in write mode 0's plain form (no set/reset,
+rotate, ALU or bit mask) goes to each plane the map mask enables, a word or long being
+its bytes in ascending order (DOSBox-X's readw/writew); any other access fails. The
+twin's planes and latches are compared with the model's.
+
 --live checks the rows with live paths (LIVE: the mixer, open work 16o) as the live builds
 assemble them (-DRT_LIVE), captured from the same lockstep: the live mixer skips the
 samples no channel ends in, as nothing hears its mix (the channels play on Paula), so its
@@ -80,6 +89,11 @@ PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
          # MEASURED to m04: 6,144 searches
          "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False),
          "remap": ("m04-attract-external", [1, 2, 3, 16000, 32000], {}, True)}
+# MEASURED to m08: 16,432 visits of each plane pass's head (27BDBh, 27C7Ch: its rows' words
+# and their polls)
+for _k in range(4):
+    PLANS[f"highlight{_k}"] = ("m08-main-menu", [1, 2, 3, 4000, 12000, 16432], {}, True)
+VGA = {f"highlight{k}" for k in range(4)}   # the rows whose originals use the VGA's window
 LIVE = {"mixer"}                # the rows with live paths (RT_LIVE)
 LIVE_REGS = ("eax", "edx", "ebx")
 
@@ -145,7 +159,69 @@ def guest_state(cap: dict, st: dict):
     return regs, flags, cache
 
 
-def original(cap: dict, st: dict, stops: set[int] = frozenset()) -> tuple[dict, dict, bytes, int, int, int | None]:
+def image_bytes(cap: dict, addr: int, n: int) -> bytes:
+    """n bytes of the image's memory at addr, as the capture holds it."""
+    for v, data in cap["image"]:
+        if v <= addr and addr + n <= v + len(data):
+            return data[addr - v:addr - v + n]
+    raise AssertionError(f"{addr:08x} is in no captured segment")
+
+
+class Vga:
+    """The VGA model's state at a capture (vga386.c), and the window's byte accesses as
+    VgaState makes them."""
+    BASES = ((0xA0000, 0x20000), (0xA0000, 0x10000), (0xB0000, 0x8000), (0xB8000, 0x8000))
+
+    def __init__(self, cap: dict, elf: H.Elf):
+        self.planes = [bytearray(image_bytes(cap, elf.sym("vga_planes") + 0x10000 * p, 0x10000))
+                       for p in range(4)]
+        self.latch = bytearray(image_bytes(cap, elf.sym("vga_latch"), 4))
+        self.gc = image_bytes(cap, elf.sym("gc"), 9)
+        self.seq = image_bytes(cap, elf.sym("seq"), 5)
+
+    def offset(self, a: int) -> int:
+        base, size = self.BASES[self.gc[6] >> 2 & 3]
+        if not base <= a < base + size:
+            raise I.InterpError(f"a VGA access {a:05x} outside the mapped window")
+        if self.seq[4] & 8:
+            raise I.InterpError("a VGA access chained (chain 4): not modelled")
+        return (a - base) & 0xFFFF
+
+    def read(self, a: int) -> int:
+        o = self.offset(a)
+        if self.gc[5] & 8:
+            raise I.InterpError("a VGA read in read mode 1: not modelled")
+        self.latch[:] = bytes(self.planes[p][o] for p in range(4))
+        return self.latch[self.gc[4] & 3]
+
+    def write(self, a: int, v: int) -> None:
+        o = self.offset(a)
+        if self.gc[5] & 3 or self.gc[1] & 0x0F or self.gc[3] & 0x1F or self.gc[8] != 0xFF:
+            raise I.InterpError("a VGA write in a form other than write mode 0's plain one: not modelled")
+        for p in range(4):
+            if self.seq[2] >> p & 1:
+                self.planes[p][o] = v
+
+
+class VgaState(I.State32):
+    """The 386 machine with the VGA's window on a Vga model."""
+    vga: Vga = None
+
+    def load_lin(self, a: int, w: int) -> int:
+        if 0xA0000 <= a < 0xC0000 or 0xA0000 <= a + w // 8 - 1 < 0xC0000:
+            return sum(self.vga.read(a + k) << 8 * k for k in range(w // 8))
+        return super().load_lin(a, w)
+
+    def store_lin(self, a: int, v: int, w: int) -> None:
+        if 0xA0000 <= a < 0xC0000 or 0xA0000 <= a + w // 8 - 1 < 0xC0000:
+            for k in range(w // 8):
+                self.vga.write(a + k, v >> 8 * k & 0xFF)
+            return
+        super().store_lin(a, v, w)
+
+
+def original(cap: dict, st: dict, stops: set[int] = frozenset(), vga: "Vga | None" = None) \
+        -> tuple[dict, dict, bytes, int, int, int | None]:
     """The original's instructions from the capture's entry to the routine's return, or
     to the first of the EIPs in stops (a stop-at-exit plan), which it returns as the
     return EIP. The last value is the offset of the ret the run returned by (None at a
@@ -153,7 +229,11 @@ def original(cap: dict, st: dict, stops: set[int] = frozenset()) -> tuple[dict, 
     regs, flags, cache = guest_state(cap, st)
     mem = bytearray(cap["guest"][STATE_SIZE:])
     eip = int.from_bytes(cap["guest"][STATE_SIZE + st["G_EIP"]:][:4], "big")
-    s = I.State32(regs, flags, mem, cache, 0, strict=False)
+    if vga is None:
+        s = I.State32(regs, flags, mem, cache, 0, strict=False)
+    else:
+        s = VgaState(regs, flags, mem, cache, 0, strict=False)
+        s.vga = vga
 
     def no_port(port, w):
         raise I.InterpError(f"a port read {port:04x} inside the routine")
@@ -251,10 +331,19 @@ def live_skips(cap: dict, st: dict) -> set[int]:
 
 
 def compare(st: dict, x86, twin: Twin, kept: dict[int, set[str]],
-            skips: set[int] = frozenset()) -> list[str]:
+            skips: set[int] = frozenset(), vga: "Vga | None" = None, elf: "H.Elf | None" = None) -> list[str]:
     regs, flags, mem, ret, _, ret_off = x86
     e = twin.e
     out = []
+    if vga is not None:
+        for p in range(4):
+            got = e.read(elf.sym("vga_planes") + 0x10000 * p, 0x10000)
+            if got != vga.planes[p]:
+                k = next(k for k in range(0x10000) if got[k] != vga.planes[p][k])
+                out.append(f"VGA plane {p} differs from {k:04X} (twin {got[k]:02x}, the original {vga.planes[p][k]:02x})")
+        latch = e.read(elf.sym("vga_latch"), 4)
+        if latch != vga.latch:
+            out.append(f"the latches {latch.hex()}, the original's {vga.latch.hex()}")
     reg = (lambda m: twin.snap[0][m]) if twin.snap else (lambda m: e.reg_read(U.M68K[m]))  # noqa: E731
     for r, m in zip(REGS, DREGS):
         if skips and r in LIVE_REGS:
@@ -318,8 +407,9 @@ def check(row: dict, elf_path: Path, visits: list[int] | None, live: bool = Fals
     for c in caps:
         c["entry_ip"] = c["entry"] - PM_BASE
         t0 = time.monotonic()
+        vga = Vga(c, elf) if svc in VGA else None
         try:
-            x86 = original(c, st, {x - PM_BASE for x in stops})
+            x86 = original(c, st, {x - PM_BASE for x in stops}, vga)
         except (I.InterpError, I.Trap) as x:
             print(f"capture {c['entry']:05X} {c['visit']}: the original: {x}")
             bad += 1
@@ -329,7 +419,8 @@ def check(row: dict, elf_path: Path, visits: list[int] | None, live: bool = Fals
             tw = Twin(elf, st, c, irq, exits, stops)
             tw.run(c["label"])
             problems = [tw.problem] if tw.problem else compare(st, x86, tw, kept,
-                                                               live_skips(c, st) if live else frozenset())
+                                                               live_skips(c, st) if live else frozenset(),
+                                                               vga, elf)
             taken.update(tw.taken)
             mode = "every poll exit" if irq else "no poll exit"
             line += f"; twin, {mode}: {'ok' if not problems else 'FAIL ' + '; '.join(problems)}"
