@@ -198,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p and 0.27 s after 16l's load path (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -208,46 +208,6 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
   as a native twin (its box remapped per plane in `vga_planes`, an `annotations/hle.csv`
   row and its oracle), if the owner wants it; then the other menus' keys by the
   milestones' schedules, each priced the same way.
-- 16m, the c2p on the terrain's wide pixels (owner, 2026-12-01): the view's pixels are
-  wide on the shown pages (`tools/wide_pixels.py` over the reference's snapshots, MEASURED:
-  in the view's rows 12-165, columns 40-279, 96% of the 4-pixel groups are two pairs in
-  m05 and m11 with small pixels, and in m17 with large ones; one colour in 72-74% with
-  small pixels, 96% with large; no row repeats the one above; the menus' pictures, the
-  control, 38-41% paired). The HUD's one-pixel lines break the pairs, so a pair c2p
-  needs a check per group or per row. In the 16o image's demo flight (captures 9-13 of
-  `tools/perf_flight.py --after-open COMA.RLE --captures 25`) the c2p takes 5.3%, so a
-  pair c2p would save at most about half of that: to be taken with 16n's planar c2p
-  (below), not alone.
-- 16n, no chunky copies before the c2p (owner, 2026-12-01): the game draws the 3D view in
-  system memory, one byte a wide pixel, and (root, 0939Fh, 09435h) copy it to the VGA
-  window by `rep movsw` under map masks 0011b and 1100b, each byte two screen pixels in two
-  planes (DERIVED from the code); the platform then interleaves the four planes into its
-  320-wide chunky frame and gives that to the c2p. In the 16o image's demo flight (captures
-  9-13, MEASURED) the VGA model's stores take 17.4% (`rt_vga_string_c` 10.5%, `rt_vga_st8`
-  6.2%, `rt_vga_string` 0.7%) and its port writes about 4.7%, the planes to chunky
-  (`amiga386_field`) 7.8% and the c2p 5.3%. The planes now go to chunky by longs, a 4x4 byte
-  transpose in registers (the flight −3.2%), and a movs into the window takes its own
-  direct path in `entry386.s` (`rt_vga_string`; the flight −4.4%, the title −4.8%;
-  [feasibility](feasibility.md#the-steps-a-b)). After both (MEASURED, the transpose's
-  image): the planes to chunky 5.2%, the c2p 5.0%, `rt_vga_st8` 6.4%. A movs out of the
-  window (into memory in read mode 0, or the latched copy in write mode 1) takes a direct
-  form of the C path (`string_from_vga`; the load −16.0%, the flight −3.5%).
-  Two routes for the rest, to be priced against each other:
-  - the c2p from the game's own buffer, the planes kept only as far as the guest and the
-    lockstep read them; it covers the 3D view only;
-  - the planar c2p: the c2p reading the shown page's four planes itself, without the
-    chunky frame. X-Wing's `c2p_vga_030` reads its chunky VGA window in place (Kalms'
-    `c2p1x1_8_c5_030_2` with its source reversed); here a long of plane p holds four
-    pixels four apart, so a 32-pixel group is two longs of each plane in a fixed order,
-    which the swap stages' register pairs absorb as X-Wing's do its reversal (INFERRED).
-    The base is Kalms' unmodified `c2p1x1_8_c5_030_2` (AmigaXDev's kalms-c2p; this
-    port's guest RAM is not reversed), with X-Wing's run-of-rows wrapper and its
-    `tests/test_c2p_vga.py` adapted; the planes 64 KiB apart take an index register or
-    a 32-bit displacement in pass 1. Rows wrapping at 64 KiB and the border rows keep
-    today's path, the shadow its planes. Its prize: what remains of the planes-to-chunky pass and
-    the c2p's own read of the frame, on every shown row, not only the view's.
-  With 16m on the same rows: a view row with planes 0 and 1 equal and 2 and 3 equal (the
-  copy's map masks) is a wide-pixel row, for Kalms' `c2p2x1_8_c5_030`.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
-  flight); the title's retrace wait (17.9%, a wait the game makes); the planar c2p is in 16n.
+  flight); the title's retrace wait (17.9%, a wait the game makes).

@@ -439,6 +439,29 @@ same way), an extract as `move.w` and `lsr.w #8` about 4. Only the pairs would g
 rotating once around the operation, about 3 units each: 0.7% of the window, under the
 flight's 4.2% threshold.
 
+**16m and 16n's planar c2p** (measured, not kept). The c2p read the shown page's four
+planes itself, without the chunky frame: a 32-pixel group is two longs of each plane,
+loaded as the bytes 0 1 4 5 and 2 3 6 7 of the group's pixels, then a swap of 8 and a
+nibble merge put them in Kalms' `c2p1x1_8_c5_030_2` order for its swaps of 2 and 1
+(its rows equal the VGA model's, 195 of them, four plants caught). Each variant against its
+parent, two runs an arm (`tools/perf_meter.py`, MEASURED 2026-12-02): reading the planes,
+the flight +3.9% (310 → 322 ms) and the title +6.1%; reading the field task's shadow
+instead, the flight +3.1%; its scratch in BSS, aligned, +2.2%; recomputing each group
+from the planes against the movs-from-window image, the flight +3.9% and the title +7.5%.
+The profile says why (`tools/perf_flight.py`, captures 8-12, `tools/profile_report.py`):
+the planar c2p took 9.15% of the flight against the chunky c2p's 4.90%, while the planes
+to chunky (`amiga386_field`) fell only 4.87% → 2.32%. The chunky c2p is paced by its
+Chip stores (eight a group at about 31 cycle units each, its ALU work between them 0.1-2
+units: the 68030 runs it under the stores' wait), and the planar network's extra
+instructions (about 190 a group against 150) come before its first store, in the open.
+The view's pixels are wide on the shown pages (`tools/wide_pixels.py` over the reference's
+snapshots, MEASURED: in rows 12-165, columns 40-279, 96% of the 4-pixel groups are two
+pairs in m05, m11 and m17; the menus' pictures 38-41%; the HUD's one-pixel lines break
+them), but a pair c2p on them (16m, Kalms' `c2p2x1_8_c5_030`) saves only ALU work under
+the same stores, so it was not built; the c2p from the game's own buffer would save
+at most the planes-to-chunky transpose's 2.3% (DERIVED) and needs a check per row that the
+guest's copy left the planes as its buffer.
+
 ## Memory (open work 4b)
 
 | What | Result | Evidence |
