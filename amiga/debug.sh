@@ -6,8 +6,8 @@
 # a1200-030 (the minimum target model: 50 MHz 68030, both caches, cycle-exact) for
 # AMIGA_CPU unset or 68030, a1200-040 / a1200-060 for 68040 / 68060; AMIGA_SETUP names
 # another, and another AMIGA_CPU or AMIGA_SETUP=none boots the bare A1200 with that CPU.
-# EXTRA_ARGS beat the preset. COM_ARGS: the Shell
-# arguments. Without a fixture: interactive gdb; `continue` runs the program.
+# EXTRA_ARGS beat the preset. COM_ARGS: the Shell arguments; COM_DROP: a game file
+# left out. Without a fixture: interactive gdb; `continue` runs the program.
 # COM_WORKBENCH=DRAWER: an installed Comanche drawer (tools/test_release_installer.py
 # --keep) started by Workbench from its Comanche.info (SYS:WBStartup), instead of the
 # Shell, as X-Wing's XWING_WORKBENCH (eecf1ba): the drawer's data/ is the game directory
@@ -65,6 +65,9 @@ rsync -a --delete "$SOURCE/" "$DH1/"
 if [ -n "${COM_SEED_DIR:-}" ]; then
     for f in "$COM_SEED_DIR"/*; do [ -f "$f" ] && cp -p "$f" "$DH1/"; done
 fi
+# COM_DROP: a file of the game directory removed for the run (tests/amiga_stop386.py:
+# no COMANCHE.EXE).
+[ -n "${COM_DROP:-}" ] && rm -f "$DH1/$COM_DROP"
 # The program goes on the boot volume's C:, run by name as before (run.sh): the game
 # directory stays the guest's C:\COMANCHE entry for entry (its find-first scans
 # count the entries).

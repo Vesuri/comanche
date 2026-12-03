@@ -654,6 +654,8 @@ void amiga386_joystick(const int16_t axes[4], uint8_t buttons)
 }
 
 /* -- the run ------------------------------------------------------------------------- */
+static int guest_loaded;
+
 int amiga_guest_open(void)
 {
     DOSBase = (struct DosLibrary *)OpenLibrary((CONST_STRPTR)"dos.library", 39);
@@ -702,13 +704,28 @@ int amiga_guest_open(void)
     for (uint32_t y = 0; y < AMIGA_SCREEN_ROWS; ++y) {
         shadow_kind[y] = 0xffff;        /* the first frame converts every row */
     }
-    rt386_load(amiga386_guest);         /* reads COMANCHE.EXE; a failure stops loudly */
+    /* The loader reads COMANCHE.EXE, and a failure (none there, another file) stops
+     * loudly: its rt_stop unwinds through plat_exit, so it runs inside amiga_guest_call,
+     * before the takeover, and the stop returns its line and a failure to the Shell. */
+#ifdef PLANT_LOAD_OUTSIDE               /* tests/amiga_stop386.py --sabotage */
+    rt386_load(amiga386_guest);         /* plat_exit with no stack saved to unwind to */
+    guest_loaded = 1;
+#endif
+    if (amiga_guest_call(guest_stack + GUEST_STACK_BYTES) != -1) {
+        return 0;
+    }
+    guest_loaded = 1;
     return 1;
 }
 
-/* amiga_run.s's entry on the private stack; plat_exit unwinds to amiga_guest_call. */
+/* amiga_run.s's entry on the private stack; plat_exit unwinds to amiga_guest_call. The
+ * first call loads, the second runs. */
 void rt_run_guest(void)
 {
+    if (!guest_loaded) {
+        rt386_load(amiga386_guest);
+        return;
+    }
 #ifndef PLANT_EXIT
     rt386_start(amiga386_guest);        /* tests/amiga_smoke386_sabotage.py: returns at once */
 #endif

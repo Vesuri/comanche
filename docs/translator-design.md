@@ -373,7 +373,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   stop and the exit left (owner, 2026-11-30). The test reads Intuition's view and DMACONR
   after the hand-back; `make t-sab-amiga-stop386` plants the takeover's view
   (`PLANT_HANDBACK_VIEW`) and the DMA as found (`PLANT_HANDBACK_DMA`) and must see each
-  fail.
+  fail. A second run leaves `COMANCHE.EXE` out of the game directory (`debug.sh`'s
+  `COM_DROP`): the loader's stop must be logged before any takeover and the program
+  return 20 to the Shell. The loader runs inside `amiga_guest_call`, so its `plat_exit`
+  has the private stack to unwind to; called before it (`PLANT_LOAD_OUTSIDE`), the stop
+  unwound to no saved stack and crashed the machine (MEASURED: no return to the Shell).
 - `tests/amiga_live386.py` (`make t-amiga-live386`): the live image on the 68030 model
   (`amiga/Makefile` `live386`, `src/platform/amiga/live386.c`, a Shell program without a
   display). PIT channel 0 runs on CIA-B timer A, continuous, at the game's divisor scaled

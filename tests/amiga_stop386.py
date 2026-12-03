@@ -20,10 +20,16 @@ the state at Comanche's destructor, after the hand-back. The run passes when:
   view at the takeover, graphics had both off: 02D0h, MEASURED);
 - the program returns to the Shell (start.c's amiga_start_return after the destructor)
   with 20, a failure (src/main.cpp: WHDLoad's slave then says the game stopped).
+A second run leaves COMANCHE.EXE out of the game directory (debug.sh's COM_DROP) and passes
+when the loader's stop is logged ("COMANCHE.EXE not found"), before any takeover, and the
+program returns to the Shell with 20 (the loader runs inside amiga_guest_call, so its
+plat_exit has a stack to unwind to).
 --sabotage builds the image with each plant and must see it fail: PLANT_HANDBACK_VIEW (the
 hand-back loads the takeover's view, none, over the screen Intuition opened since) and
 PLANT_HANDBACK_DMA (the DMA channels as found): either left the grey screen a stop and
-the exit left; PLANT_STOP_RESULT (a stop taken for the game's own exit, returning 0).
+the exit left; PLANT_STOP_RESULT (a stop taken for the game's own exit, returning 0);
+PLANT_LOAD_OUTSIDE (the loader called outside amiga_guest_call, as before: the missing
+file's stop unwinds to no saved stack and the program never returns).
 """
 from __future__ import annotations
 
@@ -53,6 +59,9 @@ DISPLAY_DMA = 0x0320        # DMACONR: DMAEN, BPLEN, SPREN (the screen and its p
 PLANTS = {"HANDBACK_VIEW": ("the hand-back loads the takeover's view", "the OS's view"),
           "HANDBACK_DMA": ("the hand-back restores the DMA as found", "the display's DMA"),
           "STOP_RESULT": ("a stop returns as the game's own exit", "returned 0")}
+# The missing-file run's plant, and its bound: it stops within the boot's first seconds.
+MISSING_PLANTS = {"LOAD_OUTSIDE": ("the loader outside amiga_guest_call", "did not return")}
+MISSING_LIMIT = 300.0
 
 
 def fixture(out: Path) -> Path:
@@ -161,6 +170,65 @@ def run(image: Path, limit: float) -> tuple[int, str]:
     return 0, ""
 
 
+def run_missing(image: Path, limit: float) -> tuple[int, str]:
+    elf, exe = image.with_suffix(".elf"), image.with_suffix(".exe")
+    out = OUT.with_name("amiga-missing386")
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    gdb = out / "missing.gdb"
+    gdb.write_text("""set width 0
+break rt_stop
+commands
+  silent
+  printf "COM_MISSING_STOP %s\\n", *(char **)($sp+4)
+  continue
+end
+break Comanche::takeOver
+commands
+  silent
+  printf "COM_MISSING_TAKEOVER\\n"
+  continue
+end
+break amiga_start_return
+commands
+  silent
+  printf "COM_MISSING_EXIT result=%d\\n", result
+  quit 0
+end
+continue
+""")
+    env = dict(os.environ)
+    env.update(AMIGA_CPU="68030", COM_ELF=str(elf), COM_DROP="COMANCHE.EXE")
+    for k in ("AMIGA_SETUP", "FAST_KB", "FAST_MEMORY", "EXTRA_ARGS", "COM_ARGS"):
+        env.pop(k, None)
+    t0 = time.monotonic()
+    p = subprocess.Popen(["bash", str(AMIGA / "debug.sh"), "", str(gdb), str(exe)], cwd=AMIGA,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, env=env)
+    try:
+        log, _ = p.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["bash", "-c", '. ./env.sh >/dev/null && . "$FSUAE_COMMON" && '
+                        'fsuae_stop_previous'], cwd=AMIGA)
+        log, _ = p.communicate()
+    (out / "run.log").write_text(log)
+    stop = re.search(r'^COM_MISSING_STOP (.*)$', log, re.M)
+    result = re.search(r"^COM_MISSING_EXIT result=(-?\d+)", log, re.M)
+    if not stop or "COMANCHE.EXE not found" not in stop.group(1):
+        return 1, f"no stop for the missing COMANCHE.EXE; {out / 'run.log'}"
+    if not result:
+        return 1, (f"the program did not return to the Shell after the missing file's stop "
+                   f"in {time.monotonic() - t0:.0f} s; {out / 'run.log'}")
+    if "COM_MISSING_TAKEOVER" in log:
+        return 1, "the display was taken over before the missing file's stop"
+    if int(result.group(1)) != 20:
+        return 1, f"the program returned {result.group(1)} after the missing file, not 20"
+    print(f"68030 model run: {time.monotonic() - t0:.0f} s; no COMANCHE.EXE: "
+          f"{stop.group(1)!r}, no takeover, back to the Shell with 20")
+    return 0, ""
+
+
 def build(d: Path | None, flags: str) -> str | None:
     if d is None:
         cmd = ". amiga/env.sh >/dev/null && make -s gen386 && make -s -C amiga"
@@ -196,6 +264,19 @@ def main() -> int:
             print(f"plant {name} ({what}): {'caught' if caught else 'MISSED'}: {why[:200]}")
             if not caught:
                 missed.append(name)
+        for name, (what, expect) in MISSING_PLANTS.items():
+            d = REPO / "build/amiga-plant" / name.lower()
+            err = build(d, f"-DPLANT_{name}")
+            if err:
+                print(err)
+                print(f"plant {name}: the planted build failed")
+                missed.append(name)
+                continue
+            code, why = run_missing(d / "out/Comanche", MISSING_LIMIT)
+            caught = code != 0 and expect in why
+            print(f"plant {name} ({what}): {'caught' if caught else 'MISSED'}: {why[:200]}")
+            if not caught:
+                missed.append(name)
         print("SABOTAGE FAIL stop386: missed " + ", ".join(missed) if missed else "SABOTAGE PASS stop386")
         return 1 if missed else 0
     if not args.no_build:
@@ -205,6 +286,8 @@ def main() -> int:
             print("STOP386 FAIL: the build failed")
             return 1
     code, why = run(IMAGE, args.limit)
+    if not code:
+        code, why = run_missing(IMAGE, MISSING_LIMIT)
     print(f"STOP386 FAIL: {why}" if code else "STOP386 PASS")
     return code
 

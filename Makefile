@@ -45,7 +45,7 @@ help:
 	@echo 'make t-sab-amiga-live386 its planted live runtimes must each be caught'
 	@echo 'make amiga          the A1200 image -> amiga/out/Comanche.exe'
 	@echo 'make smoke          the image runs the game on the 68030 model; a frame equals the reference logo, a key and the joystick reach it'
-	@echo 'make t-amiga-stop386 a runtime stop raised mid-game hands the machine back (STOPAT); t-sab-amiga-stop386 its plant'
+	@echo 'make t-amiga-stop386 a runtime stop raised mid-game hands the machine back (STOPAT), a missing COMANCHE.EXE returns to the Shell; t-sab-amiga-stop386 its plant'
 	@echo 'make t-amiga-palette386 the pilot selector's palette shown with its picture, none half loaded; t-sab-amiga-palette386'
 	@echo 'make smoke-sabotage its planted images (stride, palette, exit, keys, sound, sprites, joystick) must each fail it'
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
