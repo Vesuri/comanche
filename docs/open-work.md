@@ -198,15 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
-- 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
-  menu and the others the keyed milestones reach, m07–m26) and make them faster. The
-  measure is a key's response on the test image (`tools/perf_keys.py`, the profile
-  `tools/perf_flight.py --keys --after-key`): the pilot selector's cursor down took 24.5
-  fields after 16p and 13.5 after the byte load's direct path, against the original's
-  20 ms, and 4 after the highlight's plane passes became native twins
-  ([feasibility](feasibility.md#the-steps-a-b)). Next: the other menus' keys by the
-  milestones' schedules, each priced the same way.
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages

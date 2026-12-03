@@ -435,6 +435,13 @@ routine's other code 0.4%. The response 13 → 4 fields to the present (0.26 →
 17 at 40 MHz, its plant), against the original's 20 ms. The meter now times the last
 present with changed rows before the menu waits again: at 40 MHz the cursor's present
 came two fields before the flip, outside the field before it that the meter accepted.
+The main menu after 16q (MEASURED 2026-12-03, `tools/perf_keys.py --keys
+1600:44,+300:4C,+300:4C,+300:44,+400:4D,+300:4D,+300:4C --measure 1,4,5,6 --wait 250`, two
+runs, the 16q test image: m08's Up, Up, Enter from the pilot selector, then down, down,
+up in the main menu): its cursor 5–6, 5–6 and 5 fields to the present (100–120 ms), the
+pilot selector's up 4–5 in the same runs. The owner closed 16l on these (2026-12-03): the
+other menus' changes came with the pilot selector's (the VGA model's byte load, the
+highlight's twins).
 
 **16d** (closed without a change). The byte swaps by use (`tools/profile_lowering.py
 --swaps`, the 16c image, MEASURED): 6.5% of the flight's window, each costly run a long
