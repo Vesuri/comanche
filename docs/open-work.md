@@ -198,29 +198,16 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms and after 16s's bank copies 269 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms and after 16t's map mask path 252 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 
-The next steps, in the owner's order (2026-12-03): 16t, 16x, 16u, 16v, 16w. They are
+The next steps, in the owner's order (2026-12-03): 16x, 16u, 16v, 16w. They are
 priced by the demo profile after 16q ([feasibility](feasibility.md#the-demo-profile-after-16q):
 the demo flight's first 794 fields, 12.8 fields or 256 ms a frame, MEASURED); each gain
 below is INFERRED until its A/B. Each step: its change, its fidelity gates and a new plant
 caught, then the meter against its parent's image (`tools/perf_meter.py`) and the profile
 window again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
 [feasibility](feasibility.md#the-steps-a-b) and the next step repriced on what it leaves.
-- 16t, the VGA port path: 5.0% of the window (5.4% after 16r and 16s), 81 `out dx, ax` a field at about 590 units
-  each, through `rt_out16`, `rt_out_c`, `port_out` and `vga_port_out` twice. They are
-  mostly the map mask's writes at (root, 09377h), (root, 0940Dh) and (root, 27168h).
-  INFERRED gain: about 4% of the flight, more in the loads and menus.
-  - 16t1: in `entry386.s`, a direct path for `rt_out16` and `rt_out8` to the sequencer
-    (3C4h/3C5h), the graphics controller (3CEh/3CFh) and the CRTC (3D4h/3D5h). It writes
-    the index and data into the model's registers itself. A map mask write takes 16c's
-    update of the mask alone. A register that changes the write path or the shown frame
-    (write mode, set/reset, function, bit mask, read map, memory mode; the CRTC's start,
-    offset and line compare) still takes the C path as now.
-  - 16t2: the gates: `make t-vga386` and its plants, with a new plant: a map mask write
-    lost on the direct path. Also `t-host386`, `t-amiga386` (the 68030 replay) and `smoke`.
-  - 16t3: the meter's four measures and the profile window.
-- 16x, the window's byte stores inline: 5.4% of the window, 316 `rt_vga_st8` calls a field
+- 16x, the window's byte stores inline: 5.4% of the window (4.8% after 16t), 316 `rt_vga_st8` calls a field
   at about 172 units, 133 each from the view's copy (root, 0929Bh) and the panel's scaler
   (root, 171AFh), each a call, a register save and the window and write-form checks in
   memory for one byte. INFERRED gain: 4–5% of the flight, the store at about 20–30 units.

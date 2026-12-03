@@ -245,6 +245,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   plane whole by longs, and a map-mask write updates only the mask
   (`tests/host386_sabotage.py`: `VGA_ST8`, `FAST_PLAIN`, `FAST_STRING`; write mode 1's
   latch form there is reached by no milestone since the movs from the window, so it has none).
+  An `out dx, ax` of the map mask (3C4h, index 2; 99% of the VGA port writes in flight,
+  MEASURED in the reference's port logs) sets the sequencer's index and mask, `w_mask`
+  and `vga_st_plain` in `entry386.s` itself (`rt_out16`, 16t, plant `OUT_MASK`; `MAP_MASK`
+  applies there too); every other port write takes `port_out`.
   A word store takes the same direct path (`rt_vga_st16`, plant `VGA_ST16`), and a single
   `stos` at a VGA site lowers as a VGA store and EDI's step, not a string op
   (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in

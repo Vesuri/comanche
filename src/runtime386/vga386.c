@@ -9,8 +9,13 @@
 
 uint8_t vga_planes[4][0x10000];
 uint8_t vga_dac[768];
-static uint8_t seq[8], gc[9], crtc[0x19], attr[0x15], misc = 0x63;
-static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_ff, dac_w, dac_r, dac_sub, dac_state, pel = 0xff;
+/* entry386.s's rt_out16 writes the map mask itself (16t): the sequencer's registers and
+ * index, w_mask, w_fast and text_mode are named for it. */
+uint8_t vga_seq[8], vga_seq_i;
+#define seq vga_seq
+#define seq_i vga_seq_i
+static uint8_t gc[9], crtc[0x19], attr[0x15], misc = 0x63;
+static uint8_t gc_i, crtc_i, attr_i, attr_ff, dac_w, dac_r, dac_sub, dac_state, pel = 0xff;
 uint8_t vga_latch[4];                  /* entry386.s's rt_vga_ld8 loads them too */
 #define latch vga_latch
 static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer 08h */
@@ -21,8 +26,12 @@ static uint8_t s3_lock;                 /* the S3 PLL unlock register, sequencer
  * rotate, ALU or bit mask: each enabled plane gets the byte. FAST_LATCH: write mode 1:
  * each enabled plane gets its latch. Read mode 0 unchained: the latches, then the read
  * map's plane. Any other setting takes the general path. */
-enum { FAST_NONE, FAST_PLAIN, FAST_LATCH };
-static uint8_t w_fast, w_mask, r_fast;
+enum { FAST_NONE, FAST_PLAIN, FAST_LATCH };   /* FAST_PLAIN is entry386.s's VGA_FAST_PLAIN */
+_Static_assert(FAST_PLAIN == 1, "entry386.s VGA_FAST_PLAIN");
+uint8_t vga_w_fast, vga_w_mask;
+#define w_fast vga_w_fast
+#define w_mask vga_w_mask
+static uint8_t r_fast;
 /* Step 16c: entry386.s's own direct path for a byte store (rt_vga_st8) reads the window's
  * bounds and vga_st_plain, the map mask while the form is FAST_PLAIN (0 otherwise: every
  * store takes the C path), and marks a shown change as mark() does. */
@@ -37,7 +46,8 @@ uint8_t vga_ld_plain;
 /* Text mode 3: the game sets it only on its way out to DOS, then prints through DOS and
  * exits (m19-exit, MEASURED), touching no VGA port or memory. The model has no text mode:
  * it maps no window, so any access stops, as any port access does. */
-static uint8_t text_mode;
+uint8_t vga_text_mode;
+#define text_mode vga_text_mode
 
 #ifdef RT_LIVE
 static void shown_update(void);

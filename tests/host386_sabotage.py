@@ -25,6 +25,8 @@ PLANTS = [
     ("CLOSE_COUNT", "the close's AL, the SFT reference count (dos386.c close_inherited)", "m02-logo", "ax ", []),
     ("IRQ_LATE", "an interrupt one poll visit late (replay386.c replay_irq)", "m02-logo", "", []),
     ("MAP_MASK", "the sequencer's map mask ignored (vga386.c vga_wr)", "m02-logo", "VRAM", []),
+    ("OUT_MASK", "a map mask write lost on rt_out16's own direct path (entry386.s rt_out16)", "m02-logo",
+     "VRAM", []),
     ("DAC", "a DAC entry cut to 5 bits (vga386.c)", "m02-logo", "DAC", []),
     ("NO_FLAG_MASK", "no stale FLAGS bits recorded (machine386.c flag_mask)", "m04-attract-external",
      "RAM", []),
