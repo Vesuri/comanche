@@ -24,7 +24,8 @@ The MemFree slave's low-water marks (Chip, Fast) are read from its $100 slot.
 --installed runs an installed Comanche drawer as it is (slave, data/Comanche, data).
 --setup a1200-030, a1200-040 and a1200-060 are AmigaXDev's shared presets of those
 names (fsuae_common.sh fsuae_setup: the CPU with its MMU, clock, cycle-exactness and
-data cache), on $FSUAE_MMU; --fast and --z3, when given, replace the preset's memory.
+data cache), on the native build ($FSUAE_ARM, fs-uae on PATH); --fast and --z3, when
+given, replace the preset's memory.
 On the 68040 and 68060 the report must show TC=8000 (translation on; AmigaXDev
 whdload-mmu.md). WHDLoad uses the 68030's MMU only with its MMU option (--whdload-mmu).
 --setup a1200 is a 68020 A1200 with 8 MiB of Fast RAM.
@@ -143,7 +144,7 @@ def main():
         f'CD DH1:\n{command} >DH0:result\n'
         'If WARN\nEcho failed >DH0:failed\nElse\nEcho passed >DH0:passed\nEndIf\n')
 
-    fsuae = os.environ.get('FSUAE_MMU' if mmu else 'FSUAE', 'fs-uae')
+    fsuae = os.environ.get('FSUAE', 'fs-uae')
     # Data-cache emulation needs the compatible core and, with directory drives, the
     # indirect UAE board (AmigaXDev headless-fsuae.md); otherwise FS-UAE drops it.
     # FS-UAE keeps an option's first occurrence: --fast and --z3 given here come before
