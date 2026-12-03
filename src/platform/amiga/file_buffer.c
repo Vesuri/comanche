@@ -9,14 +9,19 @@ static void copy(uint8_t *d, const uint8_t *s, uint32_t n)
 
 void file_buffer_open(struct file_buffer *b)
 {
-    b->start = b->fill = b->pos = 0;
+    b->start = b->fill = b->pos = b->ended = 0;
 }
 
 void file_buffer_close(struct file_buffer *b)
 {
     if (b->data) file_buffer_raw_free(b->data);
     b->data = 0;
-    b->start = b->fill = b->pos = 0;
+    b->start = b->fill = b->pos = b->ended = 0;
+}
+
+int file_buffer_ended(const struct file_buffer *b)
+{
+    return b->ended && b->pos == b->start + b->fill;
 }
 
 uint32_t file_buffer_take(struct file_buffer *b, void *dst, uint32_t n)
@@ -43,12 +48,15 @@ int32_t file_buffer_fill(struct file_buffer *b, int32_t f, uint8_t *dst, uint32_
             b->pos += (uint32_t)r;
             b->start = b->pos;
             b->fill = 0;
+            b->ended = (uint32_t)r < want;
             return (int32_t)(got + (uint32_t)r);
         }
         r = file_buffer_raw_read(f, b->data, FILE_BUFFER_BYTES);
         b->start = b->pos;
         b->fill = 0;
+        b->ended = 0;
         if (r < 0) return -1;
+        b->ended = (uint32_t)r < FILE_BUFFER_BYTES;
         if (r == 0) break;
         b->fill = (uint32_t)r;
         got += file_buffer_take(b, dst + got, want);
@@ -81,6 +89,7 @@ int32_t file_buffer_seek(struct file_buffer *b, int32_t f, int32_t offset, int32
     if (at < 0) return -1;
     b->pos = b->start = (uint32_t)at;
     b->fill = 0;
+    b->ended = 0;
     return at;
 }
 
@@ -92,13 +101,14 @@ int32_t file_buffer_sync(struct file_buffer *b, int32_t f)
     }
     b->start = b->pos;
     b->fill = 0;
+    b->ended = 0;
     return 0;
 }
 
 int32_t file_buffer_moved(struct file_buffer *b, int32_t f)
 {
     int32_t at = file_buffer_raw_seek(f, 0, 1);
-    b->fill = 0;
+    b->fill = 0;                    /* ended: cleared by the sync before the write */
     if (at < 0) return -1;
     b->pos = b->start = (uint32_t)at;
     return 0;

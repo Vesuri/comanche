@@ -10,8 +10,8 @@ fails (position unchanged) before the start or past the end, Write overwrites an
 extends at the real position. Every call through the buffer must give what the
 unbuffered call gives on a second memory file: the bytes, the counts, the
 positions, the failed seeks. Cases: the game's 512-byte stream over a 100,000-byte
-file (positive signal: 5 raw reads, not 196; the game's own reads are 8 KiB, the
-stream the strictest case); a seek back inside the buffer and to
+file (positive signal: 4 raw reads, not 196; the game's own reads are 8 KiB, the
+stream the strictest case); reads past the end (no raw call); a seek back inside the buffer and to
 its end (no raw call); a seek past either end; a read of at least the buffer's size
 (straight into the caller's memory); a write after buffered reads (at the game's
 position); a file grown by another handle seen after the drop; a failed refill;
@@ -78,6 +78,7 @@ class Lib:
         self.lib = lib
         lib.file_buffer_take.restype = C.c_uint32
         lib.file_buffer_take.argtypes = [C.c_void_p, C.c_void_p, C.c_uint32]
+        lib.file_buffer_ended.argtypes = [C.c_void_p]
         lib.file_buffer_fill.argtypes = [C.c_void_p, C.c_int32, C.c_void_p, C.c_uint32, C.c_uint32]
         lib.file_buffer_seek_held.argtypes = [C.c_void_p, C.c_int32, C.c_int32]
         lib.file_buffer_seek.argtypes = [C.c_void_p, C.c_int32, C.c_int32, C.c_int32]
@@ -104,7 +105,8 @@ class Lib:
 
 
 class FB(C.Structure):
-    _fields_ = [('data', C.c_void_p), ('start', C.c_uint32), ('fill', C.c_uint32), ('pos', C.c_uint32)]
+    _fields_ = [('data', C.c_void_p), ('start', C.c_uint32), ('fill', C.c_uint32), ('pos', C.c_uint32),
+                ('ended', C.c_uint32)]
 
 
 class Handle:
@@ -123,7 +125,7 @@ class Handle:
         out = (C.c_uint8 * max(n, 1))()
         got = self.lib.lib.file_buffer_take(C.byref(self.b), out, n)
         r = got
-        if got != n:
+        if got != n and not self.lib.lib.file_buffer_ended(C.byref(self.b)):
             r = self.lib.lib.file_buffer_fill(C.byref(self.b), self.f, out, got, n)
         return r, bytes(out[:max(r, 0)])
 
@@ -169,7 +171,7 @@ def checks(lib):
     rng = random.Random(29)
     L = Lib(lib)
     content = bytes(rng.randrange(256) for _ in range(100000))
-    # the game's 512-byte stream: same bytes, five raw reads (three full, the rest, the end)
+    # the game's 512-byte stream: same bytes, one raw read a buffer (the last one short)
     L.load(0, content)
     h = Handle(L, 0, 0)
     before = L.raw_reads.value
@@ -179,7 +181,21 @@ def checks(lib):
         got += d
     reads = L.raw_reads.value - before
     assert got == content, 'the 512-byte stream'
-    assert reads == 5, f'the 512-byte stream took {reads} raw reads, not 5'
+    want = -(-len(content) // BYTES)
+    assert reads == want, f'the 512-byte stream took {reads} raw reads, not {want}'
+    # past the end: 0 bytes, no raw call, after a buffered and after a direct read
+    before = L.calls()
+    for _ in range(50):
+        r, d = h.read(512)
+        assert (r, d) == (0, b''), f'a read past the end returned {r}'
+    assert h.seek(0, 1) == len(content), 'the position past the end'
+    assert L.calls() == before, 'a read past the end reached the file'
+    same(h, seek=(len(content) - 2 * BYTES, 0))
+    same(h, n=2 * BYTES + 7)
+    before = L.calls()
+    assert h.read(512) == (0, b''), 'a read past the end after a direct read'
+    assert L.calls() == before, 'a read past the end after a direct read reached the file'
+    assert h.read_raw(512) == (0, b''), 'the twin not at the end'
     h.close()
     # seeks inside the buffer: no raw call; past either end: fail, position kept
     h = Handle(L, 0, 0)
@@ -283,11 +299,17 @@ def main():
               'large-direct': ('want >= FILE_BUFFER_BYTES || !b->data', '!b->data'),
               'small-direct': ('want >= FILE_BUFFER_BYTES || !b->data', 'want >= 512 || !b->data'),
               'take-offset': ('b->data + (b->pos - b->start)', 'b->data'),
-              'error-count': ('        if (r < 0) return -1;\n        if (r == 0) break;',
-                              '        if (r < 0) break;\n        if (r == 0) break;'),
+              'error-count': ('        if (r < 0) return -1;\n        b->ended',
+                              '        if (r < 0) break;\n        b->ended'),
               'moved': ('    b->pos = b->start = (uint32_t)at;\n    return 0;', '    return 0;'),
-              'end-keeps': ('    b->pos = b->start = (uint32_t)at;\n    b->fill = 0;',
-                            '    b->pos = (uint32_t)at;')}
+              'end-keeps': ('    b->pos = b->start = (uint32_t)at;\n    b->fill = 0;\n    b->ended = 0;\n    return at;',
+                            '    b->pos = (uint32_t)at;\n    b->ended = 0;\n    return at;'),
+              'ended-full': ('b->ended = (uint32_t)r < FILE_BUFFER_BYTES;', 'b->ended = 1;'),
+              'ended-never': ('b->ended = (uint32_t)r < FILE_BUFFER_BYTES;', 'b->ended = 0;'),
+              'ended-direct': ('b->ended = (uint32_t)r < want;', 'b->ended = 1;'),
+              'ended-sync': ('    b->fill = 0;\n    b->ended = 0;\n    return 0;\n}\n\nint32_t file_buffer_moved',
+                             '    b->fill = 0;\n    return 0;\n}\n\nint32_t file_buffer_moved'),
+              'ended-seek': ('    b->fill = 0;\n    b->ended = 0;\n    return at;', '    b->fill = 0;\n    return at;')}
     cases = plants.items() if '--sabotage' in sys.argv else [('normal', None)]
     missed = []
     (ROOT / 'tmp').mkdir(exist_ok=True)

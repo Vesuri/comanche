@@ -547,13 +547,20 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     read-ahead per handle (`src/platform/amiga/file_buffer.c`, X-Wing's): the game reads
     8 KiB at a time (MEASURED: 253 of the 291 DOS reads to m10-mission-start in its map
     run are 2000h bytes; 11 are 64,000, read straight into the guest's memory), so a load
-    opens a window every fourth read. A read or seek inside the buffered span runs with no
-    window; a seek outside it, the roster's creation and its writes drop the buffers, so
-    DOS's results stay those of the unbuffered calls. `make t-file-buffer` checks it
-    against a memory file with dos.library's semantics (a 512-byte stream in 5 raw reads,
-    not 196; seeks at the buffer's edges and past the file's ends; large reads; writes; a
+    opens a window every fourth read. The size is the knee of X-Wing's read-ahead sweep over
+    the map runs' own file calls (MEASURED, I/O windows for reads to m10-mission-start:
+    291 unbuffered, 270 at 8 KiB, 148 at 16, 89 at 32, 60 at 64; owner, 2026-12-03; X-Wing
+    chose 8 KiB for its 512-byte reads). A read or seek inside the buffered span runs with
+    no window, and so does a read at the file's end once a raw read came back short; a
+    seek outside the span, the roster's creation and its writes drop the buffers and that
+    mark, so DOS's results stay those of the unbuffered calls. A window that closes with
+    its sound interrupt caused but not dispatched takes it off Exec's queue (`endIO`), or
+    the next window's `Cause` would link it twice. `make t-file-buffer` checks the
+    read-ahead against a memory file with dos.library's semantics (a 512-byte stream in 4
+    raw reads, not 196; reads past the end after a buffered and a direct read, with no raw
+    call; seeks at the buffer's edges and past the file's ends; large reads; writes; a
     file grown through another handle; a failed refill; 20,000 random operations), and
-    `make t-sab-file-buffer` plants eleven faults.
+    `make t-sab-file-buffer` plants sixteen faults.
   - On the 68030 model `make smoke` needs OPL key-ons, at least 100 re-hoster fields and
     FM restarts, and at least two DSP blocks read, a channel's voice started and a bank
     copied (MEASURED, Enter at field 700 in the title's flight: 127 key-ons, 842 re-hoster

@@ -127,8 +127,8 @@ int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
     }
     struct file_buffer *b = &file_buffers[handle];
     uint32_t got = file_buffer_take(b, buffer, length);
-    if (got == length) {
-        return (int32_t)got;            /* held: no window */
+    if (got == length || file_buffer_ended(b)) {
+        return (int32_t)got;            /* held, or at the end the last read found: no window */
     }
     amiga_io_begin();
     int32_t n = file_buffer_fill(b, (int32_t)files[handle], (uint8_t *)buffer, got, length);
