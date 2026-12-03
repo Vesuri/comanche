@@ -243,6 +243,38 @@ reads 3.8%; a wait, not work), generated code 18.7% (the ray loop 15.2%).
 
 The step 12 figures above are of the 2026-11-27 image; these are of the 0.1 image.
 
+## The demo profile after 16q
+
+**Instrument.** `tools/perf_flight.py OUT --after-open DEMO1.SC --captures 8` on the release
+image of `6f68ac3` (`amiga/out/Comanche-release.exe` with `build/amiga-release/out/Comanche.elf`),
+on the same machine: eight consecutive 100-field profiles from the first page flip after
+the game opens `DEMO1.SCR`, fields 1,140–1,940 (794 fields recorded). Shares are of the
+window's cycle units (801.0M, about one a 68030 cycle: 1.01M a field), from the
+captures' summaries by `tools/profile_report.py` and `tools/profile_lowering.py`; the
+splits below sum each summary's per-PC cycles and counts over ranges of the ELF's symbols
+and labels, and count the calls at the generated code's `jsr` sites (the method in the
+commit). Every figure MEASURED, 2026-12-03.
+
+**The window.** 62 flips: 12.8 fields (256 ms) a frame. Captures 0–3, the cockpit, 6–7
+flips each; capture 4 the first view switch (two opens, 4 flips); captures 5–7, the external
+view, 10–11 each. The runtime and platform take 66.5% (the native twins included), generated
+code 25.1% (its lowering classes: the guest's operations 19.8%, byte swaps 1.7%, the flags
+image 1.5%, poll checks 1.3%), the c2p 5.7%, interrupt transitions 2.2%.
+
+| Where | Share | Per unit |
+|---|---|---|
+| the terrain twin (`hle_terrain`): its column draws besides their rows | 11.3% | 8,500 draws a frame, about 172 units each (the call, the register save, the stub's address by `mulu`, its displacement's byte swap, the pushed return address) |
+| its map steps, the left and right halves | 8.6%, 7.6% | 35,000 steps a frame, about 60 units each (the index built in ten instructions, `TR_IDX`) |
+| its rows, the slice ends, the set-up | 4.6%, 1.4%, 0.7% | 29,000 rows a frame, about 20 units each |
+| the sky, (root, 18AC0h): its column loop (root, 18B03h)–(root, 18E0Dh) | 7.2% | 192 columns a frame, 150 rows each unrolled as `dec ch; lodsb; mov [edx], al`, about 32 units a row (its bit fields 2.0% of the window) |
+| the planes to chunky (`amiga386_field`) and the c2p | 6.7%, 5.7% | |
+| the depth sort, (root, 26411h)–(root, 2645Ah) | 5.4% | a selection sort of the 130 indices at DS:1FCBCh by the longs at DS:20AF4h, 1.4 sorts a frame: 11,766 compares a frame, each two indexed long loads with their byte swaps (1.0% of the window) and a poll check (0.6%) |
+| byte stores into the VGA window (`rt_vga_st8`) | 5.4% | 316 a field at about 172 units, 133 each from the view's copy (root, 0929Bh) and the panel's scaler (root, 171AFh) |
+| VGA port writes (`rt_out16`, `rt_out_c`, `port_out`, `vga_port_out`) | 5.0% | 81 `out dx, ax` a field at about 590 units each (78, 46, 173, and 155 twice: the index, then the data), the map mask's at (root, 09377h) and (root, 0940Dh) 26 a field each, (root, 27168h) 9 |
+| the flip's retrace wait, (root, 17482h): 3DAh read through `rt_in8`, `port_in`, `vga_port_in`, `vga_status_at`, `plat_now` | about 4% | 283 reads a flip at about 1,500 units: a wait the game makes |
+| the sound banks' copy to Chip RAM (`pcm386.c`) | 2.2% | all in captures 0 (459,360 bytes, 15.0% of the capture: about 15 fields) and 5 (74,580 bytes), about 33 units a byte, byte stores into Chip RAM; INFERRED from the sizes, SND1 once and SPEAK1 twice in capture 0 and SND1 after the switch's opens (a bank is copied again at its next play after any file open) |
+| VGA string ops and word stores (`rt_vga_string`, `rt_vga_st16`) | 1.7%, 0.9% | 55 and 51 a field |
+
 ## The meter (step 16a)
 
 **Instrument.** `tools/perf_meter.py OUT --arm NAME EXE ELF ...` runs each arm twice side by

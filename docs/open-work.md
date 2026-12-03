@@ -199,6 +199,88 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
 the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
+
+The next steps, in the owner's order (2026-12-03): 16r, 16s, 16t, 16u, 16v, 16w. They are
+priced by the demo profile after 16q ([feasibility](feasibility.md#the-demo-profile-after-16q):
+the demo flight's first 794 fields, 12.8 fields or 256 ms a frame, MEASURED); each gain
+below is INFERRED until its A/B. Each step: its change, its fidelity gates and a new plant
+caught, then the meter against its parent's image (`tools/perf_meter.py`) and the profile
+window again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
+[feasibility](feasibility.md#the-steps-a-b) and the next step repriced on what it leaves.
+- 16r, the terrain twin's column draws (`src/hle386/terrain.s` `.draw`): 11.3% of the
+  window besides their rows, 8,500 draws a frame at about 172 cycle units. INFERRED gain:
+  5–7% of the flight.
+  - 16r1: at the march's start ((root, 0F1F3h), entry 0) and at each entry after an exit
+    (the interrupts' handlers run guest code between), decode the 192 stubs at (root,
+    0C7E0h) once into a native table: each stub's colour displacement in host order, its
+    column, its roll and its pushed return address, the `TR_LONG` layout resolved.
+  - 16r2: the draw inline in the two halves' loops: the stub by table instead of `mulu`
+    and its reads, no `movem` or `bsr`, the row setup and the return address's store as
+    now.
+  - 16r3: the gates: `make t-hle386` (the boundary oracle over the terrain's captures)
+    and `t-host386`; `t-sab-hle386` with `TWIN_TERRAIN` and a new plant: the table
+    decoded at the first march only, which the stubs' new rolls in later frames must catch.
+  - 16r4: the meter's flight measure against the parent's image, and the profile window.
+- 16s, the sound banks: 2.2% of the window, all as a stall at the demo's start (459,360
+  bytes, about 15 fields) and after its view switch (74,580 bytes), byte stores into Chip
+  RAM at about 33 units a byte. A bank is copied again at its next play after any file
+  open (`pcm386.c` `pcm386_opened`).
+  - 16s1: measure each copy's bank, size and the file opened before it over the demo's
+    start (a gdb count of `copy` and `plat_open`), and whether the tables at DS:19F28h
+    already point at a bank when the game reads that bank's file.
+  - 16s2: invalidate a bank's copy only when a DOS read writes into the bank's bytes in
+    guest RAM (`plat_read`'s destination), not at every open.
+  - 16s3: convert a read that lands in a known bank into its Chip copy as part of the read;
+    otherwise convert at the bank's first play, as now. Both use longword stores (`xor`
+    80808080h) to the bank's long-aligned Chip bytes.
+  - 16s4: a check at each play that the bank's Chip bytes equal its guest bytes with each
+    byte's top bit flipped (`tests/amiga_smoke386.py`'s audio fixture), with two plants:
+    a read into a bank that leaves the old copy, and a byte left unconverted. Also
+    `make t-pcm` and its plants, `smoke` and `smoke-sabotage`.
+  - 16s5: the meter's load and switch measures, and the profile window's captures 0 and 5.
+- 16t, the VGA port path: 5.0% of the window, 81 `out dx, ax` a field at about 590 units
+  each, through `rt_out16`, `rt_out_c`, `port_out` and `vga_port_out` twice. They are
+  mostly the map mask's writes at (root, 09377h), (root, 0940Dh) and (root, 27168h).
+  INFERRED gain: about 4% of the flight, more in the loads and menus.
+  - 16t1: in `entry386.s`, a direct path for `rt_out16` and `rt_out8` to the sequencer
+    (3C4h/3C5h), the graphics controller (3CEh/3CFh) and the CRTC (3D4h/3D5h). It writes
+    the index and data into the model's registers itself. A map mask write takes 16c's
+    update of the mask alone. A register that changes the write path or the shown frame
+    (write mode, set/reset, function, bit mask, read map, memory mode; the CRTC's start,
+    offset and line compare) still takes the C path as now.
+  - 16t2: the gates: `make t-vga386` and its plants, with a new plant: a map mask write
+    lost on the direct path. Also `t-host386`, `t-amiga386` (the 68030 replay) and `smoke`.
+  - 16t3: the meter's four measures and the profile window.
+- 16u, the sky's native twin: (root, 18AC0h), its column loop at (root,
+  18B03h)–(root, 18E0Dh). It takes 7.2% of the window: 192 columns a frame of 150 rows
+  each, unrolled as `dec ch; lodsb; mov [edx], al`, at about 32 units a row. INFERRED
+  gain: about 5% of the flight.
+  - 16u1: an `annotations/hle.csv` row: its reason, this profile; its oracle, the
+    original's state at the routine's return (`tests/hle386.py`, captures in
+    m04-attract-external and a cockpit milestone).
+  - 16u2: the twin (`src/hle386`). For each column: the first row from the table at (root,
+    3CE20h) indexed by EDI, then the rows by one stride down the 64K with CH's wrap, and
+    the source's wrap at EBP. It leaves at the column loop's poll points as the other twins
+    do, with every register and flag as the original's at its exits.
+  - 16u3: the gates: `make t-hle386`, `t-host386`, and `t-sab-hle386` with a plant of
+    one row short.
+  - 16u4: the meter's flight measure and the profile window.
+- 16v, the depth sort's native twin: (root, 26411h)–(root, 2645Ah). It takes 5.4% of
+  the window: a selection sort of the 130 indices at DS:1FCBCh by the longs at DS:20AF4h,
+  1.4 sorts and 11,766 compares a frame, each compare two indexed long loads with their
+  byte swaps. INFERRED gain: about 4% of the flight.
+  - 16v1: an `annotations/hle.csv` row, the oracle as 16u1's.
+  - 16v2: the twin, with the original's order (its strict `jl`: of equal keys, the first
+    found stays), its swaps and its poll points.
+  - 16v3: the gates as 16u3's, with a plant that orders equal keys the other way.
+  - 16v4: the meter's flight measure and the profile window.
+- 16w, the terrain twin's map steps: 16.2% of the window, 35,000 steps a frame at about 60
+  units. INFERRED gain: 2–3% of the flight.
+  - 16w1: build the map index (`TR_IDX`, ten instructions) from extracts of the two
+    positions' top ten bits. 16e measured such an extract at about 4–5 units. Keep the
+    positions in registers so that the index needs no moves.
+  - 16w2: the gates as 16r3's.
+  - 16w3: the meter's flight measure and the profile window.
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages
@@ -213,5 +295,7 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
   55.5). Both leave the unchanged-row compare (9.3% of the title); marks from the VGA
   model's writes would replace it. The flight changes every row and gains nothing.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
-  1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
-  flight); the title's retrace wait (17.9%, a wait the game makes).
+  1.8% of the flight, 3.5% of the load, below every item above); the sound's synthesis and
+  channels (2.2% of the 0.1 image's flight); the title's retrace wait (17.9%, a wait the
+  game makes) and the flight's at the flip (root, 17482h) (about 4% after 16q, 283 reads
+  of 3DAh a flip).
