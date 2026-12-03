@@ -5,7 +5,7 @@ release, translated offline to 68020 assembly with X-Wing's translator, runtime 
 harness (`docs/design.md`, `docs/upstream.md`). Current state: steps 1–12 and 14 of the plan
 (`docs/port-plan.md`) are done, step 13 is in progress, step 15's 0.1 alpha package
 is published (`make release`, `make publish`, `docs/release.md`), and step 16 (speed) has
-its profile, plan and meter, 16b's dispatch tables, 16h's and 16j's native twins (the remap's pass included), 16p's view switch, 16l's menu changes (the highlight's twins included), 16o's digital channels on Paula, 16n's display changes (16m's and 16n's c2p routes measured, not kept) 16q's frames shown at the first field and 16r's terrain draws by table (`docs/feasibility.md`, `docs/open-work.md`). The disks are inventoried (`make inspect`). The patched
+its profile, plan and meter, 16b's dispatch tables, 16h's and 16j's native twins (the remap's pass included), 16p's view switch, 16l's menu changes (the highlight's twins included), 16o's digital channels on Paula, 16n's display changes (16m's and 16n's c2p routes measured, not kept) 16q's frames shown at the first field, 16r's terrain draws by table and 16s's sound bank copies (`docs/feasibility.md`, `docs/open-work.md`). The disks are inventoried (`make inspect`). The patched
 reference DOSBox-X builds (`make dos-emulator`), and the original installs, configures and
 runs under it (`make dos-install`, `dos-configure`, `dos-play`). The game is 32-bit
 protected-mode code behind a home-grown DOS extender (MEASURED by census and trace); the

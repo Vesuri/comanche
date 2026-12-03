@@ -9,10 +9,21 @@
  * each sample's offset from the bank; a sample is its length word (the end of its bytes,
  * counted from the sample), its step word, its unsigned 8-bit bytes from offset 4. SND1
  * (7 samples, 74,610 bytes), SPEAK1 (15, 192,451) and SPEAK0 (2, 20,052) in flight. A
- * bank is copied whole at the first play from it, each sample from an even Chip address,
- * signed; a copy is kept until a file opens (the game loads banks by file), after which
- * the bank is copied again at its next play, in place when its layout is unchanged. A
- * sample in none of the three banks is a loud stop. */
+ * bank is copied whole at the first play from it, each sample from a long-aligned Chip
+ * address, signed, a longword at a time; a copy is kept until a file opens, after which
+ * the bank is copied again at its next play, in place when its layout is unchanged. The
+ * game reads a bank's file (SND1.RLE, SPEAK1.RLE) through its own buffer and decodes it
+ * into the bank with its own code (MEASURED, open work 16s: no DOS read lands in a bank),
+ * so an open, not a read, is what may change a bank. A bank goes into the first gap of
+ * the Chip pool that holds it; when none does, the copies of banks the tables no longer
+ * point to are dropped first (the title's SND1 when the demo loads its own, MEASURED),
+ * and every copy only when that is not enough; either restarts the channels from the
+ * copies left. A sample in none of the three banks is a loud stop.
+ *
+ * PCM386_CHECK (tests/amiga_pcm386.py): at each play the sample's Chip bytes are compared
+ * with its guest bytes, each byte's top bit flipped; a difference is a loud stop. At the
+ * open of CONSOL5S (the demo's view switch) the first byte of every sample of every bank
+ * copied is flipped in guest RAM, as a load into the bank would change it. */
 #include <stdint.h>
 #include "rt386.h"
 #include "state386.h"
@@ -42,25 +53,49 @@ struct bank {
 };
 
 static int8_t *pool;
-static uint32_t pool_bytes, pool_used, pool_gen, open_gen;
+static uint32_t pool_bytes, pool_gen, open_gen;
 static struct bank banks[BANKS];
 static uint16_t nbanks;
 static uint32_t ds;                 /* the DS base, linear, at the block */
 
-volatile uint32_t pcm386_copies, pcm386_copied;   /* diagnostics: banks copied, their bytes */
+/* diagnostics: banks copied, their bytes, stale banks dropped, the pool dropped whole */
+volatile uint32_t pcm386_copies, pcm386_copied, pcm386_evicted, pcm386_drops;
+#ifdef PCM386_CHECK
+volatile uint32_t pcm386_checked;   /* plays checked */
+#endif
 
 void pcm386_pool(int8_t *chip, uint32_t bytes)
 {
     pool = chip;
     pool_bytes = bytes;
-    pool_used = 0;
     nbanks = 0;
 }
 
+#ifdef PCM386_CHECK
+volatile uint32_t pcm386_flipped;   /* the banks' samples flipped at the CONSOL5S open */
+#endif
+
 /* plat_open: the banks may be loaded again. */
-void pcm386_opened(void)
+void pcm386_opened(const char *path)
 {
+#ifndef PLANT_PCM_OPEN
     ++open_gen;
+#endif
+#ifdef PCM386_CHECK
+    /* as a load into each bank would: the first byte of every sample changed in guest RAM */
+    static const char at[] = "CONSOL5S";
+    uint16_t n = 0;
+    while (n < 8 && path[n] == at[n]) ++n;
+    if (n == 8 && !pcm386_flipped) {
+        for (uint16_t k = 0; k < nbanks; ++k)
+            for (uint16_t i = 0; i < banks[k].count; ++i) {
+                rt_guest[ds + banks[k].table + banks[k].off[i] + PCM_HEADER] ^= 0xff;
+                ++pcm386_flipped;
+            }
+    }
+#else
+    (void)path;
+#endif
 }
 
 static uint32_t at32(uint32_t off)
@@ -82,6 +117,34 @@ static uint32_t even_bytes(uint32_t lim)
     return lim > PCM_HEADER + 1 ? (lim - PCM_HEADER) & ~1u : 0;
 }
 
+/* A sample's Chip bytes: its even bytes, to a long boundary. */
+static uint32_t chip_bytes(uint32_t lim)
+{
+    return (even_bytes(lim) + 3) & ~3u;
+}
+
+/* N bytes (even) from guest RAM to long-aligned Chip RAM, each byte's top bit flipped:
+ * unsigned to signed. The guest bytes may be at any address (the 68020's longword reads). */
+static void convert(int8_t *chip, const uint8_t *src, uint32_t n)
+{
+    uint32_t *d = (uint32_t *)(void *)chip;
+#ifndef PLANT_PCM_CONVERT
+    const uint32_t flip = 0x80808080u;
+#else
+    const uint32_t flip = 0x80808000u;  /* tests/amiga_pcm386.py: a byte left unconverted */
+#endif
+    for (uint32_t k = n >> 2; k; --k) {
+        uint32_t v;
+        __asm__ ("move.l (%1)+,%0" : "=d"(v), "+a"(src) : "m"(*(const uint8_t (*)[4])src));
+        *d++ = v ^ flip;
+    }
+    if (n & 2) {
+        int8_t *t = (int8_t *)d;
+        t[0] = (int8_t)(src[0] ^ 0x80);
+        t[1] = (int8_t)(src[1] ^ 0x80);
+    }
+}
+
 /* Copies the bank's samples to its Chip bytes, signed. */
 static void copy(struct bank *b)
 {
@@ -91,11 +154,54 @@ static void copy(struct bank *b)
         int8_t *dst = b->chip[i];
         if (ds + b->table + b->off[i] + PCM_HEADER + n > GUEST_BYTES)
             rt_stop("a sound bank's sample past guest RAM (bank, sample)", b->table, i);
-        for (uint32_t k = 0; k < n; ++k) dst[k] = (int8_t)(src[k] ^ 0x80);
+        convert(dst, src, n);
         pcm386_copied += n;
     }
     b->gen = open_gen;
     ++pcm386_copies;
+}
+
+/* The start of the first gap of the pool that holds SIZE bytes, past every copy: -1 if none. */
+static int32_t gap(uint32_t size)
+{
+#ifdef PLANT_PCM_GAP
+    return size <= pool_bytes ? 0 : -1; /* tests/amiga_pcm386.py: over the copies there */
+#endif
+    uint32_t at = 0;
+    for (;;) {
+        uint32_t moved = at;
+        for (uint16_t k = 0; k < nbanks; ++k) {
+            uint32_t s = (uint32_t)(banks[k].at - pool), e = s + banks[k].size;
+            if (at < e && s < at + size) moved = e;
+        }
+        if (moved == at) return at + size <= pool_bytes ? (int32_t)at : -1;
+        at = moved;
+    }
+}
+
+/* Drops the copies of the banks the tables no longer point to (or whose header changed):
+ * how many. */
+static uint16_t evict(void)
+{
+    uint32_t tables[3];
+    for (uint16_t t = 0; t < 3; ++t) tables[t] = at32(TABLES + 4u * t);
+    uint16_t kept = 0;
+    for (uint16_t k = 0; k < nbanks; ++k) {
+        struct bank *b = &banks[k];
+        int live = 0;
+#ifndef PLANT_PCM_EVICT
+        for (uint16_t t = 0; t < 3; ++t)
+            live |= b->table && b->table == tables[t] && ds + b->table <= GUEST_BYTES - 4 && at32(b->table) == b->head;
+#else
+        live = 1;                       /* tests/amiga_pcm386.py: every copy taken as live */
+        (void)tables;
+#endif
+        if (live) banks[kept++] = *b;
+    }
+    uint16_t gone = (uint16_t)(nbanks - kept);
+    nbanks = kept;
+    pcm386_evicted += gone;
+    return gone;
 }
 
 static int resolve(uint32_t base, uint32_t lim, struct pcm_sample *out, uint32_t *gen)
@@ -117,7 +223,7 @@ static int resolve(uint32_t base, uint32_t lim, struct pcm_sample *out, uint32_t
         for (uint16_t k = 0; k < count; ++k) {
             off[k] = at32(table + 4u + 4u * k);
             lims[k] = at16(table + off[k]);
-            size += even_bytes(lims[k]);
+            size += chip_bytes(lims[k]);
         }
         if (b && b->gen != open_gen) {
             int same = 1;
@@ -128,33 +234,47 @@ static int resolve(uint32_t base, uint32_t lim, struct pcm_sample *out, uint32_t
         }
         if (!b) {
             if (size > pool_bytes) rt_stop("a sound bank larger than the Chip pool (bank, bytes)", table, size);
-            if (pool_used + size > pool_bytes || nbanks == BANKS) {
-                /* the pool full: every copy dropped, the channels restarted from new ones */
-                nbanks = 0;
-                pool_used = 0;
+            int32_t at = nbanks < BANKS ? gap(size) : -1;
+            if (at < 0 && evict()) {
+                /* stale copies dropped: the channels restarted from the copies left */
                 ++pool_gen;
                 *gen = pool_gen;
+                at = nbanks < BANKS ? gap(size) : -1;
+            }
+            if (at < 0) {
+                /* still full: every copy dropped, the channels restarted from new ones */
+                nbanks = 0;
+                ++pcm386_drops;
+                ++pool_gen;
+                *gen = pool_gen;
+                at = 0;
             }
             b = &banks[nbanks++];
             b->table = table;
             b->head = head;
             b->count = count;
-            b->at = pool + pool_used;
+            b->at = pool + at;
             b->size = size;
             int8_t *p = b->at;
             for (uint16_t k = 0; k < count; ++k) {
                 b->off[k] = off[k];
                 b->lim[k] = lims[k];
                 b->chip[k] = p;
-                p += even_bytes(lims[k]);
+                p += chip_bytes(lims[k]);
             }
-            pool_used += size;
             copy(b);
             if (*gen != pool_gen) return 0;
         }
         if (b->lim[i] != lim) rt_stop("a sample's length not its bank's (sample, length)", base, lim);
         out->pcm = b->chip[i];
         out->bytes = even_bytes(lim);
+#ifdef PCM386_CHECK
+        const uint8_t *g = rt_guest + ds + table + b->off[i] + PCM_HEADER;
+        for (uint32_t k = 0; k < out->bytes; ++k)
+            if ((uint8_t)out->pcm[k] != (uint8_t)(g[k] ^ 0x80))
+                rt_stop("a sample's Chip bytes not its guest bytes (DS offset, byte)", base, k);
+        ++pcm386_checked;
+#endif
         return out->bytes >= 2;
     }
     rt_stop("a sample in none of the sound driver's banks (DS offset, length)", base, lim);

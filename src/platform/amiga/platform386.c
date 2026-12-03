@@ -60,7 +60,7 @@ uint8_t *amiga386_guest = 0;
 int32_t amiga_guest_call(void *stack_top);  /* amiga_run.s */
 
 /* -- the game's files ---------------------------------------------------------------- */
-void pcm386_opened(void);               /* pcm386.c: the sound banks may load again */
+void pcm386_opened(const char *path);   /* pcm386.c: the sound banks may load again */
 
 /* Each handle's reads go through a read-ahead (file_buffer.h): a read or seek it holds
  * runs with no I/O window, so a load opens a window a buffer, not a read. */
@@ -106,7 +106,7 @@ int32_t plat_open(const char *path, int32_t mode)
     if (mode != 0) {
         return -1;                      /* the 386 runtime opens for reading only */
     }
-    pcm386_opened();
+    pcm386_opened(path);
     int32_t handle = -1;
     amiga_io_begin();
     for (int32_t h = 1; h < MAX_FILES; ++h) {

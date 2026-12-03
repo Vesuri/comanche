@@ -526,8 +526,14 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     banks (the dwords at DS:19F28h, 19F2Ch, 19F30h; MEASURED in the reference snapshots:
     in flight SND1, SPEAK1 and SPEAK0, 287,113 bytes). `src/platform/amiga/pcm386.c`
     copies a bank to a 320 KiB Chip pool at the first play from it, each sample signed
-    from an even address, and copies it again at its next play after a file opens; a
-    sample in no bank stops. At each DSP block (`plat_sb_block`, before the handler calls
+    from a long-aligned address a longword at a time, into the pool's first gap that
+    holds it (when none does, the copies of banks the tables no longer point to are
+    dropped first, and the whole pool only when that is not enough), and copies it again
+    at its next play after a file opens (the game decodes a bank's file into it with its
+    own code after the open, never by a DOS read into it, MEASURED, open work 16s); a
+    sample in no bank stops. `tests/amiga_pcm386.py` (`make t-amiga-pcm386`) checks the copies at each play
+    through the demo's start, on a build that compares every played sample's Chip bytes
+    with its guest bytes. At each DSP block (`plat_sb_block`, before the handler calls
     the mixer) it reads the channels, and `src/platform/amiga/pcm_paula.c` compares them
     with the state the mixer's last call left, advanced by a block's samples: a channel
     that plays otherwise (a play) restarts its voice from the sample's copy at the
