@@ -33,6 +33,8 @@ PLANTS = [
     ("PCM_BLOCK", "the digital channels never read at a DSP block (pcm386.c plat_sb_block)", "the sound:"),
     ("SCAN", "the Amiga's keys never reach the keyboard controller (platform386.c amiga386_scan)",
      "the key:"),
+    ("IO_SOUND", "the I/O windows' vertical blank server runs no sound (Comanche.cpp ioKeyboardServer)",
+     "the sound in I/O windows"),
     ("SPRITE_DMA", "the I/O window leaves the OS's sprite DMA on (Comanche.cpp endIO)", "sprite DMA on"),
     ("SPRITE_PTR", "the copper lists load no sprite pointers (Comanche.cpp's constructor)",
      "off the blank sprite"),

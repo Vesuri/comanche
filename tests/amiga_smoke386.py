@@ -33,6 +33,10 @@ amiga_display_shown: the bitplanes and the colour table the copper loads) until
   voice started on a channel from its bank's Chip copy (pcm_paula.c; the title's
   rotor). Their latches and voices given back are printed (the order is
   tests/test_pcm_paula.py's).
+- the sound plays through the I/O windows (Comanche.cpp beginIO, X-Wing's 00183a9): the
+  windows spanned fields, and their vertical blank server ran the sound's field work
+  (Audio::service) in at least half of them (each such field runs it, a window's last
+  one possibly not; MEASURED: 79 windows, 15 fields, the work in 15).
 - the sprites stay blank: at the end sprite DMA is off (DMACONR; the OS turns it on in
   the I/O windows, which run before the end) and both copper lists load all eight sprite
   pointers with Comanche.cpp's blank sprite, whose control words are zero.
@@ -150,6 +154,9 @@ KEYONS = " + ".join(f"rt_opl_keyon[{c}]" for c in range(9))   # wrapping bytes; 
 def fixture(out: Path, captures: int, fields: int, edges: int) -> Path:
     text = f"""set $k = 0
 set width 0
+define io
+  printf "COM_SMOKE_IO windows=%u fields=%u sound=%u\\n", amiga_io_windows, amiga_io_frames, amiga_audio_io_fields
+end
 define joystick
   printf "COM_SMOKE_JOYSTICK events=%u edges=%u\\n", amiga386_joy_events, *(unsigned char *)(amiga386_guest + {edges})
 end
@@ -195,6 +202,7 @@ commands
     printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
     sprites
     joystick
+    io
     quit 0
   end
   continue
@@ -207,6 +215,7 @@ commands
   printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
   sprites
   joystick
+  io
   quit 0
 end
 continue
@@ -340,6 +349,14 @@ def main() -> int:
           f"{joy.group(2) if joy else '?'} button 1 presses")
     if fields <= JOY_AT + 5 or not joy or tuple(map(int, joy.groups())) != (2, 1):
         problems.append(f"the joystick: {joy.groups() if joy else None} (want 2 changes, 1 press counted)")
+    io = re.search(r"^COM_SMOKE_IO windows=(\d+) fields=(\d+) sound=(\d+)", log, re.M)
+    windows, io_fields, io_sound = map(int, io.groups()) if io else (0, 0, 0)
+    if "amiga_audio_io_fields" not in linked(elf):
+        io_sound = 0                    # dropped by the linker (a planted image): gdb reads garbage
+    print(f"I/O windows: {windows}, {io_fields} fields in them, the sound's field work in {io_sound}")
+    if not io or not io_fields or 2 * io_sound < io_fields:
+        problems.append(f"the sound in I/O windows: {windows} windows, {io_fields} fields, the sound's "
+                        f"field work in {io_sound} (want fields, and the work in half of them or more)")
     if fields < 100:
         problems.append(f"the takeover ran {fields} fields")
     problems += sprite_problems(log)

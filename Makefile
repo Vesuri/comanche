@@ -5,7 +5,7 @@ ENV := . amiga/env.sh &&
 .PHONY: help verify-input dos-disks check inspect test-inspect dos-emulator dos-tree \
 	dos-install dos-control dos-configure dos-play dos-shell dos-run dos-reference \
 	dos-reference-sabotage map-corpus host-ref map map-sabotage contract-probe \
-	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-hle386 t-sab-hle386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-pcm t-sab-pcm t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 t-amiga-palette386 t-sab-amiga-palette386 install-data test-install-data affected \
+	gen386 test test-sabotage host386 t-host386 t-sab-host386 t-hle386 t-sab-hle386 t-load386 host386-live t-live386 t-sab-live386 t-amiga386 t-sab-amiga386 t-amiga-live386 t-sab-amiga-live386 amiga smoke smoke-sabotage sound-reference t-fm t-sab-fm t-pcm t-sab-pcm t-gameport t-sab-gameport t-vga386 t-sab-vga386 t-amiga-stop386 t-sab-amiga-stop386 t-amiga-palette386 t-sab-amiga-palette386 t-file-buffer t-sab-file-buffer install-data test-install-data affected \
 	amiga-release whdload test-whdload test-release-installer t-sab-release-installer \
 	test-release-workbench t-sab-release-workbench release release-check publish
 
@@ -52,6 +52,7 @@ help:
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
 	@echo 'make t-pcm          the digital channels on Paula against the driver and the original; t-sab-pcm'
 	@echo 'make t-gameport     the gameport model against the joystick references; t-sab-gameport'
+	@echo 'make t-file-buffer  the files' read-ahead against dos.library's semantics; t-sab-file-buffer'
 	@echo 'make t-vga386       the VGA model: the shown rows over the game mode set; t-sab-vga386'
 	@echo 'make install-data   the release install helper, host and 68020 (build/install-data)'
 	@echo 'make test-install-data  it reproduces the original install on the host and the 68020'
@@ -330,6 +331,14 @@ t-amiga-stop386: gen386
 	$(call RUN,amiga-stop386,python3 tests/amiga_stop386.py,$(STOP386_IN))
 t-sab-amiga-stop386: gen386
 	$(call RUN,sabotage-amiga-stop386,python3 tests/amiga_stop386.py --sabotage,$(STOP386_IN))
+# The read-ahead for the game's files (src/platform/amiga/file_buffer.c) against a
+# memory file with dos.library's semantics.
+FILE_BUFFER_IN = --input src/platform/amiga/file_buffer.c --input src/platform/amiga/file_buffer.h \
+	--input tests/test_file_buffer.py
+t-file-buffer:
+	$(call RUN,file-buffer,python3 tests/test_file_buffer.py,$(FILE_BUFFER_IN))
+t-sab-file-buffer:
+	$(call RUN,sabotage-file-buffer,python3 tests/test_file_buffer.py --sabotage,$(FILE_BUFFER_IN))
 # The palette shown with its picture on the step 16 machine (the demo to the pilot selector).
 PALETTE386_IN = $(SMOKE386_IN) --input tests/amiga_palette386.py --input tools/perf_flight.py
 t-amiga-palette386: gen386

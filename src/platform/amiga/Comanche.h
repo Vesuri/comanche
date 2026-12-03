@@ -64,7 +64,6 @@ private:
     uint16_t oldEnabledInterrupts;
     uint8_t oldLedFilter;
     bool filterWasOff;
-    uint32_t ioFrames;
     uint16_t ioDepth;
     bool guestOpen;
     bool vectorTaken;

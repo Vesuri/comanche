@@ -58,6 +58,8 @@ volatile uint16_t amiga_restore_status = 0;
 uint32_t amiga_chip_free = 0, amiga_chip_largest = 0;
 volatile uint32_t amiga_frames = 0;    // vertical blanks since the takeover (debug fixtures)
 volatile uint32_t amiga_io_frames = 0; // of those, inside I/O windows (host-timed disk I/O)
+volatile uint32_t amiga_io_windows = 0; // I/O windows opened (tests/amiga_smoke386.py)
+volatile uint32_t amiga_audio_io_fields = 0;   // the sound's field work in them
 // The blank sprite every SPRxPT of both lists loads (Chip RAM, cleared): the OS turns
 // sprite DMA on in the I/O windows (DMACONR 038F before one, 03FF after, MEASURED), and
 // pointers left where the OS had them fetched garbage that moved with the DMA.
@@ -109,7 +111,7 @@ uint8_t amiga_ntsc = 0;
 Comanche* Comanche::application = 0;
 Comanche* Comanche::active = 0;
 
-static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt;
+static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt, ioAudioInterrupt;
 
 // Owns the level-3 VERTB vector, so it acknowledges INTREQ itself (L11).
 static uint32_t vbiHandler()
@@ -134,11 +136,29 @@ static uint32_t fieldHandler()
     return 0;
 }
 
-// The keyboard in I/O windows, where Exec owns the VERTB vector: a server on its
-// chain (Z set: the rest of the chain runs).
+// The sound's field work in I/O windows, at the field task's level: a software
+// interrupt Exec dispatches, caused by the window's vertical blank server.
+static uint32_t ioAudioHandler()
+{
+    ++amiga_audio_io_fields;
+    Audio::service();
+    return 0;
+}
+
+// The keyboard and the sound in I/O windows, where Exec owns the VERTB vector: a
+// server on its chain (Z set: the rest of the chain runs). The fields are counted as
+// they pass, and Paula keeps playing what the field task gives it, as outside a
+// window (X-Wing's 00183a9): a window without it would mute the sound, or repeat each
+// latched loop (a digital channel's sample, a note's attack) until it ends.
 static uint32_t ioKeyboardServer()
 {
+    ++amiga_frames;
+    ++amiga_io_frames;
     Input::keyboard();
+#ifndef PLANT_IO_SOUND
+    Audio::verticalBlank();             // tests/amiga_smoke386_sabotage.py: none
+    Cause(&ioAudioInterrupt);
+#endif
     return 0;
 }
 
@@ -186,7 +206,6 @@ Comanche::Comanche() :
     oldEnabledInterrupts(0),
     oldLedFilter(0),
     filterWasOff(false),
-    ioFrames(0),
     ioDepth(0),
     guestOpen(false),
     vectorTaken(false),
@@ -478,20 +497,19 @@ void Comanche::verticalBlank()
 
 // Hand back interrupts and multitasking, not the display (L7): Exec's VERTB and SOFTINT
 // vectors, the saved INTENA and DISK|BLITTER DMA; our copper list and
-// LoadView(NULL) stay, and the keyboard is read from a VERTB server (keys typed
-// during the window still reach the game). The vertical blanks the OS serves are
-// counted from graphics.library's own counter.
+// LoadView(NULL) stay, and the keyboard and the sound run from a VERTB server (keys
+// typed during the window still reach the game, the sound plays on), which counts the
+// vertical blanks the OS serves.
 void Comanche::beginIO()
 {
     if (!vectorTaken || ioDepth++) {
         return;
     }
-    Audio::mute(true);
+    ++amiga_io_windows;
     Disable();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     restoreVectors();
     *intreqPointer = INTF_SETCLR | INTF_SOFTINT;    // Exec's queue; no field work in the window
-    ioFrames = GfxBase->VBCounter;
     AmigaHardware::setDMAChannels(oldEnabledDMAChannels & (DMAF_DISK | DMAF_BLITTER), true);
     AmigaHardware::setInterrupts(oldEnabledInterrupts & INTF_ALL, true);
     ioKeyboardInterrupt.is_Node.ln_Type = NT_INTERRUPT;
@@ -499,6 +517,11 @@ void Comanche::beginIO()
     ioKeyboardInterrupt.is_Node.ln_Name = (char*)"Comanche keyboard";
     ioKeyboardInterrupt.is_Data = 0;
     ioKeyboardInterrupt.is_Code = (void (*)())ioKeyboardServer;
+    ioAudioInterrupt.is_Node.ln_Type = NT_INTERRUPT;
+    ioAudioInterrupt.is_Node.ln_Pri = 0;
+    ioAudioInterrupt.is_Node.ln_Name = (char*)"Comanche sound";
+    ioAudioInterrupt.is_Data = 0;
+    ioAudioInterrupt.is_Code = (void (*)())ioAudioHandler;
     AddIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Enable();
     Permit();
@@ -514,9 +537,6 @@ void Comanche::endIO()
     Disable();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     takeVectors();
-    uint32_t fields = GfxBase->VBCounter - ioFrames;
-    amiga_frames += fields;
-    amiga_io_frames += fields;
 #ifdef PLANT_SPRITE_DMA
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);   // tests/amiga_smoke386_sabotage.py
 #else
@@ -524,7 +544,6 @@ void Comanche::endIO()
 #endif
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     Enable();
-    Audio::mute(false);
 }
 
 // A complete palette is built only in the withdrawn back list. A present with no

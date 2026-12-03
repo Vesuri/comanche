@@ -524,7 +524,7 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     (root, 1A892h)); a silent channel gives its voice back. Once a field the voices the
     channels hold are fm_voice commands, voices 3, 2, 1 and 0 in channel order, taken
     from the FM re-hoster only while a channel plays (`FM_RESERVE`, as X-Wing's effects).
-    The speaker off silences them; an I/O window and the hand-back clear them. A
+    The speaker off silences them; the hand-back clears them. A
     departure from the original's output: no echo ring or output table, each channel at
     the mix's half scale. In live builds the mixer's twin no longer mixes: it skips to
     the samples in which a channel ends and mixes only those, the channels' state leaving
@@ -536,6 +536,24 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     lockstep of m04-attract-external and m05-attract-cockpit (111 and 198 blocks: each
     play a start, each queue a latch); `make t-sab-pcm` catches four plants (the
     prediction, the latch, the release, the voices).
+  - Sound during disk I/O (after X-Wing's 00183a9): each dos.library call runs in an I/O
+    window, which hands the VERTB and SOFTINT vectors back to Exec (`Comanche.cpp`
+    beginIO). The window's vertical blank server counts the field, runs
+    `Audio::verticalBlank` and causes a software interrupt for `Audio::service`, so Paula
+    gets each field's commands as outside a window: no mute, and no latched loop (a
+    channel's sample, a note's attack) repeated to the window's end. The game stands still
+    in the window (its IRQ0 and IRQ 7 wait for its next poll point), so the OPL registers
+    and the channels' blocks do too. Windows are fewer because reads go through a 32 KiB
+    read-ahead per handle (`src/platform/amiga/file_buffer.c`, X-Wing's): the game reads
+    8 KiB at a time (MEASURED: 253 of the 291 DOS reads to m10-mission-start in its map
+    run are 2000h bytes; 11 are 64,000, read straight into the guest's memory), so a load
+    opens a window every fourth read. A read or seek inside the buffered span runs with no
+    window; a seek outside it, the roster's creation and its writes drop the buffers, so
+    DOS's results stay those of the unbuffered calls. `make t-file-buffer` checks it
+    against a memory file with dos.library's semantics (a 512-byte stream in 5 raw reads,
+    not 196; seeks at the buffer's edges and past the file's ends; large reads; writes; a
+    file grown through another handle; a failed refill; 20,000 random operations), and
+    `make t-sab-file-buffer` plants eleven faults.
   - On the 68030 model `make smoke` needs OPL key-ons, at least 100 re-hoster fields and
     FM restarts, and at least two DSP blocks read, a channel's voice started and a bank
     copied (MEASURED, Enter at field 700 in the title's flight: 127 key-ons, 842 re-hoster

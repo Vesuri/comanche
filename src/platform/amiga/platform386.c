@@ -38,6 +38,7 @@
 #include "platform.h"
 #include "amiga_platform.h"
 #include "clock386.h"
+#include "file_buffer.h"
 
 struct DosLibrary *DOSBase = 0;
 
@@ -60,6 +61,45 @@ int32_t amiga_guest_call(void *stack_top);  /* amiga_run.s */
 /* -- the game's files ---------------------------------------------------------------- */
 void pcm386_opened(void);               /* pcm386.c: the sound banks may load again */
 
+/* Each handle's reads go through a read-ahead (file_buffer.h): a read or seek it holds
+ * runs with no I/O window, so a load opens a window a buffer, not a read. */
+static struct file_buffer file_buffers[MAX_FILES];
+
+int32_t file_buffer_raw_read(int32_t f, void *dst, uint32_t n)
+{
+    return Read((BPTR)f, dst, (LONG)n);
+}
+
+int32_t file_buffer_raw_seek(int32_t f, int32_t offset, int32_t whence)
+{
+    static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
+    if (whence < 0 || whence > 2 || Seek((BPTR)f, offset, mode[whence]) < 0) {
+        return -1;
+    }
+    return Seek((BPTR)f, 0, OFFSET_CURRENT);    /* Seek returns the old position */
+}
+
+uint8_t *file_buffer_raw_alloc(void)
+{
+    return (uint8_t *)AllocMem(FILE_BUFFER_BYTES, MEMF_ANY);
+}
+
+void file_buffer_raw_free(uint8_t *data)
+{
+    FreeMem(data, FILE_BUFFER_BYTES);
+}
+
+/* In a window, before the roster's creation or a write: a file's contents may change,
+ * so no handle keeps bytes read before it. */
+static void drop_buffers(void)
+{
+    for (int32_t h = 1; h < MAX_FILES; ++h) {
+        if (files[h] && file_buffer_drop(&file_buffers[h], (int32_t)files[h]) < 0) {
+            rt_stop("cannot seek a buffered file", (uint32_t)h, file_buffers[h].pos);
+        }
+    }
+}
+
 int32_t plat_open(const char *path, int32_t mode)
 {
     if (mode != 0) {
@@ -72,6 +112,7 @@ int32_t plat_open(const char *path, int32_t mode)
         if (!files[h]) {
             files[h] = Open((CONST_STRPTR)path, MODE_OLDFILE);
             handle = files[h] ? h : -1;
+            file_buffer_open(&file_buffers[h]);
             break;
         }
     }
@@ -84,8 +125,13 @@ int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
     if (handle <= 0 || handle >= MAX_FILES || !files[handle]) {
         return -1;
     }
+    struct file_buffer *b = &file_buffers[handle];
+    uint32_t got = file_buffer_take(b, buffer, length);
+    if (got == length) {
+        return (int32_t)got;            /* held: no window */
+    }
     amiga_io_begin();
-    int32_t n = Read(files[handle], buffer, (LONG)length);
+    int32_t n = file_buffer_fill(b, (int32_t)files[handle], (uint8_t *)buffer, got, length);
     amiga_io_end();
     return n;
 }
@@ -95,10 +141,12 @@ int32_t plat_create(const char *path)
 {
     int32_t handle = -1;
     amiga_io_begin();
+    drop_buffers();
     for (int32_t h = 1; h < MAX_FILES; ++h) {
         if (!files[h]) {
             files[h] = Open((CONST_STRPTR)path, MODE_NEWFILE);
             handle = files[h] ? h : -1;
+            file_buffer_open(&file_buffers[h]);
             break;
         }
     }
@@ -112,6 +160,7 @@ int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
         return -1;
     }
     amiga_io_begin();
+    drop_buffers();                     /* the real position is the game's again */
     int32_t n;
     if (length) {
         n = Write(files[handle], (APTR)buffer, (LONG)length);
@@ -119,21 +168,26 @@ int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
         LONG at = Seek(files[handle], 0, OFFSET_CURRENT);
         n = at < 0 || SetFileSize(files[handle], at, OFFSET_BEGINNING) < 0 ? -1 : 0;
     }
+    int moved = file_buffer_moved(&file_buffers[handle], (int32_t)files[handle]) >= 0;
     amiga_io_end();
+    if (!moved) {
+        rt_stop("cannot read a written file's position", (uint32_t)handle, 0);
+    }
     return n;
 }
 
 int32_t plat_seek(int32_t handle, int32_t offset, int32_t whence)
 {
-    static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
     if (handle <= 0 || handle >= MAX_FILES || !files[handle] || whence < 0 || whence > 2) {
         return -1;
     }
-    int32_t position = -1;
-    amiga_io_begin();
-    if (Seek(files[handle], offset, mode[whence]) >= 0) {
-        position = Seek(files[handle], 0, OFFSET_CURRENT);  /* Seek returns the old position */
+    struct file_buffer *b = &file_buffers[handle];
+    int32_t position = file_buffer_seek_held(b, offset, whence);
+    if (position >= 0) {
+        return position;                /* inside the buffered span: no window */
     }
+    amiga_io_begin();
+    position = file_buffer_seek(b, (int32_t)files[handle], offset, whence);
     amiga_io_end();
     return position;
 }
@@ -142,6 +196,7 @@ void plat_close(int32_t handle)
 {
     if (handle > 0 && handle < MAX_FILES && files[handle]) {
         amiga_io_begin();
+        file_buffer_close(&file_buffers[handle]);
         Close(files[handle]);
         amiga_io_end();
         files[handle] = 0;

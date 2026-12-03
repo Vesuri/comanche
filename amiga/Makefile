@@ -48,7 +48,7 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/platform386.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
+	obj/platform386.o obj/file_buffer.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
 	obj/Audio.o obj/fm_paula.o obj/pcm_paula.o obj/pcm386.o \
 	$(O386I)/entry386.o $(patsubst $(RT386)/%.c,$(O386I)/rt386_%.o,$(wildcard $(RT386)/*.c)) \
 	$(O386I)/root386.o
@@ -128,8 +128,10 @@ obj/memory.o: $(AMIGA_SRC)/memory.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
 CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(GEN)" -I"$(AMIGA_SRC)"
-obj/platform386.o: $(AMIGA_SRC)/platform386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
+obj/platform386.o: $(AMIGA_SRC)/platform386.c $(AMIGA_SRC)/file_buffer.h $(RT386)/rt386.h $(GEN)/state386.h | obj
 	$(CC386I) -c -o $@ $<
+obj/file_buffer.o: $(AMIGA_SRC)/file_buffer.c $(AMIGA_SRC)/file_buffer.h | obj
+	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 obj/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h | obj
 	$(CC386I) -c -o $@ $<
 obj/pcm386.o: $(AMIGA_SRC)/pcm386.c $(AMIGA_SRC)/pcm_paula.h $(RT386)/rt386.h $(GEN)/state386.h | obj
