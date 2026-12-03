@@ -24,6 +24,14 @@
 ; which enters again after the step or at the slice. CS and DS must share their base (the
 ; stubs are read through DS) and the stack must be 32-bit; the run writer's rows and the
 ; stack must not meet. Each is checked; a failure stops (rt_twin_stop).
+;
+; A stub is decoded (16r) into tr_tab, 16 bytes a stub: its colour displacement in host
+; order, its pushed return address as the stub holds it, its roll, its column and the
+; entry's generation. The stubs are written only by the march's setup ((root, 07461h) and
+; (root, 09692h) on, code-writes.csv), which runs outside the twin, but guest code runs
+; between an exit and the next entry: every entry starts a generation (tr_gen), and a
+; stub is decoded again at its first draw in it. An entry decodes nothing itself: with an
+; interrupt pending the twin leaves at every stub's poll point and is entered again.
 	xref	rt_twin_stop
 
 TR_STUBS	equ	$afe0		; (root, 0C7E0h): the first stub's EIP; 30h bytes each
@@ -32,6 +40,11 @@ TR_ROLL	equ	18			; its roll immediate (patched)
 TR_COL	equ	1			; its column byte
 TR_RET	equ	33			; its pushed return address
 TR_LONG	equ	112			; from this stub on, [esp + K] takes a disp32: the roll 3 on, the push 6
+TT_DISP	equ	0			; tr_tab's entry: the colour displacement, host order
+TT_RET	equ	4			; the pushed return address, the stub's bytes
+TT_ROLL	equ	8			; the roll
+TT_COL	equ	9			; the column
+TT_GEN	equ	10			; the generation it was decoded in (tr_gen; 0 never)
 
 ; a little-endian dword from guest memory into a data register, and back
 TR_LD	macro
@@ -59,6 +72,68 @@ TR_IDX	macro
 	lsr.w	#6,d6
 	or.w	d6,d3
 	endm
+; ECX and ESP held, with the rows' base (the run writer's 64 KiB, from its middle) and the
+; return address's slot below ESP
+TR_HOLD	macro
+	move.l	d1,tr_ecx
+	move.l	d4,tr_esp
+	move.l	d1,d6
+	clr.w	d6
+	add.l	a3,d6
+	addi.l	#$8000,d6
+	move.l	d6,tr_rows
+	move.l	d4,d6
+	subq.l	#4,d6
+	move.l	d6,tr_retp
+	endm
+; step k's stub and the run writer, inline (d6 = k, d3 = EBX, d7 = AH, \1 the column's
+; horizon byte): mov cl, col; mov al, [ebx + disp]; xor ebx, ebx; mov bl, [esp + K];
+; mov ch, bl; add ch, roll; mov [esp + K], ah; sub bl, ah; lea ebx, [ebx * 4 + 6C80h];
+; push ret; jmp ebx; then mov [ecx], al; inc ch for each row up to AH, and its ret. EAX
+; and EBX are not read again before they are written (the next step, the slice's end);
+; a1, the map's base, is loaded again after.
+TR_DRAW	macro
+	lsl.w	#4,d6
+	lea	tr_tab,a1
+	adda.w	d6,a1			; the stub's entry
+	move.w	tr_gen,d0
+	cmp.w	TT_GEN(a1),d0
+	beq.s	.k\@
+	bsr	.stub			; not yet decoded in this entry
+.k\@:	move.l	TT_DISP(a1),d0
+	add.l	d3,d0
+	move.b	(a3,d0.l),d3		; AL: the colour
+	move.l	tr_retp,d0
+	move.l	TT_RET(a1),(a2,d0.l)	; the pushed return address
+	moveq	#0,d0
+	move.b	\1,d0			; BL: the horizon before
+	move.b	d7,\1			; the new horizon
+	move.b	TT_ROLL(a1),d6
+	add.b	d0,d6			; CH: the first row
+	sub.b	d7,d0
+	neg.b	d0			; the rows: AH - BL, 1-255
+	ifd	PLANT_TWIN_TERRAIN
+	subq.b	#1,d0			; tests/hle386_sabotage.py: one row short
+	beq.s	.n\@
+	endc
+	subq.w	#1,d0
+	moveq	#0,d7
+	move.b	TT_COL(a1),d7		; CL
+	movea.l	tr_rows,a1
+	adda.l	d7,a1
+	lsl.w	#8,d7			; ECX's low word at the run's end: CH + rows - 1, CL
+	move.b	d6,d7
+	add.b	d0,d7
+	rol.w	#8,d7
+	move.w	d7,tr_ecx+2
+	lsl.w	#8,d6			; a signed word index from the 64 KiB's middle
+	eori.w	#$8000,d6
+	move.w	#$100,d7
+.p\@:	move.b	d3,(a1,d6.w)
+	add.w	d7,d6
+	dbra	d0,.p\@
+.n\@:	movea.l	G_GSH(a6),a1
+	endm
 ; d7 = the step's projected height (AH), d0 its AL: mov eax, [esp]; add al, gs:[ebx];
 ; mov ah, [eax]
 TR_PROJ	macro
@@ -75,7 +150,13 @@ hle_terrain:
 	moveq	#2,d6
 	tst.b	G_SSZ(a6)
 	beq	.stop
-	subq.l	#1,d7
+	ifd	PLANT_TWIN_TERRAIN_TABLE
+	tst.w	tr_gen			; tests/hle386_sabotage.py: one generation, the first entry's
+	bne.s	.gen
+	endc
+	addq.w	#1,tr_gen		; a new generation: every stub to be decoded again
+	beq	.wrap
+.gen:	subq.l	#1,d7
 	bcs.s	.start
 	beq	.slice
 	subq.l	#1,d7			; d7 = k
@@ -182,8 +263,7 @@ hle_terrain:
 	bra	.stop
 .clear2:
 	; step 0, at the centre
-	move.l	d1,tr_ecx
-	move.l	d4,tr_esp
+	TR_HOLD
 	move.l	d0,d4			; the slice's EAX
 	movea.l	G_GSH(a6),a1
 	move.l	tr_esp,d6
@@ -204,12 +284,12 @@ hle_terrain:
 	TR_PROJ
 	cmp.b	-(a0),d7
 	dbhi	d1,.s1
-	bls.s	.mid0
+	bls	.mid0
 	moveq	#95,d6			; step k = 95 - d1 draws
 	sub.w	d1,d6
 	tst.b	G_IRQ(a6)
 	bne	.xstub
-	bsr	.draw
+	TR_DRAW	(a0)
 	dbra	d1,.s1
 .mid0:	bra.s	.mid1
 
@@ -225,6 +305,9 @@ hle_terrain:
 	movea.l	d3,a5
 	addq.l	#8,d6			; push eax
 	move.l	d6,tr_esp
+	subq.l	#4,d6
+	move.l	d6,tr_retp
+	addq.l	#4,d6
 	move.l	d0,d3
 	TR_ST	d3,(a2,d6.l)
 	lea	$70(a2,d6.l),a0
@@ -244,14 +327,12 @@ hle_terrain:
 	TR_PROJ
 	cmp.b	(a0)+,d7
 	dbhi	d1,.s2
-	bls.s	.end0
+	bls	.end0
 	move.l	#191,d6			; step k = 191 - d1 draws
 	sub.w	d1,d6
 	tst.b	G_IRQ(a6)
 	bne	.xstub
-	subq.l	#1,a0
-	bsr	.draw
-	addq.l	#1,a0
+	TR_DRAW	-1(a0)
 	dbra	d1,.s2
 .end0:	move.l	tr_ecx,d1
 	move.l	tr_esp,d4
@@ -310,71 +391,49 @@ hle_terrain:
 	bra.s	.exit
 
 ; an entry after a step (d7 = k): ECX and ESP held, the slice's EAX from [ESP]
-.steps:	move.l	d1,tr_ecx
-	move.l	d4,tr_esp
+.steps:	TR_HOLD
 	TR_LD	(a2,d4.l),d4
 	movea.l	G_GSH(a6),a1
 	rts
 
-; step k's stub and the run writer (d6 = k, d3 = EBX, d0 = AL, d7 = AH, a0 the column's
-; horizon byte): mov cl, col; mov al, [ebx + disp]; xor ebx, ebx; mov bl, [esp + K];
-; mov ch, bl; add ch, roll; mov [esp + K], ah; sub bl, ah; lea ebx, [ebx * 4 + 6C80h];
-; push ret; jmp ebx; then mov [ecx], al; inc ch for each row up to AH, and its ret. EAX
-; and EBX are not read again before they are written (the next step, the slice's end).
-.draw:	movem.l	d1/d4/a1/a4,-(a7)
-	move.w	d6,d1
-	mulu.w	#48,d6
+; stub k's entry decoded (a1 the entry, d6 = k * 16, d0 = tr_gen; d0 and d6 not kept):
+; CS's base is DS's, checked at the entry
+.stub:	move.w	d0,TT_GEN(a1)
+	move.l	a4,-(a7)
+	lsr.w	#4,d6
+	move.w	d6,d0
+	mulu.w	#48,d0
 	lea	(TR_STUBS,a3),a4
-	adda.l	d6,a4			; the stub
+	adda.l	d0,a4			; the stub
 	TR_LD	TR_DISP(a4),d0
-	add.l	d3,d0
-	move.b	(a3,d0.l),d3		; AL: the colour
-	move.b	TR_COL(a4),-(a7)	; CL
-	cmpi.w	#TR_LONG,d1
-	bcs.s	.short
-	addq.l	#3,a4			; the roll 3 on
-	move.l	TR_RET+3(a4),d0		; the push 6 on
-	bra.s	.ret
-.short:	move.l	TR_RET(a4),d0		; the pushed return address, as the stub holds it
-.ret:
-	move.l	tr_esp,d1
-	move.l	d0,(-4,a2,d1.l)
-	moveq	#0,d4
-	move.b	(a0),d4			; BL: the horizon before
-	move.b	d7,(a0)			; the new horizon
-	move.b	TR_ROLL(a4),d1
-	add.b	d4,d1			; CH: the first row
-	sub.b	d7,d4
-	neg.b	d4			; the rows: AH - BL, 1-255
-	ifd	PLANT_TWIN_TERRAIN
-	subq.b	#1,d4			; tests/hle386_sabotage.py: one row short
-	beq.s	.none
-	endc
-	move.l	tr_ecx,d0
-	clr.w	d0
-	lea	(a3,d0.l),a1		; the rows' 64 KiB
-	moveq	#0,d0
-	move.b	(a7),d0
-	adda.l	d0,a1
-	lea	$8000(a1),a1		; ... from its middle: a signed word index
-	moveq	#0,d6
-	move.b	d1,d6
-	lsl.w	#8,d6
-	eori.w	#$8000,d6
-	subq.w	#1,d4
-	move.w	#$100,d1
-.px:	move.b	d3,(a1,d6.w)
-	add.w	d1,d6
-	dbra	d4,.px
-	sub.w	d1,d6			; the last row
-	eori.w	#$8000,d6
-	move.b	(a7),d6		; CL
-	move.w	d6,tr_ecx+2
-.none:	addq.l	#2,a7
-	movem.l	(a7)+,d1/d4/a1/a4
+	move.l	d0,TT_DISP(a1)
+	move.b	TR_COL(a4),TT_COL(a1)
+	cmpi.w	#TR_LONG,d6
+	bcs.s	.sshort
+	addq.l	#3,a4			; the roll 3 on, the push 6 on
+	move.l	TR_RET+3(a4),TT_RET(a1)
+	bra.s	.sroll
+.sshort:	move.l	TR_RET(a4),TT_RET(a1)
+.sroll:	move.b	TR_ROLL(a4),TT_ROLL(a1)
+	movea.l	(a7)+,a4
 	rts
+
+; tr_gen wrapped to 0: every entry's generation cleared, the generation 1
+.wrap:	movem.l	d0/a0,-(a7)
+	lea	tr_tab+TT_GEN,a0
+	move.w	#192-1,d0
+.wclr:	clr.w	(a0)
+	lea	16(a0),a0
+	dbra	d0,.wclr
+	move.w	#1,tr_gen
+	movem.l	(a7)+,d0/a0
+	bra	.gen
 
 	section	.bss,bss
 tr_ecx:	ds.l	1
 tr_esp:	ds.l	1
+tr_rows:	ds.l	1		; the rows' host base + 8000h (TR_HOLD)
+tr_retp:	ds.l	1		; ESP - 4: the return address's slot
+tr_tab:	ds.b	192*16
+tr_gen:	ds.w	1		; the entry's generation, 1-65535
 	section	.text,code

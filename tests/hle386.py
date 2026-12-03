@@ -19,6 +19,8 @@ Each capture then runs twice more, from that state:
   (no poll exit) and once with G_IRQ set and rt_poll a bare rts (the twin leaves at every
   poll point it passes and is entered again from its poll check). A call into the
   platform fails.
+A twin that keeps a table across its entries (STALE: the terrain's decoded stubs, 16r) starts
+from a stale one, as guest code between entries would leave it, which it must not use.
 Compared: all 4 MiB, the eight registers, the return EIP (d7, the generated ret's popped
 EIP) and the status flags the routine's ret keeps: all six, or a narrowed ret's (step 16f,
 translator/prog386.py narrow_rets: its return sites' live flags, the flags its generated
@@ -95,6 +97,27 @@ for _k in range(4):
     PLANS[f"highlight{_k}"] = ("m08-main-menu", [1, 2, 3, 4000, 12000, 16432], {}, True)
 VGA = {f"highlight{k}" for k in range(4)}   # the rows whose originals use the VGA's window
 LIVE = {"mixer"}                # the rows with live paths (RT_LIVE)
+
+
+def stale_terrain(e, elf: "H.Elf", cap: dict) -> None:
+    """The terrain twin's stub table (src/hle386/terrain.s tr_tab, open work 16r) as an
+    earlier entry would have left it before the setup rewrote the stubs: every entry marked
+    decoded in the capture's generation (tr_gen), with the stub's fields and its roll one
+    more. The lockstep never fills the table (an interrupt is pending at each stub's poll
+    point there, so the generated stubs draw), so without this no capture holds one; a twin
+    that starts a generation at its entry decodes every stub it draws again."""
+    gen = e.read(elf.sym("tr_gen"), 2)
+    stubs = e.read(cap["regs"]["a3"] + 0xafe0, 192 * 48)
+    tab = bytearray()
+    for k in range(192):
+        o, long_ = k * 48, 3 if k >= 112 else 0
+        b = stubs[o:o + 48]
+        tab += bytes(reversed(b[4:8])) + b[33 + 2 * long_:37 + 2 * long_] + \
+            bytes([(b[18 + long_] + 1) & 0xff, b[1]]) + gen + b"\0" * 4
+    e.write(elf.sym("tr_tab"), bytes(tab))
+
+
+STALE = {"terrain": stale_terrain}  # the rows whose twins keep a table across entries
 LIVE_REGS = ("eax", "edx", "ebx")
 
 
@@ -417,6 +440,8 @@ def check(row: dict, elf_path: Path, visits: list[int] | None, live: bool = Fals
         line = f"capture {c['entry']:05X} {c['visit']}: the original {x86[4]} instructions ({time.monotonic() - t0:.0f} s)"
         for irq in (False, True):
             tw = Twin(elf, st, c, irq, exits, stops)
+            if svc in STALE:
+                STALE[svc](tw.e, elf, c)
             tw.run(c["label"])
             problems = [tw.problem] if tw.problem else compare(st, x86, tw, kept,
                                                                live_skips(c, st) if live else frozenset(),

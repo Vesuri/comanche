@@ -154,7 +154,10 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   Unicorn's 68020 twice (with `G_IRQ` 0, and with it 1 and the poll a return), and the 4
   MiB, the registers, the return EIP and the flags the return keeps (all six, or a
   narrowed ret's: its return sites' live flags) compared, every exit taken over the
-  captures. A routine that leaves through a service the runs cannot make (the RLE
+  captures. A twin that keeps a table across its entries starts its runs from a stale one,
+  as guest code between entries would leave it (the terrain's decoded stubs, `tr_tab`:
+  every entry of the capture's generation, its roll one more), since the lockstep never
+  fills it. A routine that leaves through a service the runs cannot make (the RLE
   decoder's refill, a DOS read) has a stop-at-exit plan: both run to the first exit that
   is no entry, compared there, the exit standing for the return EIP; its entries after
   the service are captured themselves. `tests/hle386_sabotage.py`: one plant per twin,

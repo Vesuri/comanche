@@ -17,12 +17,14 @@ REPO = Path(__file__).resolve().parent.parent
 # check is the live one, tests/hle386.py --live): visits that
 # exercise the plant's path (MEASURED: the mixer's visits 1-10 are silence, whose sums never
 # carry out of shr; the columns' visit 1 has no bank, so no column takes the carry path;
-# the RLE and search plants, early visits: a later one is never captured, the planted
+# the terrain's table plant, a visit after its first entry made a generation; the RLE and
+# search plants, early visits: a later one is never captured, the planted
 # picture or palette leaving the lockstep first; the search's visit 1 prices one entry)
 PLANTS = [
     ("TWIN_MIXER", "mixer", "1,40", "rcl's carry lost (src/hle386/mixer.s)"),
     ("LIVE_MIXER", "mixer", "1,40", "the live skip leaves the ring count behind (src/hle386/mixer.s mx_skip)", True),
     ("TWIN_TERRAIN", "terrain", "1", "a drawn run one row short (src/hle386/terrain.s)"),
+    ("TWIN_TERRAIN_TABLE", "terrain", "2", "no new generation after the first entry: the stale table read (src/hle386/terrain.s tr_gen)"),
     ("TWIN_COLUMNS", "columns", "1,2", "a column's carry added twice (src/hle386/columns.s)"),
     ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),
     ("TWIN_NEAREST", "nearest", "2", "the third byte priced against the second (src/hle386/nearest.s)"),
