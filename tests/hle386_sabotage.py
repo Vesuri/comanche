@@ -29,6 +29,7 @@ PLANTS = [
     ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),
     ("TWIN_NEAREST", "nearest", "2", "the third byte priced against the second (src/hle386/nearest.s)"),
     ("TWIN_REMAP", "remap", "1", "each word's second byte mapped through its next entry (src/hle386/remap.s)"),
+    ("TWIN_SKY", "sky", "1", "a row of each ten in a column's run not written (src/hle386/sky.s sky_rows)"),
     ("TWIN_HIGHLIGHT", "highlight2", "1", "each word's second byte mapped through its next entry (src/hle386/highlight0.s)"),
 ]
 

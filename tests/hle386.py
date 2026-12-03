@@ -90,7 +90,8 @@ PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
                  {"17CFC": [1, 84, 168], "17D33": [1, 32, 64]}, True),
          # MEASURED to m04: 6,144 searches
          "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False),
-         "remap": ("m04-attract-external", [1, 2, 3, 16000, 32000], {}, True)}
+         "remap": ("m04-attract-external", [1, 2, 3, 16000, 32000], {}, True),
+         "sky": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False)}
 # MEASURED to m08: 16,432 visits of each plane pass's head (27BDBh, 27C7Ch: its rows' words
 # and their polls)
 for _k in range(4):
@@ -200,7 +201,7 @@ class Vga:
                        for p in range(4)]
         self.latch = bytearray(image_bytes(cap, elf.sym("vga_latch"), 4))
         self.gc = image_bytes(cap, elf.sym("gc"), 9)
-        self.seq = image_bytes(cap, elf.sym("seq"), 5)
+        self.seq = image_bytes(cap, elf.sym("vga_seq"), 5)   # vga386.c (seq its alias since 16t)
 
     def offset(self, a: int) -> int:
         base, size = self.BASES[self.gc[6] >> 2 & 3]
