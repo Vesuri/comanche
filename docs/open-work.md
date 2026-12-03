@@ -207,8 +207,8 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
   20 ms, and 4 after the highlight's plane passes became native twins
   ([feasibility](feasibility.md#the-steps-a-b)). Next: the other menus' keys by the
   milestones' schedules, each priced the same way.
-- 16q, the title (owner, 2026-12-03): its frames shown at the first field (done,
-  [feasibility](feasibility.md#the-steps-a-b)). Next, measured and not built: the logo's
+- not now (owner, 2026-12-03: the title is fine after 16q's first field,
+  [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages
   at 0001h and 7D01h and move the start two rows, 164 bytes, a flip; line compare off),
   which the field task's shadow by screen row converts as changed rows. A planar copy of
