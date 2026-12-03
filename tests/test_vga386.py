@@ -14,11 +14,18 @@ read-modify-writes computed from the model's own reads as the code does. Then:
   picture), the overscan colour attribute 11h's;
 - between the game's 256 colours (174B8h) and its row doubling (174EDh) it shows mode
   12h's 480 rows (the platform shows the first 240);
+- a flip (the start written as (root, 17408h) writes it) is shown only at the next 3DAh
+  read in the vertical retrace, as a VGA latches the start there (the game loads its
+  palette after that read, so the page and the palette appear together): no shown change
+  and the old start before it, the new start and a shown change at it;
 - a write to each page's row 239 (start 0000h and 7D00h, the game's flips) counts as a
   shown change, a write to row 240 of the shown page does not;
+- vga_dac_settled, the field task's question: 0 at the first call after a DAC write, 1
+  at the next without one; with a write before every call, 0, 0, then 1 (a palette that
+  keeps changing is still shown);
 - mode 13h gives 200 rows.
---sabotage plants faults the check must catch (PLANT_SHOWN_ROWS, PLANT_VGA_SCAN), each in
-its own process.
+--sabotage plants faults the check must catch (PLANT_SHOWN_ROWS, PLANT_VGA_SCAN,
+PLANT_START_UNLATCHED, PLANT_DAC_UNSETTLED), each in its own process.
 """
 from __future__ import annotations
 
@@ -32,7 +39,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/runtime386'
 GEN = ROOT / 'build/gen'
 PLANTS = {'SHOWN_ROWS': 'changes below row 200 never shown (vga386.c shown_update)',
-          'VGA_SCAN': 'the rows ignore the maximum scan line (vga386.c shown_rows)'}
+          'VGA_SCAN': 'the rows ignore the maximum scan line (vga386.c shown_rows)',
+          'START_UNLATCHED': 'a start write shown before the retrace (vga386.c vga_port_out)',
+          'DAC_UNSETTLED': 'the DAC shown while it is written (vga386.c vga_dac_settled)'}
 STUB = r'''
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +72,9 @@ def build(tmp: Path, plant: str | None):
     lib.vga_port_out.argtypes = [C.c_uint16, C.c_uint8]
     lib.vga_wr.argtypes = [C.c_uint32, C.c_uint8]
     lib.vga_view.argtypes = [C.POINTER(C.c_uint32)] * 3 + [C.POINTER(C.c_uint8)]
+    lib.vga_status_at.restype = C.c_uint8
+    lib.vga_status_at.argtypes = [C.c_uint32]
+    lib.vga_dac_settled.restype = C.c_int
     return lib
 
 
@@ -88,6 +100,23 @@ class Vga:
 
     def changes(self) -> int:
         return C.c_uint32.in_dll(self.lib, 'vga_shown_changes').value
+
+    def start(self, page: int) -> None:             # 17465h, 17471h: 0Dh, then 0Ch
+        self.out(0x3D4, 0x0D)
+        self.out(0x3D5, page & 0xFF)
+        self.out(0x3D4, 0x0C)
+        self.out(0x3D5, page >> 8)
+
+    def retrace(self) -> None:
+        """3DAh read until bit 3, as 17482h polls, the PIT time stepping 4 ticks a read
+        (the retrace's 2 lines are some 60 ticks)."""
+        for _ in range(20000):
+            self.now += 4
+            if self.lib.vga_status_at(self.now) & 8:
+                return
+        raise AssertionError('no vertical retrace in 80,000 PIT ticks')
+
+    now = 0
 
 
 def check(lib) -> list[str]:
@@ -118,11 +147,19 @@ def check(lib) -> list[str]:
     if border != 0:
         raise AssertionError(f'the overscan colour {border} (mode 12h\'s attribute 11h is 0)')
     out = []
+    v.retrace()
+    n = v.changes()
+    v.start(0x7D00)
+    if v.view()[1] != 0 or v.changes() != n:
+        raise AssertionError(f'a flip to 7D00h shown before the retrace: start {v.view()[1]:04X}h, '
+                             f'{v.changes() - n} shown changes')
+    v.retrace()
+    if v.view()[1] != 0x7D00 or v.changes() == n:
+        raise AssertionError(f'a flip to 7D00h not shown at the retrace: start {v.view()[1]:04X}h')
+    out.append('a flip shown at the next retrace read, not at the start\'s write')
     for page in (0x0000, 0x7D00):
-        v.out(0x3D4, 0x0C)
-        v.out(0x3D5, page >> 8)
-        v.out(0x3D4, 0x0D)
-        v.out(0x3D5, page & 0xFF)
+        v.start(page)
+        v.retrace()
         for row, shown in ((0, True), (239, True), (240, False)):
             n = v.changes()
             lib.vga_wr(0xA0000 + page + row * STRIDE + 40, 0x55)
@@ -130,6 +167,20 @@ def check(lib) -> list[str]:
                 raise AssertionError(f'page {page:04X}h: a write to row {row} '
                                      f'{"not counted as" if shown else "counted as"} a shown change')
         out.append(f'page {page:04X}h: rows 0 and 239 shown, row 240 not')
+    lib.vga_dac_settled()
+    v.out(0x3C8, 0)
+    for k in range(768):                            # 2C4CCh: the palette's rep outsb
+        v.out(0x3C9, k & 0x3F)
+    got = [lib.vga_dac_settled(), lib.vga_dac_settled()]
+    if got != [0, 1]:
+        raise AssertionError(f'a palette load: settled {got} (want [0, 1])')
+    got = []
+    for k in range(3):
+        v.out(0x3C9, k)
+        got.append(lib.vga_dac_settled())
+    if got != [0, 0, 1]:
+        raise AssertionError(f'a palette written before every field: settled {got} (want [0, 0, 1])')
+    out.append('the DAC shown a field after its last write, or after two fields of writes')
     lib.vga_reset(0x13)
     _, _, _, rows, _ = v.view()
     if rows != 200:

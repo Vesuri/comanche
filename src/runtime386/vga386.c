@@ -41,6 +41,14 @@ static uint8_t text_mode;
 
 #ifdef RT_LIVE
 static void shown_update(void);
+/* The start address the display uses: a VGA latches the CRTC's at the vertical retrace,
+ * so the page the game flips to appears in the retrace it waits for, the DAC it then
+ * writes with it (the flip, (root, 17408h): the start written, then 3DAh polled for bit 3
+ * at 17482h; the palette's load, 2C4B6h, after it; MEASURED: the reference's start writes
+ * are only that routine's, 17465h and 17471h, ports.csv of every milestone). The model
+ * has no beam of its own: it latches at the guest's read of the retrace (vga_status_at)
+ * and at a mode set. */
+static uint32_t start_latched;
 #endif
 /* The displayed page's plane bytes (live builds: shown_update; none in the sync builds,
  * which never mark) and its changes (vga_view). entry386.s reads all three. */
@@ -131,6 +139,7 @@ void vga_reset(int mode)
     attr_ff = 0;
     fast_update();
 #ifdef RT_LIVE
+    start_latched = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
     shown_update();
 #endif
 }
@@ -209,12 +218,13 @@ static uint32_t shown_rows(void)
 }
 
 /* The displayed page's changes, for a platform that shows it (vga_view): a write inside
- * the page's rows, the start address, the line stride or the rows (the DAC it compares).
+ * the page's rows, the latched start address, the line stride or the rows (the DAC it
+ * compares, when vga_dac_settled).
  * Live builds only; the sync builds compare the planes at the snapshots. */
 
 static void shown_update(void)
 {
-    shown_start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+    shown_start = start_latched;
 #ifdef PLANT_SHOWN_ROWS
     shown_bytes = (uint32_t)crtc[0x13] * 2u * 200u;   /* tests/amiga_smoke386_sabotage.py: changes below row 200 lost */
 #else
@@ -231,12 +241,33 @@ static inline void mark(uint32_t o)
 
 int vga_view(uint32_t *start, uint32_t *stride, uint32_t *rows, uint8_t *border)
 {
-    *start = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+    *start = shown_start;
     *stride = (uint32_t)crtc[0x13] * 2u;
     *rows = shown_rows();
     *border = attr[0x11];               /* the overscan colour */
     /* 256 colours, unchained, byte addressing: the game's display (docs/feasibility.md) */
     return !text_mode && !(seq[4] & 8) && (attr[0x10] & 0x40) && !(crtc[0x14] & 0x40) && (crtc[0x17] & 0x40);
+}
+/* The DAC's writes (3C9h) and the field task's question, asked each field: 1 when the
+ * DAC may be shown, no write since the last call, so a palette is never shown half
+ * loaded (the game loads all 768 bytes in one rep outsb, (root, 2C4CCh), which the field
+ * task may interrupt); after two calls that saw writes, 1 anyway, so a palette that keeps
+ * changing is still shown. */
+static uint32_t dac_writes, dac_seen, dac_waits;
+
+int vga_dac_settled(void)
+{
+    uint32_t n = dac_writes;
+#ifndef PLANT_DAC_UNSETTLED
+    if (n != dac_seen && dac_waits < 2) {   /* tests/test_vga386.py: always settled */
+        dac_seen = n;
+        ++dac_waits;
+        return 0;
+    }
+#endif
+    dac_seen = n;
+    dac_waits = 0;
+    return 1;
 }
 #define MARK(o) mark(o)
 #else
@@ -401,6 +432,9 @@ void vga_port_out(uint16_t p, uint8_t v)
 #else
         vga_dac[dac_w * 3 + dac_sub] = v & 0x3f;
 #endif
+#ifdef RT_LIVE
+        ++dac_writes;
+#endif
         if (++dac_sub == 3) {
             dac_sub = 0;
             ++dac_w;
@@ -421,8 +455,14 @@ void vga_port_out(uint16_t p, uint8_t v)
         if (crtc_i < 0x19 && !(crtc_i <= 7 && (crtc[0x11] & 0x80) && crtc_i != 7)) {
             crtc[crtc_i] = v;
 #ifdef RT_LIVE
-            if (crtc_i == 0x0c || crtc_i == 0x0d || crtc_i == 0x13 || crtc_i == 0x07 ||
-                crtc_i == 0x09 || crtc_i == 0x12) {
+#ifdef PLANT_START_UNLATCHED
+            if (crtc_i == 0x0c || crtc_i == 0x0d) {     /* tests/test_vga386.py: shown at once */
+                start_latched = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+                ++vga_shown_changes;
+                shown_update();
+            }
+#endif
+            if (crtc_i == 0x13 || crtc_i == 0x07 || crtc_i == 0x09 || crtc_i == 0x12) {
                 ++vga_shown_changes;
                 shown_update();
             }
@@ -480,6 +520,14 @@ uint8_t vga_status_at(uint32_t now)
 #ifndef PLANT_RETRACE
     if (line >= vrs && line < vre) {    /* tests/host386_live_sabotage.py: never */
         v |= 0x08;
+    }
+#endif
+#ifdef RT_LIVE
+    uint32_t want = (uint32_t)crtc[0x0c] << 8 | crtc[0x0d];
+    if ((v & 0x08) && start_latched != want) {
+        start_latched = want;           /* the retrace the guest sees: the flip shows */
+        ++vga_shown_changes;
+        shown_update();
     }
 #endif
     return v;

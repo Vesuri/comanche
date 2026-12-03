@@ -398,7 +398,24 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   page (`vga_view`: the CRTC start, stride and rows) when its pixels, start, stride or
   rows changed (`vga_shown_changes`, live builds only) or the DAC did, at most every
   second field: the four planes interleave to a 320x240 chunky frame that
-  `Comanche::present` converts (c2p) and queues. Only the rows whose four plane spans
+  `Comanche::present` converts (c2p) and queues, the DAC with it in the same update
+  (`plat_palette` only sets the next present's palette). The page and the palette appear
+  together, as on a VGA: the game draws the picture in the hidden page, writes the start
+  and loads the whole DAC in the retrace it then waits for ((root, 17408h), 2C4B6h;
+  the start written nowhere else, MEASURED in every milestone's port log), and a VGA
+  latches the start at that retrace. The model latches it at the guest's 3DAh read of
+  the retrace and at a mode set (`vga_status_at`), so a field between the start's write
+  and the palette's load still shows the old page with the old palette. The game loads
+  the DAC in one `rep outsb` that the field task may interrupt: a field that finds the
+  DAC written since the field before waits a field (`vga_dac_settled`; after two such
+  fields it shows anyway, so a palette that keeps changing is still shown).
+  `tests/amiga_palette386.py` (`make t-amiga-palette386`) presses Enter in the attract
+  demo's flight on the step 16 machine and records each palette the game loads (at the
+  return sites of its DAC loads) with the page then shown, and each frame displayed from
+  just before the key to the waiting pilot selector: every frame's palette must be one
+  the game loaded whole, every frame showing a loaded palette's picture must have that
+  palette, and the pilot selector's must be shown with it; `make t-sab-amiga-palette386`
+  plants the palette a field after its pixels (`PLANT_PALETTE_LATE`). Only the rows whose four plane spans
   differ from a shadow of the rows last shown are interleaved and converted, consecutive
   ones as one rectangle (step 16g); a row that wraps the 64K planes, the border rows past
   the picture when their colour changes, and every row after the guest opens are always
@@ -416,8 +433,10 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   (`make t-vga386`) builds the model natively and gives it the game's mode set in the
   code's order with the reference's values: 480 rows after its 256 colours, then 240 at
   the 82-byte stride, a write to row 239 of either page a shown change and one to row 240
-  not, mode 13h 200 rows; `make t-sab-vga386` plants changes below row 200 lost and the
-  maximum scan line ignored. The window is PAL lines
+  not, mode 13h 200 rows, a flip shown at the next 3DAh read of the retrace and not at
+  the start's write, the DAC settled a field after its last write or after two fields of
+  writes; `make t-sab-vga386` plants changes below row 200 lost, the maximum scan line
+  ignored, the start shown at its write and the DAC always settled. The window is PAL lines
   34h–123h, centred in the standard 256; NTSC lines 15h–104h, the first after the
   vertical blank to the field's last (INFERRED: the smoke runs PAL). The copper's first
   wait is 16 lines above it, so its moves (about 576, some 10 lines, DERIVED) load the

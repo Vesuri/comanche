@@ -527,8 +527,8 @@ void Comanche::endIO()
     Audio::mute(false);
 }
 
-// A complete palette is built only in the withdrawn back list. Palette-only
-// updates also bring that bitmap up to date before queuing its handoff.
+// A complete palette is built only in the withdrawn back list. A present with no
+// rectangles (a palette alone) also brings that bitmap up to date before queuing it.
 uint32_t Comanche::buildPalette(uint16_t back)
 {
     uint32_t* table = display->colours[back];
@@ -559,13 +559,13 @@ uint16_t Comanche::beginDisplayUpdate()
     return back;
 }
 
+// The next present's palette (plat_palette): the field task's present queues it with the
+// pixels it goes with, one update, so no vertical blank shows one without the other.
 void Comanche::setPalette(const uint8_t* dac)
 {
-    uint16_t back = beginDisplayUpdate();
     for (unsigned k = 0; k < 768; ++k) display->dac[k] = dac[k];
     display->paletteValid[0] = false;
     display->paletteValid[1] = false;
-    finishDisplayUpdate(back);
 }
 
 // Kalms c2p (c2p1x1_8_c5_bm.s): d0/d1 chunky width (a multiple of 32) and

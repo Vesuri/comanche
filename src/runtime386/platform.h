@@ -48,7 +48,8 @@ void plat_timer_rate(uint32_t divisor);
  * may queue the completed image for its next safe display handoff. */
 struct plat_rect { uint16_t x0, y0, x1, y1; };
 void plat_present(const uint8_t *frame, const struct plat_rect *rects, int32_t n);
-/* The DAC changed (256 x 6-bit R, G, B). */
+/* The DAC changed (256 x 6-bit R, G, B): the next plat_present shows it with its
+ * pixels, in the same frame (n 0: the palette alone). */
 void plat_palette(const uint8_t *dac);
 /* VGA input status 1 (port 3DAh) now: bit 3 vertical retrace, bit 0 display
  * disabled (the host replays the reference's reads, trace/retrace.csv). */

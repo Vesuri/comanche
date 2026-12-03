@@ -7,8 +7,10 @@
  * in an I/O window (amiga_io_begin). The clock is CIA-B's timers (clock386.c).
  *
  * The display: the field task (Comanche::field, each vertical blank) shows the VGA
- * model's displayed page (vga_view: the CRTC start address and line stride) when its
- * pixels, its start or the DAC changed, at most every second field. The page's four
+ * model's displayed page (vga_view: the CRTC start address as latched at the retrace and
+ * the line stride) when its pixels, its start or the DAC changed, at most every second
+ * field, and never while the DAC is being written (vga_dac_settled): the palette and the
+ * page change in the same frame, as the game changes them in the same retrace. The page's four
  * planes interleave into a 320x240 chunky frame (the model's rows; rows a mode does not
  * have show its overscan colour, as a VGA's border), which Comanche::present converts to
  * the back bitplanes (c2p) and queues for the next vertical blank. The guest may draw
@@ -393,7 +395,17 @@ void amiga386_field(void)
         amiga_test_stop = 1;
     }
 #endif
-    if (!amiga386_guest || (++field_phase & 1)) {
+    if (!amiga386_guest) {
+        return;
+    }
+    /* The DAC as the guest left it at least a field ago: a field that finds it written
+     * since the last waits a field, the picture with it (vga386.c vga_dac_settled). */
+    int settled = vga_dac_settled();
+    if (++field_phase & 1) {
+        return;
+    }
+    if (!settled) {
+        --field_phase;                  /* the next field shows */
         return;
     }
     uint32_t start, stride, rows;
@@ -401,12 +413,30 @@ void amiga386_field(void)
     if (!vga_view(&start, &stride, &rows, &border)) {
         return;
     }
-    if (dac_changed()) {
+    int dac = dac_changed();
+#ifdef PLANT_PALETTE_LATE
+    static uint8_t late;                /* tests/amiga_palette386.py: the palette a field late */
+    if (late) {
+        late = 0;
         ++amiga386_palettes;
         plat_palette(shown_dac);
+        plat_present(chunky, shown_rects, 0);
+        return;
+    }
+    if (dac) {
+        late = 1;
+        dac = 0;
+    }
+#endif
+    if (dac) {
+        ++amiga386_palettes;
+        plat_palette(shown_dac);        /* shown by this field's present, with its rows */
     }
     uint32_t changes = vga_shown_changes;
     if (changes == shown_changes) {
+        if (dac) {
+            plat_present(chunky, shown_rects, 0);   /* the palette alone */
+        }
         return;
     }
     shown_changes = changes;
