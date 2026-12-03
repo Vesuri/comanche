@@ -200,7 +200,7 @@ parent's image, and priced and confirmed by the profile window (`tools/perf_flig
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
 the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 
-The next steps, in the owner's order (2026-12-03): 16r, 16s, 16t, 16u, 16v, 16w. They are
+The next steps, in the owner's order (2026-12-03): 16r, 16s, 16t, 16x, 16u, 16v, 16w. They are
 priced by the demo profile after 16q ([feasibility](feasibility.md#the-demo-profile-after-16q):
 the demo flight's first 794 fields, 12.8 fields or 256 ms a frame, MEASURED); each gain
 below is INFERRED until its A/B. Each step: its change, its fidelity gates and a new plant
@@ -251,6 +251,21 @@ window again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the re
   - 16t2: the gates: `make t-vga386` and its plants, with a new plant: a map mask write
     lost on the direct path. Also `t-host386`, `t-amiga386` (the 68030 replay) and `smoke`.
   - 16t3: the meter's four measures and the profile window.
+- 16x, the window's byte stores inline: 5.4% of the window, 316 `rt_vga_st8` calls a field
+  at about 172 units, 133 each from the view's copy (root, 0929Bh) and the panel's scaler
+  (root, 171AFh), each a call, a register save and the window and write-form checks in
+  memory for one byte. INFERRED gain: 4–5% of the flight, the store at about 20–30 units.
+  - 16x1: `vga386.c` keeps, beside `vga_st_plain`, the one plane's base when the form is
+    mode 0's plain one with a single plane enabled (0 otherwise), updated wherever
+    `vga_st_plain` is.
+  - 16x2: at a VGA site's byte store (`translator/lower386.py`, the `rt_vga_st<w>` lowering,
+    byte width only), the translator emits the check inline: the offset inside the window,
+    the one plane's base non-zero, the shown page's mark as `rt_vga_st8` makes it, then one
+    `move.b`; any other case calls `rt_vga_st8` as now. Regenerate (`make gen386`).
+  - 16x3: the gates: `make t-gen386` (its audit), `t-m68k-prog386` and
+    `t-sab-m68k-prog386` with a new plant: the inline path taken with two planes enabled;
+    `t-vga386`, `t-host386`, `t-sab-host386`, `t-amiga386` and `smoke`.
+  - 16x4: the meter's four measures and the profile window.
 - 16u, the sky's native twin: (root, 18AC0h), its column loop at (root,
   18B03h)–(root, 18E0Dh). It takes 7.2% of the window: 192 columns a frame of 150 rows
   each, unrolled as `dec ch; lodsb; mov [edx], al`, at about 32 units a row. INFERRED
