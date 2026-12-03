@@ -4,7 +4,9 @@ Comanche.cpp's takeover, src/platform/amiga/platform386.c, src/runtime386 built 
 build/gen/root386.s) boots from the Shell, takes the machine over and runs the game
 with nothing replayed. A gdb fixture captures each frame the display shows (at
 amiga_display_shown: the bitplanes and the colour table the copper loads) until
---captures frames or --fields fields (by default 150 after the key). The run passes when:
+--captures frames or --fields fields (by default 150 after the key; the captures by
+default as many as the fields, as the display shows at most one new frame a field, so
+the fields end the run). The run passes when:
 - the takeover ran at least 100 fields, with no runtime stop and no hand-back (the game
   never exits by itself);
 - the screen is the game's 320x240: both copper lists open a 240-line display window
@@ -254,7 +256,7 @@ def colours(table: bytes) -> list[tuple[int, int, int]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--captures", type=int, default=400, help="shown frames to capture")
+    ap.add_argument("--captures", type=int, help="shown frames to capture (default: --fields)")
     ap.add_argument("--fields", type=int, default=KEY_AT + 150, help="fields before the run ends")
     ap.add_argument("--limit", type=float, default=3600, help="seconds for the model run")
     ap.add_argument("--no-build", action="store_true")
@@ -274,7 +276,7 @@ def main() -> int:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    gdb = fixture(OUT, args.captures, args.fields, edges)
+    gdb = fixture(OUT, args.captures or args.fields, args.fields, edges)
     env = dict(os.environ)
     env.update(AMIGA_CPU="68030", COM_ELF=str(elf), COM_ARGS=f"KEYAT={KEY_AT} JOYAT={JOY_AT}")
     for k in ("AMIGA_SETUP", "FAST_KB", "FAST_MEMORY", "EXTRA_ARGS"):

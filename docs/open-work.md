@@ -198,7 +198,7 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h and 55 ms after 16n, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms and after its movs from the window 296 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n and 44 ms after 16q's first field, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms) ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 - 16l, the menus (owner, 2026-12-01): profile the menus (the pilot selector, the main
   menu and the others the keyed milestones reach, m07–m26) and make them faster. The
   measure is a key's response on the test image (`tools/perf_keys.py`, the profile
@@ -207,6 +207,19 @@ the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 
   20 ms, and 4 after the highlight's plane passes became native twins
   ([feasibility](feasibility.md#the-steps-a-b)). Next: the other menus' keys by the
   milestones' schedules, each priced the same way.
+- 16q, the title (owner, 2026-12-03): its frames shown at the first field (done,
+  [feasibility](feasibility.md#the-steps-a-b)). Next, measured and not built: the logo's
+  rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages
+  at 0001h and 7D01h and move the start two rows, 164 bytes, a flip; line compare off),
+  which the field task's shadow by screen row converts as changed rows. A planar copy of
+  VGA memory in Chip RAM, shown by bitplane pointers at the start (a copy for each start
+  modulo the stride: 1 and 21 here; 733 lines of 82 bytes in use, about 270 KB as 8
+  planes of 336 pixels), converts only the lines whose bytes changed: over the title's
+  183 shown frames (fields 332–874) 44.2 rows a frame against 85.3 now (the c2p's, both
+  bitmaps' changes), the scroll 21.2 against 83.3, the hover 85.0 against 88.9; with
+  changed 32-pixel column spans 17.5 row-equivalents a frame (spans in today's path:
+  55.5). Both leave the unchanged-row compare (9.3% of the title); marks from the VGA
+  model's writes would replace it. The flight changes every row and gains nothing.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below every item above); the sound (2.2% of the
   flight); the title's retrace wait (17.9%, a wait the game makes).

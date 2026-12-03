@@ -396,8 +396,8 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   `src/platform/amiga/platform386.c` and the runtime built live. The clock is
   `clock386.c` (the live image's, shared). The field task shows the VGA model's displayed
   page (`vga_view`: the CRTC start, stride and rows) when its pixels, start, stride or
-  rows changed (`vga_shown_changes`, live builds only) or the DAC did, at most every
-  second field: the four planes interleave to a 320x240 chunky frame that
+  rows changed (`vga_shown_changes`, live builds only) or the DAC did, at the first
+  field that finds the change: the four planes interleave to a 320x240 chunky frame that
   `Comanche::present` converts (c2p) and queues, the DAC with it in the same update
   (`plat_palette` only sets the next present's palette). The page and the palette appear
   together, as on a VGA: the game draws the picture in the hidden page, writes the start
@@ -414,8 +414,14 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   return sites of its DAC loads) with the page then shown, and each frame displayed from
   just before the key to the waiting pilot selector: every frame's palette must be one
   the game loaded whole, every frame showing a loaded palette's picture must have that
-  palette, and the pilot selector's must be shown with it; `make t-sab-amiga-palette386`
-  plants the palette a field after its pixels (`PLANT_PALETTE_LATE`). Only the rows whose four plane spans
+  palette, and the pilot selector's must be shown with it; every page change must be
+  shown at the first field that finds it unless the DAC is being written (the fields
+  that leave a changed page unshown, `amiga386_held`, all waiting for the DAC,
+  `amiga386_held_dac`). `make t-sab-amiga-palette386` plants the palette shown after
+  its pixels were (`PLANT_PALETTE_LATE`) and a page shown at every second field only
+  (`PLANT_EVERY_OTHER_FIELD`). At most one new frame reaches the display a field:
+  `Comanche::verticalBlank` shows one queued update, and a present replaces one still
+  queued. Only the rows whose four plane spans
   differ from a shadow of the rows last shown are interleaved and converted, consecutive
   ones as one rectangle (step 16g); a row that wraps the 64K planes, the border rows past
   the picture when their colour changes, and every row after the guest opens are always

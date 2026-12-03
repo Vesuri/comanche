@@ -8,8 +8,9 @@
  *
  * The display: the field task (Comanche::field, each vertical blank) shows the VGA
  * model's displayed page (vga_view: the CRTC start address as latched at the retrace and
- * the line stride) when its pixels, its start or the DAC changed, at most every second
- * field, and never while the DAC is being written (vga_dac_settled): the palette and the
+ * the line stride) when its pixels, its start or the DAC changed, at the first field
+ * that finds the change, and never while the DAC is being written (vga_dac_settled):
+ * the palette and the
  * page change in the same frame, as the game changes them in the same retrace. The page's four
  * planes interleave into a 320x240 chunky frame (the model's rows; rows a mode does not
  * have show its overscan colour, as a VGA's border), which Comanche::present converts to
@@ -270,9 +271,13 @@ static uint16_t shadow_kind[AMIGA_SCREEN_ROWS];
 static struct plat_rect shown_rects[AMIGA_SCREEN_ROWS];
 static uint8_t shown_dac[768];
 static uint32_t shown_changes = 0xffffffffu;
-static uint8_t field_phase;
 /* Frames converted and palettes shown (the fixtures read them). */
 volatile uint32_t amiga386_frames, amiga386_palettes;
+/* Fields that found the page changed and left it unshown, and those of them that waited
+ * for the DAC (tests/amiga_palette386.py: equal, every change shown at the first field
+ * the DAC allows). At most one new frame a field still: Comanche::verticalBlank shows
+ * one queued update, and a present replaces one still queued. */
+volatile uint32_t amiga386_held, amiga386_held_dac;
 
 static int dac_changed(void)
 {
@@ -456,11 +461,17 @@ void amiga386_field(void)
     /* The DAC as the guest left it at least a field ago: a field that finds it written
      * since the last waits a field, the picture with it (vga386.c vga_dac_settled). */
     int settled = vga_dac_settled();
-    if (++field_phase & 1) {
+    int pending = vga_shown_changes != shown_changes;
+#ifdef PLANT_EVERY_OTHER_FIELD
+    static uint8_t phase;               /* tests/amiga_palette386.py: every second field only */
+    if (++phase & 1) {
+        amiga386_held += (uint32_t)pending;
         return;
     }
-    if (!settled) {
-        --field_phase;                  /* the next field shows */
+#endif
+    if (!settled) {                     /* the next field shows */
+        amiga386_held += (uint32_t)pending;
+        amiga386_held_dac += (uint32_t)pending;
         return;
     }
     uint32_t start, stride, rows;
@@ -470,8 +481,15 @@ void amiga386_field(void)
     }
     int dac = dac_changed();
 #ifdef PLANT_PALETTE_LATE
-    static uint8_t late;                /* tests/amiga_palette386.py: the palette a field late */
+    /* tests/amiga_palette386.py: the palette after its pixels, once the display showed them
+     * (a present a field later could replace theirs before a vertical blank showed it) */
+    extern volatile uint32_t amiga_display_count;
+    static uint8_t late;
+    static uint32_t late_shown;
     if (late) {
+        if (amiga_display_count == late_shown) {
+            return;
+        }
         late = 0;
         ++amiga386_palettes;
         plat_palette(shown_dac);
@@ -480,6 +498,7 @@ void amiga386_field(void)
     }
     if (dac) {
         late = 1;
+        late_shown = amiga_display_count;
         dac = 0;
     }
 #endif

@@ -196,7 +196,7 @@ checks). Emulated fields; every figure MEASURED, 2026-11-30.
 
 | Phase | Fields | Frames |
 |---|---|---|
-| the title's flight | 495–995 (captures 0–4) | 127 flips, 87 shown (the field task shows a page at most every other field): 5.7 fields (114 ms) a shown frame |
+| the title's flight | 495–995 (captures 0–4) | 127 flips, 87 shown (that image's field task showed a page at most every other field): 5.7 fields (114 ms) a shown frame |
 | the demo's load | 1,066 (the title's last flip; `WIN3.PCX`) to 1,831 (the flight's first): 15.3 s; profiled 1,095–1,795 (captures 6–12) | none; 30 files opened, `DEMO1.SCR` at 1,804 |
 | the demo flight's first 20 s | 1,895–2,895 (captures 14–23) | 26, each shown: 38.4 fields (768 ms) a frame |
 
@@ -303,6 +303,7 @@ runs an arm) and priced by the profile window over the demo flight's captures 14
 | 16n's string path, a movs's own direct path (MEASURED 2026-12-02, against the transpose's image) | 2.89 → 2.75 (58 → 55 ms), −4.8% (noise 0.05) | 328.5 → 329, within noise (2) | 16.31 → 15.59 (326 → 312 ms), −4.4% (noise 0.21) | in the transpose image's demo flight (captures 9–13): `rt_vga_string_c` 10.3%, 65 calls a field at about 1,600 cycle units each, some 24 bytes a plane a call (the profile's per-PC counts); the switch 43 → 43 |
 | 16j's remainder, the remap's image pass as a twin (MEASURED 2026-12-02, against the string path's image) | within noise | 330 → 310.5 (6.6 → 6.2 s), −5.9% (noise 1) | within noise | in the string path's image's load (captures 6–8): the remap's pass (root, 2D48Ah) 31.1% of capture 7 and 6.9% of capture 8 |
 | 16n's movs from the window (MEASURED 2026-12-02, against the remap twin's image) | within noise | 321 → 269.5 (6.4 → 5.4 s), −16.0% (noise 2) | 15.31 → 14.78 (306 → 296 ms), −3.5% (noise 0.10) | each `rt_vga_string_c` call from the title's end on (the remap twin's image, the method in the commit): a latched copy of 23,780 bytes (`rep movsb`, write mode 1) in the load and one of 19,680 at the title's end, four `rep movsd` of 5,022 longs out of the window into memory between them, and in the flight 36 `rep movsb` of 3 bytes a frame out of the window, each byte through the C path's two calls; the switch within noise |
+| 16q, a page shown at the first field that finds it (MEASURED 2026-12-03, against `cbf8f11`'s image) | 2.73 → 2.21 (55 → 44 ms), −18.8% (noise 0.07) | 271 → 272, within noise (2) | 14.81 → 14.83, within noise (0.03) | the field task showed a page at every second field only, so a frame the guest finished in the field between waited two (72 of the title's 160 gaps between shown frames were 4 fields, in the parent's image: a gdb stop at each `plat_present` and flip, fields 400–874); the guest flips every 1.87 fields there, the profile window's captures 0–4 (fields 301–801): the field task 19.7% (its unchanged-row compare 9.3%), the c2p 12.3%, the game's retrace wait about 31%; the switch 41.5 → 41, within noise (1) |
 
 The releases, the same way (the 0.1 archive's image against 0.2's, `tools/perf_meter.py`,
 two runs an arm, MEASURED 2026-12-01): the title 5.81 → 3.22 fields a shown frame (116 →

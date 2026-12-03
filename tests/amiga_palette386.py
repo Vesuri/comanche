@@ -17,7 +17,11 @@ copper's colour table, as tests/amiga_smoke386.py). The run passes when:
 - every frame shown whose pixels are a loaded palette's picture has that palette (none
   the picture with the palette before it);
 - the pilot selector's load (its return site (root, 2A7DDh)) was recorded after the key
-  and a frame showed its picture with its palette.
+  and a frame showed its picture with its palette;
+- every page change was shown at the first field that found it, unless the DAC was
+  being written (platform386.c amiga386_held equal to amiga386_held_dac over the run:
+  the fields that left a changed page unshown, and those of them that waited for the
+  DAC).
 --sabotage builds the image with each plant (build/amiga-plant/<name>, as
 tests/amiga_smoke386_sabotage.py) and must fail it. Written for this project.
 """
@@ -44,8 +48,10 @@ PILOTS = 0x2A7DD                        # the pilot selector's load after the ke
 # them, MEASURED by scanning the image)
 SITES = (0x06FD2, 0x070CF, 0x07197, 0x07CC8, 0x2A4FB, 0x2A72D, 0x2A7DD, 0x2A89E, 0x2A8F0,
          0x2A9C4, 0x08277)
-PLANTS = [("PALETTE_LATE", "the palette shown a field after its pixels (platform386.c amiga386_field)",
-           "another palette")]
+PLANTS = [("PALETTE_LATE", "the palette shown after its pixels were (platform386.c amiga386_field)",
+           "another palette"),
+          ("EVERY_OTHER_FIELD", "a page shown at every second field only (platform386.c amiga386_field)",
+           "unshown")]
 
 
 def fixture(out: Path) -> str:
@@ -90,6 +96,7 @@ end
 break Comanche::verticalBlank if amiga_frames >= {END}
 commands
   silent
+  printf "COM_PAL_HELD %u dac %u\\n", amiga386_held, amiga386_held_dac
   printf "COM_PERF_OK\\n"
   quit 0
 end
@@ -145,6 +152,15 @@ def analyse(lines: list[str], OUT: Path) -> int:
     print(f"{len(loads)} palette loads ({len(pictures)} from field {FROM}: "
           + ", ".join(f"{s:05X}h at {f}" for _, s, f, _, _ in pictures) + f"), {len(caps)} frames shown")
     problems, matched = [], set()
+    held = next((tuple(map(int, re.match(r"COM_PAL_HELD (\d+) dac (\d+)", x).groups()))
+                 for x in lines if x.startswith("COM_PAL_HELD ")), None)
+    if held is None:
+        problems.append("no count of the fields that left a page unshown")
+    elif held[0] != held[1]:
+        problems.append(f"{held[0] - held[1]} fields left a changed page unshown with the DAC settled "
+                        f"({held[0]} unshown, {held[1]} waiting for the DAC)")
+    else:
+        print(f"every page change shown at its first field ({held[1]} fields waited for the DAC)")
     for k, field, bpr in caps:
         pal = tuple(S.colours((OUT / f"{k}-colours.bin").read_bytes()))
         pixels = S.shown((OUT / f"{k}-planes.bin").read_bytes(), bpr)
