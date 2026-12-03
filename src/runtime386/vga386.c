@@ -41,6 +41,23 @@ uint8_t vga_st_plain;
  * the read form is r_fast's (read mode 0 unchained; 0 otherwise: every load takes the C
  * path), loads the four latches and returns that plane's byte, as vga_rd does. */
 uint8_t vga_ld_plain;
+/* 16x: a VGA site's byte store inline (translator/lower386.py vga_st8) takes the window
+ * offset below vga_st_size to vga_st_one, the one enabled plane's bytes: vga_st_size is
+ * the window's size up to one plane's 64K (vga_st_lim) while the form is FAST_PLAIN with
+ * a single plane enabled, 0 otherwise (every store calls rt_vga_st8). vga_st_tab gives
+ * each map mask's one plane (0: none or several); entry386.s's rt_out16 reads it too. */
+uint8_t *const vga_st_tab[16] = {
+#ifdef PLANT_ST_ONE
+    /* tests/host386_sabotage.py: several planes enabled taken as the lowest one */
+    0, vga_planes[0], vga_planes[1], vga_planes[0], vga_planes[2], vga_planes[0],
+    vga_planes[1], vga_planes[0], vga_planes[3], vga_planes[0], vga_planes[1],
+    vga_planes[0], vga_planes[2], vga_planes[0], vga_planes[1], vga_planes[0]
+#else
+    0, vga_planes[0], vga_planes[1], 0, vga_planes[2], 0, 0, 0, vga_planes[3]
+#endif
+};
+uint8_t *vga_st_one;
+uint32_t vga_st_size, vga_st_lim;
 #define win_base vga_win_base
 #define win_size vga_win_size
 /* Text mode 3: the game sets it only on its way out to DOS, then prints through DOS and
@@ -79,6 +96,9 @@ static uint8_t map_mask(void)
 static void st_update(void)
 {
     vga_st_plain = w_fast == FAST_PLAIN ? w_mask : 0;
+    vga_st_lim = win_size < 0x10000 ? win_size : 0x10000;
+    vga_st_one = vga_st_tab[vga_st_plain & 0x0f];
+    vga_st_size = vga_st_one ? vga_st_lim : 0;
     vga_ld_plain = r_fast ? (uint8_t)((gc[4] & 3) + 1) : 0;
 }
 

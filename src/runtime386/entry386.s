@@ -57,6 +57,10 @@
 	xref	vga_win_base
 	xref	vga_win_size
 	xref	vga_st_plain
+	xref	vga_st_tab
+	xref	vga_st_one
+	xref	vga_st_size
+	xref	vga_st_lim
 	xref	vga_seq
 	xref	vga_seq_i
 	xref	vga_w_mask
@@ -192,7 +196,8 @@ rt_out8:	PORT_OUT	8
 ; index 2, the map mask (99.2% of the VGA port writes in m11-flight, 99.4% in
 ; m05-attract-cockpit, MEASURED in the reference's ports.csv), sets the index and the
 ; mask in the model and the mask's direct forms as vga386.c vga_port_out does (w_mask,
-; and vga_st_plain while the write form is FAST_PLAIN); any other port or index, and
+; and vga_st_plain while the write form is FAST_PLAIN, with 16x's vga_st_one and
+; vga_st_size); any other port or index, and
 ; text mode, take the C path. d6 and d7 are kept as the C path keeps them.
 VGA_FAST_PLAIN	equ	1		; vga386.c's FAST_PLAIN (a static assertion there)
 rt_out16:
@@ -216,6 +221,15 @@ rt_out16:
 	beq.s	.plain
 	moveq	#0,d7
 .plain:	move.b	d7,vga_st_plain
+	move.l	a0,-(a7)		; 16x: the one plane's bytes and size, as vga386.c st_update
+	andi.l	#$0f,d7
+	lea	vga_st_tab,a0
+	move.l	(a0,d7.l*4),d7
+	move.l	d7,vga_st_one
+	beq.s	.none
+	move.l	vga_st_lim,d7
+.none:	move.l	d7,vga_st_size
+	movea.l	(a7)+,a0
 	endc				; PLANT_OUT_MASK, tests/host386_sabotage.py: the write lost
 	move.l	(a7)+,d7
 	rts

@@ -42,8 +42,14 @@ PLANTS = [
     # 26 milestones pass), so it has no plant: the latched copy's is FROM_VGA_LATCH
     ("FAST_STRING", "EDI one element short after a direct string op (vga386.c string_fast)",
      "m07-pilots", "", []),
+    # a byte store into one plane is inline since 16x (translator/lower386.py vga_st8):
+    # rt_vga_st8's direct path (several planes) is first reached, of the milestones, in the
+    # pilot selector, and the inline path with several planes (ST_ONE) in the attract
+    # cockpit (MEASURED: both pass m02-m04)
     ("VGA_ST8", "plane 3 dropped by a byte store's own direct path (entry386.s rt_vga_st8)",
-     "m04-attract-external", "m04-attract-external-0", []),
+     "m07-pilots", "m07-pilots-0", []),
+    ("ST_ONE", "several planes enabled taken as the lowest one by the inline byte store (vga386.c vga_st_tab)",
+     "m05-attract-cockpit", "m05-attract-cockpit-0", []),
     ("VGA_ST16", "plane 3 dropped by a word store's own direct path (entry386.s rt_vga_st16)",
      "m04-attract-external", "m04-attract-external-0", []),
     ("VGA_STRING", "plane 3 dropped by a movs's own direct path (entry386.s rt_vga_string)",

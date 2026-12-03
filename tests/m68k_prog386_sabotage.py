@@ -143,9 +143,22 @@ def vga_stos_backward():
     L.Lowering.step_idx = step_idx
 
 
+def vga_st8_past():
+    """A VGA site's inline byte store lands one byte past its address (Lowering.vga_st8, 16x)."""
+    real = L.Lowering.e
+
+    def e(self, line):
+        if self.c.vga and line.startswith("move.b ") and line.endswith(",(a0,d6.l)"):
+            line = line.replace(",(a0,d6.l)", ",(1,a0,d6.l)")
+        elif self.c.vga and line.startswith("move.b ") and line.endswith(",(a0,d7.l)"):
+            line = line.replace(",(a0,d7.l)", ",(1,a0,d7.l)")
+        real(self, line)
+    L.Lowering.e = e
+
+
 PLANTS = [unknown_reads_nothing, first_successor_only, poll_live_dropped, chain_inverted, table_shifted,
           stack_test_inverted, no_guard, branch_to_fall_through, far_target_off_by_one,
-          fused_flags_not_stored, df_trap_dropped, vga_stos_backward]
+          fused_flags_not_stored, df_trap_dropped, vga_stos_backward, vga_st8_past]
 
 
 # -- the audit's plants (translator/prog386.audit must fail) -------------------------------

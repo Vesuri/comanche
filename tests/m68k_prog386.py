@@ -71,6 +71,16 @@ rt_vga_st32:	move.b	7(a7),(a0)
 	move.b	5(a7),2(a0)
 	move.b	4(a7),3(a0)
 	rts
+; 16x's inline byte store (translator/lower386.py vga_st8) over the same plain memory: the
+; window from linear 0 at the guest's own bytes, its size half of the 4G, so a store below
+; linear 80000000h takes the inline path and any other calls rt_vga_st8; no shown page.
+	cnop	0,4
+vga_win_base:	dc.l	0
+vga_st_size:	dc.l	$80000000
+vga_st_one:	dc.l	$80000000	; tests/m68k_386.py GUEST
+vga_shown_start:	dc.l	0
+vga_shown_bytes:	dc.l	0
+vga_shown_changes:	dc.l	0
 rt_vga_string:
 	movem.l	d2-d4/a1-a3,-(a7)
 	move.l	d6,d2
@@ -147,6 +157,7 @@ rt_vga_string:
 .done:	movem.l	(a7)+,d2-d4/a1-a3
 	rts
 """
+assert M.GUEST == 0x80000000, "VGA_STUBS vga_st_one"
 M.HELPERS = M.HELPERS + VGA_STUBS       # the harness assembles HELPERS after every batch
 REF = re.compile(r"\bR_[0-9A-F]{5}\b")
 TABLE = re.compile(r"\bCJ_([0-9A-F]{5})\b")      # a computed-jump table (prog386.table_label)

@@ -249,6 +249,14 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   MEASURED in the reference's port logs) sets the sequencer's index and mask, `w_mask`
   and `vga_st_plain` in `entry386.s` itself (`rt_out16`, 16t, plant `OUT_MASK`; `MAP_MASK`
   applies there too); every other port write takes `port_out`.
+  A byte store at a VGA site runs inline (`lower386.py vga_st8`, 16x): its window offset
+  below `vga_st_size` (the window up to one plane's 64K while write mode 0's plain form
+  has a single plane enabled, 0 otherwise; `vga386.c st_update` and `rt_out16` keep it
+  with `vga_st_one`, that plane's bytes) is one `move.b` there and the shown page's count
+  as `rt_vga_st8` keeps it; any other store calls `rt_vga_st8` from a cold path (plants
+  `ST_ONE` in `tests/host386_sabotage.py`, `vga_st8_past` in
+  `tests/m68k_prog386_sabotage.py`, whose stubs split the plain window between the two
+  paths).
   A word store takes the same direct path (`rt_vga_st16`, plant `VGA_ST16`), and a single
   `stos` at a VGA site lowers as a VGA store and EDI's step, not a string op
   (`lower386.py vga_stos_one`, 16p; plant `vga_stos_backward` in

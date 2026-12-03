@@ -937,7 +937,8 @@ RUNTIME_NAMES = ("rt_trap", "rt_poll", "rt_int", "rt_fault", "rt_halt", "rt_unma
                  "rt_ret_mismatch", "rt_ret_stop", "rt_dispatch_near", "rt_dispatch_call", "rt_dispatch_far",
                  "rt_dispatch_farcall", "rt_in8", "rt_in16", "rt_in32", "rt_out8", "rt_out16",
                  "rt_out32", "rt_vga_ld8", "rt_vga_ld16", "rt_vga_ld32", "rt_vga_st8", "rt_vga_st16",
-                 "rt_vga_st32", "rt_vga_string")
+                 "rt_vga_st32", "rt_vga_string", "vga_win_base", "vga_st_size", "vga_st_one",
+                 "vga_shown_start", "vga_shown_bytes", "vga_shown_changes")
 
 
 def audit(prog: Program, stats: Counter, text: list[str], twins: dict[str, list[str]] | None = None) -> int:

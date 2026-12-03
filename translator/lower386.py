@@ -373,6 +373,32 @@ class Lowering:
         self.swap(dst, w)
         return dst
 
+    def vga_st8(self, src: str) -> None:
+        """A byte store at a VGA site (16x), a0 its host address: its window offset below
+        vga_st_size (0 unless the write form is mode 0's plain one with a single plane
+        enabled, src/runtime386/vga386.c) goes to that plane's bytes (vga_st_one) with one
+        move.b, and a store in the shown page counts a shown change, as rt_vga_st8 does;
+        any other store calls rt_vga_st8 (a cold call). The view's copy (root, 0929Bh)
+        and the panel's scaler (root, 171AFh) store a byte at a time into one plane."""
+        t = "d6" if src != "d6" else "d7"
+        done = self.local()
+        call = self.cold_exit([f"move.l {src},-(a7)", "jsr rt_vga_st8", "lea 4(a7),a7",
+                               f"bra {done}"])
+        self.e(f"move.l a0,{t}")
+        self.e(f"sub.l a6,{t}")
+        self.e(f"sub.l vga_win_base,{t}")
+        self.e(f"cmp.l vga_st_size,{t}")
+        self.e(f"bhs {call}")
+        self.e("movea.l vga_st_one,a0")
+        self.e(f"move.b {src},(a0,{t}.l)")
+        self.e(f"sub.l vga_shown_start,{t}")
+        self.e(f"andi.l #$ffff,{t}")
+        self.e(f"cmp.l vga_shown_bytes,{t}")
+        self.e(f"bhs.s {done}")
+        self.e("addq.l #1,vga_shown_changes")
+        self.at(done)
+        self.stats["vga st8 inline"] += 1
+
     def swap(self, r: str, w: int) -> None:
         if w == 16:
             self.e(f"ror.w #8,{r}")
@@ -384,9 +410,12 @@ class Lowering:
     def store(self, ea: str, w: int, src: str, keep: bool = False) -> None:
         """Data register src's low w bits to ea, little-endian (src swapped back if keep).
         At a VGA site through rt_vga_st<w> (a0 = the host address, the value on the stack;
-        src is left as it is)."""
+        src is left as it is), a byte inline first (vga_st8)."""
         if self.c.vga:
             self.e(f"lea {ea},a0")
+            if w == 8:
+                self.vga_st8(src)
+                return
             self.e(f"move.l {src},-(a7)")
             self.e(f"jsr rt_vga_st{w}")
             self.e("lea 4(a7),a7")
