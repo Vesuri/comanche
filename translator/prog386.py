@@ -15,7 +15,8 @@ direct, far or traced indirect target, each entry of an annotations/computed-jum
 table (the renderer's unrolled run: its entry follows a span's height, which the traces
 reach only up to their tallest), the resume point past the name of each call to an
 annotations/inline-args.csv callee, a code pointer stored as an immediate where an
-indirect transfer reads its target (the object handlers), or the instruction after a transfer, a mode switch
+indirect transfer reads its target (the object handlers), a constant loaded into the
+register of an indirect call or jump (a damaged cockpit screen's routine), or the instruction after a transfer, a mode switch
 (mov cr0), an SS load, an interrupt or a self-modified instruction. A block runs from its
 leader to its first transfer or the next leader. Labels: R_<offset> (the image offset, 5
 hex digits); 16-bit code has two versions, R_<offset>_w on a 16-bit stack and _b on a
@@ -232,6 +233,7 @@ class Program:
                     self.table_entries.add(off)
         self.resumes = self.inline_resumes()
         self.stored = self.stored_pointers()
+        self.consts = self.register_constants()
         self.build()
 
     def inline_resumes(self) -> set[int]:
@@ -300,6 +302,40 @@ class Program:
                     out.add(t)
         return out
 
+    def register_constants(self) -> set[int]:
+        """The constants an indirect `call reg` or `jmp reg` can reach (the cockpit screens'
+        calls: `mov eax, 7700h; call eax` at (root, 0EF48h) and 0EF85h, a screen's routine
+        while its byte at 19ECEh/19ECFh is negative, its damage (INFERRED): a crash into a hill
+        or enemy fire takes it): every `mov reg, imm` in the straight run of up to six instructions before
+        the site, stopping at any other write of reg or a transfer that does not fall
+        through, past a constant only when a conditional jump between it and the site can
+        skip what follows. Each is a leader, executed or not; tools/sweep.py's constants
+        decodes the same ones."""
+        before = {off + i.size: off for off, i in self.insn.items()}
+        stops = ("jmp", "jmpf", "call", "callf", "ret", "retf", "iret")
+        out = set()
+        for site in self.indirect:
+            i = self.insn.get(site)
+            if i is None or i.op not in ("call", "jmp") or not isinstance(i.operands[0], Reg):
+                continue
+            reg, at = i.operands[0], site
+            for _ in range(6):
+                p = before.get(at)
+                if p is None or self.insn[p].op in stops:
+                    break
+                q = self.insn[p]
+                if q.operands and q.operands[0] == reg and q.op not in ("cmp", "test", "push"):
+                    if q.op != "mov" or not isinstance(q.operands[1], Imm):
+                        break
+                    t = self.off_of(q, q.operands[1].value & L.MASK[q.osize])
+                    if self.mode.get(t) == self.mode[site]:
+                        out.add(t)
+                    if not any(self.insn[k].op in ("jcc", "jcxz", "loop", "loope", "loopne")
+                               for k in range(p + q.size, site) if k in self.insn):
+                        break
+                at = p
+        return out
+
     # -- addresses ---------------------------------------------------------------------
     @staticmethod
     def off_of(i: Insn, ip: int) -> int:
@@ -352,7 +388,7 @@ class Program:
         if not hasattr(self, "push_calls"):
             self.push_calls = self.find_push_calls()
         lead = set(self.entries) | self.polls | set(self.push_calls.values()) | self.table_entries
-        lead |= self.resumes | self.stored
+        lead |= self.resumes | self.stored | self.consts
         lead |= {t for ts in self.indirect.values() for t in ts}
         lead |= {t for _, t in self.far.values()}
         for off, i in self.insn.items():
@@ -481,7 +517,7 @@ class Program:
         for x, ss in intra.items():
             for s in ss:
                 preds[s].add(x)
-        outside = set(self.entries) | self.table_entries | self.resumes | self.stored
+        outside = set(self.entries) | self.table_entries | self.resumes | self.stored | self.consts
         outside |= {t for ts in self.indirect.values() for t in ts} | {t for _, t in self.far.values()}
         outside |= {x for x, b in B.items() if b.mode != "pm32" or any(o in self.smc for o in b.offs)
                     or (b.offs[-1] in self.push_calls and not isinstance(b.insns[-1].operands[0], Rel))}
@@ -987,7 +1023,8 @@ def audit(prog: Program, stats: Counter, text: list[str], twins: dict[str, list[
     # the resume points past inline names and the stored code pointers: each a leader
     # recomputed here, not the sets the leaders came from
     for name, want in (("resume points past an inline name", prog.inline_resumes()),
-                       ("code pointers stored as immediates", prog.stored_pointers())):
+                       ("code pointers stored as immediates", prog.stored_pointers()),
+                       ("constants of an indirect call or jump", prog.register_constants())):
         unled = sorted(want - set(prog.blocks))
         checks.append((not unled, f"{name} without a block: {len(unled)} of {len(want)}"
                                   f" {' '.join(f'{o:05X}' for o in unled[:12])}"))

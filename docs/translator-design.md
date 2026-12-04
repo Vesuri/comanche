@@ -129,7 +129,8 @@ Gate 4 ([phases](phases.md)). Written after X-Wing's back end (`lower.py`, `emit
   dispatcher exits, live operands, VGA sites and trace entries. Its exact checks: a poll
   check at each frozen poll point and nowhere else, dispatcher exits only at the map's
   indirect and non-static far sites, every executed start of the map in a block, every
-  computed-jump entry, resume point past an inline name and stored code pointer in a
+  computed-jump entry, resume point past an inline name, stored code pointer and
+  constant of an indirect call or jump in a
   block (below), every `annotations/hle.csv` row in the stub or a root twin (below), and
   each twin's checks.
 - The root's native twins (D17; `annotations/hle.csv` kind `twin`, `src/hle386/<service>.s`,

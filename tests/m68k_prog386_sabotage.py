@@ -260,9 +260,17 @@ def lose_stored_pointer(prog):
     prog.liveness()
 
 
+def lose_register_constant(prog):
+    """An unexecuted constant of an indirect call (a damaged cockpit screen's routine, (root, 8F00h)) left without a block."""
+    x = min(prog.consts - prog.executed)
+    prog.consts = prog.consts - {x}
+    prog.build_blocks()
+    prog.liveness()
+
+
 AUDIT_PLANTS = [narrow_push_sites_lost, drop_poll, extra_spill, lose_trace_entry, stray_dispatch, twin_poll_kept, twin_entry_outside,
                 lose_table_entry,
-                lose_resume, lose_stored_pointer]
+                lose_resume, lose_stored_pointer, lose_register_constant]
 
 
 def main() -> int:
