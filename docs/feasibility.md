@@ -358,6 +358,15 @@ quotes them, and 16l's cursor on the test image (below).
 noise (3). The 0.3 ReadMe's history entry quotes them, and 16l's cursor after the
 highlight's twins on the test image (below).
 
+0.3's archive image against 0.4's (`tools/perf_meter.py`, two runs an arm, MEASURED
+2026-12-04; the 0.4 image built at `a8e5a2f`, which differs from the release only in its
+version strings): the title 2.79 → 2.09 fields a shown frame (56 → 42 ms), −25.3% (noise
+0.03); the load 259.5 → 265.5 fields (5.19 → 5.31 s), +2.3% (noise 1); the flight 14.93
+→ 10.16 fields a frame (299 → 203 ms), −32.0% (noise 0.03); the switch 42 → 38.5 fields
+(0.84 → 0.77 s), −8.3% (noise 1). The 0.4 ReadMe's history entry quotes them. The load
+is the one figure that grew; sound now plays through disk I/O (`0ea8a7d`), the likely
+cost (INFERRED).
+
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
 run's entries (`translator/prog386.py`, `chain`). A target outside the table is still

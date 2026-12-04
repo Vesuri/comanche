@@ -11,7 +11,7 @@ Copied from X-Wing's at `eecf1ba` (itself from Secret Weapons of the Luftwaffe's
 adapted ([upstream](upstream.md)). X-Wing's and SWOTL's `docs/release.md` hold the reasons
 behind the rules kept here. The slave is in [whdload](whdload.md).
 
-- **Version:** `VERSION` holds `0.3`. The literal version and the date 02.12.2026 appear in
+- **Version:** `VERSION` holds `0.4`. The literal version and the date 04.12.2026 appear in
   the game's `$VER` (`src/platform/amiga/version.s`), in the slave's `slv_info` and `$VER`,
   in the helper's `$VER` (`tools/install-data/install_config.h`), in `Install`'s `$VER`
   and in the ReadMe's History. Nothing is stamped at build time, so
@@ -25,11 +25,11 @@ behind the rules kept here. The slave is in [whdload](whdload.md).
   with the drawer icon: `Comanche` (the stripped image), `Comanche.slave`, `Comanche.inf`,
   `ComancheInstallData`, `Install`, `Install.info`, `ReadMe`, `ReadMe.info` and
   `LICENSE.LGPL.txt`. AmigaXDev's `amigaxdev.release` packs them: LH5, level-0 headers,
-  sorted members, the DOS stamp of 02.12.2026. Any member whose SHA-256 is an original's
+  sorted members, the DOS stamp of 04.12.2026. Any member whose SHA-256 is an original's
   (every manifest that pins original material) is refused, and so is an existing archive.
 - **Audit:** `tools/check_release.py` decodes every member with Lhasa and checks the CRCs,
   the exact member set and identity with the build outputs; the HUNK and icon magics and
-  the version strings; the ReadMe's sections and its early-alpha notice; the slave header
+  the version strings; the ReadMe's sections and its alpha notice; the slave header
   (flags, 2 MiB Chip, 6.5 MiB ExpMem, the quit key); original file names; and every
   member against any 64-byte block, forward or byte-reversed, of the original installer's
   tree, the unpacked `COMANCHE.EXE` and the three floppy images. `--plant FILE` puts a
@@ -74,6 +74,6 @@ make publish          # the GitHub release: a dry run; PUBLISH=1 publishes
 the release image, audits the archive again and checks it against its `.sha256`: the
 image must be the one the archive holds. It tags HEAD with the version (HEAD must be on
 `main` on GitHub, the tag and release new), creates the GitHub release "Comanche
-<version> (<date>)" marked latest, with the early-alpha notice and the ReadMe's history
+<version> (<date>)" marked latest, with the alpha notice and the ReadMe's history
 entry as its notes, uploads the archive and its `.sha256`, and downloads the archive
 again to compare. Without `PUBLISH=1` it prints the tag, title and notes only.

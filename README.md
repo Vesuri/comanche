@@ -10,13 +10,12 @@ original's VGA version (320×240, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music is resynthesised on Paula, and its digitized sound effects
 play on Paula.
 
-Current Amiga release: **0.3 (02.12.2026), an early alpha**.
+Current Amiga release: **0.4 (04.12.2026), an alpha**.
 
-## What to expect from 0.3
+## What to expect from 0.4
 
-0.3 runs the original game more than twice as fast as 0.1, but making it faster has
-only begun. It is for people who want to try the port early and report what they find, not
-yet for playing.
+0.4 flies a mission at about 12 frames per second on a 68030. It is playable; expect
+rough edges, and please report what you find.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
   and compared step by step with the PC original under DOSBox-X. At each of these points
@@ -29,19 +28,23 @@ yet for playing.
   - the detail levels and large pixels;
   - the RAH-66 overview, the pilot statistics, the demo and the credits;
   - aborting a mission and the exit to DOS.
-- **Joysticks:** the game's handling of a Normal Joystick and a Flightstick with
-  throttle matched the original, with the PC joystick's readings fed to it. Reading the
-  Amiga's joystick ports is untested beyond the fire button: the directions, the second
-  button, the analog mode and the throttle have not been tried yet.
-- **Speed:** a few frames per second on a 68030, and the menus and scene loads are
-  slow too. On an emulated A1200 with a 50 MHz 68030, 0.3 shows a demo flight frame in
-  0.30 s (0.2: 0.35 s, 0.1: 0.77 s), loads the demo in 5.3 s (6.9 s, 15.6 s) and
-  switches between the cockpit and the external view in 0.9 s (0.1: 3.9 s).
-  There are plenty of known optimization opportunities, and future releases will
-  address them: making it faster is the port's next step.
+- **Played:** missions flown on an emulated A1200 with a 68030: flying into a hill,
+  being shot down, a damaged cockpit display, failing a mission, chaff and flares, the
+  view and display keys and every Detail menu entry, without a stop.
+- **Joysticks:** a digital joystick in port 2 (the game's Normal Joystick) has been
+  flown: its directions and fire button work, without calibrating. The game's handling
+  of a Flightstick with throttle matched the original, with the PC joystick's readings
+  fed to it; the second button, the analog mode and the throttle have not been tried on
+  the Amiga yet.
+- **Speed:** about 12 frames per second in a mission on an emulated A1200 with a 50 MHz
+  68030 (counted from a recording of a flight); switching views and loading a scene
+  still take a moment. In the speed tests' attract demo, 0.4 shows a flight frame in 0.20 s (0.3:
+  0.30 s, 0.1: 0.77 s), loads the demo in 5.3 s (0.1: 15.6 s), shows the title's
+  flight at 42 ms a frame (0.3: 56 ms) and switches between the cockpit and the
+  external view in 0.8 s (0.1: 3.9 s).
 - **Unsupported paths stop the game:** where the game does something the port does not
-  support yet, it stops rather than guessing. The tests do not cover every mission:
-  crashing, being shot down and completing a mission are not tested yet.
+  support yet, it stops rather than guessing. Completing a mission and its debriefing
+  have not been tried yet.
   - Started with the **Comanche** icon, a requester shows the reason.
   - Under WHDLoad the requester says "Comanche stopped".
   - From a Shell, the reason appears in the Shell.
@@ -66,7 +69,7 @@ yet for playing.
   `OVERKILL.000` to `.002` copied from them. Other releases, including the earlier
   floppy builds 001758 and 001876, are not supported.
 
-Extract `Comanche-0.3.lha`, open its **Comanche Install** drawer and run **Install**.
+Extract `Comanche-0.4.lha`, open its **Comanche Install** drawer and run **Install**.
 Select the destination and the drawer with the disks. Every file is checked, and
 damaged or other disks are refused. The game is installed as the original installer
 sets it up, for a Sound Blaster.

@@ -20,8 +20,8 @@ import subprocess
 from pathlib import Path
 from package_release import ORIGINAL_HASHES, PREFIX, ROOT, crc16, members
 
-DATE = '02.12.2026'
-STAMP = (((2026 - 1980) << 9) | (12 << 5) | 2) << 16
+DATE = '04.12.2026'
+STAMP = (((2026 - 1980) << 9) | (12 << 5) | 4) << 16
 INSTALL = Path(os.environ.get('COM_INSTALLED', ROOT / 'tmp/dos/installed/COMANCHE'))
 UNPACKED = Path(os.environ.get('COM_UNPACKED', ROOT / 'tmp/dos/inspect/unpacked'))
 IMAGES = Path(os.environ.get('COM_DISK_IMAGES', ROOT / 'tmp/dos/disks'))
@@ -110,7 +110,7 @@ def main():
         assert b'$VER: ' + name.encode() + b' ' + version + b' (' + DATE.encode() + b')' in payloads[name], 'version: ' + name
     assert b'$VER: Install ' + version + b' (' + DATE.encode() + b')' in payloads['Install']
     assert b'version ' + version + b' (' + DATE.encode() + b'):' in payloads['ReadMe']
-    for heading in (b'EARLY ALPHA', b'What to expect:', b'What has been checked:', b'Requirements:', b'Starting:',
+    for heading in (b'THIS IS AN ALPHA', b'What to expect:', b'What has been checked:', b'Requirements:', b'Starting:',
                     b'Installation:', b'Playing:', b'History:', b'Contact:', b'Credits:', b'https://github.com/Vesuri/comanche'):
         assert heading in payloads['ReadMe'], heading
     # WHDLoadSlave header, whdload.i: flags +14, BaseMem +16, keyexit +31, ExpMem +32.

@@ -10,9 +10,9 @@
  This install applies to "Comanche Maximum Overkill", an unofficial Amiga
  port of the 1992 PC helicopter simulator by NovaLogic.
 
- THIS IS AN EARLY ALPHA. The port runs the original game, but making it
- faster has only begun: it is still too slow to play properly. Please read
- "What to expect" before installing.
+ THIS IS AN ALPHA. The port runs the original game at about 12 frames per
+ second in a mission on a 68030. It is playable; expect rough edges.
+ Please read "What to expect" before installing.
 
 
  What to expect:
@@ -29,16 +29,18 @@
  DOS. At each point the screen, the memory and
  every call the game made matched the original.
 
+ What has been played: missions flown in an emulated A1200 with a 68030,
+ including flying into a hill, being shot down, a damaged cockpit display,
+ failing a mission, chaff and flares, the view and display keys and every
+ Detail menu entry, without a stop.
+
  What to expect when playing:
- - Speed: version 0.3 is more than twice as fast as 0.1 (see History), but
-   on a 68030 the game still runs at a few frames per second, and the menus
-   and scene loads are slow too. There are plenty of known optimization
-   opportunities, and future releases will address them: making it faster
-   is the port's next step.
+ - Speed: about 12 frames per second in a mission in an emulated A1200
+   with a 50 MHz 68030 (counted from a recording of a flight); switching
+   views and loading a scene still take a moment.
  - Unsupported paths: the port stops rather than guessing when the game
-   does something it does not support yet. The tests cover the points
-   above, not every mission: crashing, being shot down and completing a
-   mission have not been tested yet. Started with the Comanche icon, a
+   does something it does not support yet. Completing a mission and its
+   debriefing have not been tried yet. Started with the Comanche icon, a
    stop shows a requester with the reason; under WHDLoad the requester
    says "Comanche stopped"; started from a Shell (cd to the drawer's data,
    then Comanche), the Shell shows the reason. Please report it with that
@@ -54,11 +56,11 @@
    music and its digitized sound effects play on the Amiga. The music is
    resynthesized, so it does not sound exactly like an AdLib card.
  - Input: the keyboard and a joystick, digital, or analog with a
-   throttle. The game's handling of both joystick types matched the
-   original, with the PC joystick's readings fed to it, but reading the
-   Amiga's joystick ports is untested beyond the fire button: the
-   directions, the second button, the analog mode and the throttle have
-   not been tried yet. The 1992 release has no mouse support.
+   throttle. A digital joystick in port 2 has been flown: its directions
+   and fire button work, without calibrating. The game's handling of the
+   analog type matched the original, with the PC joystick's readings fed
+   to it, but the second button, the analog mode and the throttle have not
+   been tried on the Amiga yet. The 1992 release has no mouse support.
 
 
  Requirements:
@@ -142,6 +144,19 @@
 
  History:
  --------
+ version 0.4 (04.12.2026):
+ - faster in flight: a frame in 0.20 s instead of 0.30 s on an A1200 with
+   a 50 MHz 68030 (emulated, the attract demo)
+ - the title's flight in 42 ms a frame instead of 56 ms
+ - switching between the cockpit and the external view in 0.77 s instead
+   of 0.84 s
+ - the sound no longer cuts out while the game loads from disk
+ - a new picture no longer flashes up with the previous picture's colours
+ - the game no longer stops when a cockpit display is damaged
+ - the Normal Joystick works without calibrating
+ - started without its game files, the program returns with the reason
+   instead of crashing
+
  version 0.3 (02.12.2026):
  - faster in flight: a frame in 0.30 s instead of 0.35 s on an A1200 with
    a 50 MHz 68030 (emulated, the attract demo)

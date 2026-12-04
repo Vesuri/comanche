@@ -6,10 +6,10 @@
 
 Adapted from the WHDLoad project's common/tools/publish_release.py. From VERSION and the
 release date it derives:
-  tag      the version (0.3), a lightweight tag on HEAD, the commit whose build outputs
+  tag      the version (0.4), a lightweight tag on HEAD, the commit whose build outputs
            the archive was just checked against (make publish)
   title    Comanche <version> (dd.mm.yyyy)
-  notes    the early-alpha notice and the change points of the version's history entry in
+  notes    the alpha notice and the change points of the version's history entry in
            the archive's ReadMe
 Without PUBLISH=1 it only prints them. With it, it checks the GitHub account, that HEAD is
 on main on GitHub and that the tag and release do not exist, then tags, creates the release
@@ -59,7 +59,7 @@ def retry(step, done, what, tries=5):
 
 
 def notes_of(archive, version):
-    """The early-alpha notice, then the version's history entry items, as Markdown."""
+    """The alpha notice, then the version's history entry items, as Markdown."""
     readme = run('lha', 'pq', str(archive), f'{PREFIX}/ReadMe').stdout
     lines = readme.split('\n')
     head = re.compile(rf'^\s*version\s+{re.escape(version)}\s*\(')
@@ -79,10 +79,9 @@ def notes_of(archive, version):
             sys.exit(f'unexpected line in the version {version} entry: {line!r}')
     if not items:
         sys.exit(f'the version {version} entry lists no changes')
-    notice = ('**Early alpha.** Expect a few frames per second on a 68030, '
-              'with plenty of known optimization opportunities that future releases will '
-              'address, and the game to stop, with its reason, on paths the tests have not reached: '
-              'crashing, being shot down and completing a mission are untested. It needs an AGA '
+    notice = ('**Alpha.** Expect about 12 frames per second in a mission on a 68030, '
+              'and the game to stop, with its reason, on paths not tried yet: '
+              'completing a mission is untested. It needs an AGA '
               'Amiga with a 68020 or better, Kickstart 3.0 and 8 MB Fast RAM. Read '
               f'[what to expect]({README}) before installing.\n\n')
     return notice + ''.join(f'- {i}\n' for i in items) + (
