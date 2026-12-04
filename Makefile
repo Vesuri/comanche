@@ -384,7 +384,9 @@ t-sab-pcm: host386
 # The gameport (step 14): the model against the joystick milestones' recorded 201h (make host-ref).
 GAMEPORT_IN = --input src/runtime386/gameport386.c --input src/runtime386/gameport386.h \
 	--input ref/dosbox/runs/host-m13-joystick --input ref/dosbox/runs/host-m14-flightstick \
-	--input ref/dosbox/runs/host-m12-flight-f2/trace/port-reads.csv
+	--input ref/dosbox/runs/host-m12-flight-f2/trace/port-reads.csv \
+	--input tools/root_model.py --input tools/unlzexe.py \
+	--input manifest/dos-installed.sha256 --input tmp/dos/installed/COMANCHE/COMANCHE.MNU
 t-gameport:
 	$(call RUN,gameport,python3 tests/test_gameport386.py,$(GAMEPORT_IN))
 t-sab-gameport:

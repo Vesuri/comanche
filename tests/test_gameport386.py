@@ -21,6 +21,17 @@ at most the current's, and every position scripted must be reached. The buttons 
 each read's button bits are the current scripted mask or the next. With no joystick
 connected the model reads FFh, as the reference without one did in every milestone to
 m12-flight-f2 (their port-reads.csv).
+
+The digital stick (gameport_digital, the Amiga's port 2 as the game's Normal Joystick)
+against the original's own code: its joystick routine (root, 1A296h: the read loop, the
+range it widens, the clamp and the cyclic, roll 19E58h and pitch 19E5Ch) run by
+translator/interp.py on the root image as loaded, its calibration the installed
+COMANCHE.MNU's (pinned by manifest/dos-installed.sha256; the game reads its 35 bytes over
+the calibration at (root, 06F10h)), the control type Normal Joystick ('2': X and Y timed,
+as (root, 27A18h) sets), each frame the cyclic zeroed first as (root, 1A5BCh) does, the
+model answering 201h. Without calibrating, the cyclic must be 0 at rest from the first
+frame, and each direction full (+-512) on its axis and 0 on the other, before and after
+the diagonals that widen the range.
 --sabotage plants faults the check must catch (PLANT_GAMEPORT_*).
 """
 from __future__ import annotations
@@ -28,6 +39,7 @@ from __future__ import annotations
 import csv
 import ctypes as C
 import gzip
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -40,7 +52,9 @@ MILESTONES = ('m13-joystick', 'm14-flightstick')
 EMPTY = 'm12-flight-f2'
 PLANTS = {'GAMEPORT_SCALE': 'the axes on the wrong scale',
           'GAMEPORT_BUTTONS': "joystick A's buttons never pressed",
-          'GAMEPORT_STICK_B': "joystick B's one-shots never start"}
+          'GAMEPORT_STICK_B': "joystick B's one-shots never start",
+          'GAMEPORT_DIGITAL_REST': "the digital stick at rest at the reference's centre",
+          'GAMEPORT_DIGITAL_HIGH': "the digital stick's right and down short of the range"}
 AXES = {'jx': 0, 'jy': 1, 'kx': 2, 'ky': 3}
 
 
@@ -54,6 +68,8 @@ def build(tmp: Path, plant: str | None):
     lib.gameport_read.restype = C.c_uint8
     lib.gameport_reads.restype = C.c_uint32
     lib.gameport_reads.argtypes = [C.c_int16]
+    lib.gameport_digital.restype = C.c_int16
+    lib.gameport_digital.argtypes = [C.c_int, C.c_int, C.c_int]
     return lib
 
 
@@ -159,6 +175,80 @@ def empty() -> None:
         raise AssertionError(f'{EMPTY}: 201h read {sorted(vals)} without a joystick')
 
 
+def digital(lib) -> str:
+    """The digital stick through the original's joystick routine (the docstring)."""
+    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import comanche_model as CM
+    import root_model as RM
+    from translator import interp as I
+    from translator.prog386 import LOAD, PM_BASE
+    image = bytes(CM.relocated(RM.root(), LOAD))
+    mem = bytearray(0x200000)
+    lin = LOAD * 16
+    mem[lin:lin + len(image)] = image
+    base = lin + PM_BASE
+    rd = lambda a, n: int.from_bytes(mem[base + a:base + a + n], 'little')  # noqa: E731
+    mnu = ROOT / 'tmp/dos/installed/COMANCHE/COMANCHE.MNU'
+    pins = dict(reversed(line.split()) for line in
+                (ROOT / 'manifest/dos-installed.sha256').read_text().splitlines() if line.strip())
+    data = mnu.read_bytes()
+    if hashlib.sha256(data).hexdigest() != pins['COMANCHE.MNU'] or len(data) != 35:
+        raise AssertionError(f'{mnu} is not the pinned COMANCHE.MNU')
+    mem[base + 0x25E4C:base + 0x25E4C + 35] = data  # as (root, 06F10h) reads it
+    cal = tuple(rd(0x25E4C + 2 * k, 2) for k in range(6))
+    if cal != (195, 495, 242, 663, 455, 430):
+        raise AssertionError(f'the shipped calibration {cal} is not the one the digital stick assumes')
+    mem[base + 0x25E63] = 3                 # Normal Joystick: X and Y timed ((root, 27A18h))
+    sentinel, top = 0xDEAD0, 0x7FFF0
+    if lin + len(image) >= base + top - 16:
+        raise AssertionError("the image overlaps the check's stack")
+
+    def frame(axes: tuple[int, int]) -> tuple[int, int]:
+        lib.rt_joystick((C.c_int16 * 4)(axes[0], axes[1], 0, 0), 0)
+        for a in (0x19E58, 0x19E5C):        # the cyclic zeroed first, as (root, 1A5BCh)
+            mem[base + a:base + a + 4] = bytes(4)
+        regs = {r: 0 for r in I.R32}
+        regs.update(es=0x28, cs=0x20, ss=0x28, ds=0x28, fs=0x28, gs=0x28, cr0=1, gdtb=0,
+                    gdtl=0, idtb=0, idtl=0, flagsx=0x0202)
+        regs['esp'] = top - 4
+        mem[base + top - 4:base + top] = sentinel.to_bytes(4, 'little')
+        flags = {f: 0 for f in ('CF', 'OF', 'ZF', 'SF', 'PF', 'AF', 'DF', 'TF')} | {'IF': 1}
+        cache = {r: (base, True) for r in I.SREGS}
+        s = I.State32(regs, flags, mem, cache, 0x1A296 - PM_BASE, strict=False)
+        s.port_in = lambda port, w: lib.gameport_read() if port == 0x201 else 0xFF
+        for _ in range(100000):
+            if s.ip == sentinel:
+                break
+            I.step(s)
+            for port, _v, _w in s.outs:
+                if port == 0x201:
+                    lib.gameport_fire()
+            s.outs.clear()
+        else:
+            raise AssertionError('the joystick routine did not return')
+        sx = lambda v: v - (1 << 32) if v >> 31 else v  # noqa: E731
+        return sx(rd(0x19E58, 4)), sx(rd(0x19E5C, 4))
+
+    d = lib.gameport_digital
+    rest = (d(0, 0, 0), d(1, 0, 0))
+    left, right, up, down = (d(0, 1, 0), rest[1]), (d(0, 0, 1), rest[1]), (rest[0], d(1, 1, 0)), (rest[0], d(1, 0, 1))
+    steps = [('at rest, the first frame', rest, (0, 0)),
+             ('right', right, (512, 0)), ('at rest', rest, (0, 0)),
+             ('up', up, (0, -512)), ('left', left, (-512, 0)), ('down', down, (0, 512)),
+             ('at rest', rest, (0, 0)),
+             ('up and left', (left[0], up[1]), (-512, -512)), ('at rest', rest, (0, 0)),
+             ('left after it', left, (-512, 0)), ('up after it', up, (0, -512)),
+             ('down and right', (right[0], down[1]), (512, 512)), ('at rest', rest, (0, 0)),
+             ('right after it', right, (512, 0)), ('down after it', down, (0, 512)),
+             ('at rest', rest, (0, 0))]
+    for what, axes, want in steps:
+        got = frame(axes)
+        if got != want:
+            raise AssertionError(f'the digital stick {what}: the cyclic {got}, not {want}')
+    return f'digital stick: {len(steps)} frames through (root, 1A296h), centred at rest and every direction full without calibrating'
+
+
 def run(plant: str | None) -> list[str]:
     (ROOT / 'tmp').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='gameport-', dir=ROOT / 'tmp') as tmp:
@@ -166,7 +256,7 @@ def run(plant: str | None) -> list[str]:
         if lib.gameport_read() != 0xff:
             raise AssertionError('the model reads other than FFh with no joystick connected')
         empty()
-        return [check(lib, m) for m in MILESTONES]
+        return [check(lib, m) for m in MILESTONES] + [digital(lib)]
 
 
 def main() -> int:

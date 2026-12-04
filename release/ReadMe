@@ -134,7 +134,8 @@
  A joystick or CD32 pad in port 2 is the game's Normal Joystick; an analog
  joystick in port 2, with a throttle on port 1, is its Flightstick with
  throttle (the ANALOG tooltype). Choose the type in the game's Control menu
- (Esc in flight) and calibrate it there (J). Alt-A aborts a mission and
+ (Esc in flight); the Normal Joystick needs no calibration, and an analog
+ stick is calibrated there (J). Alt-A aborts a mission and
  Alt-Q quits the game. Under WHDLoad, the QuitKey (keypad "(") quits
  immediately, without saving.
 

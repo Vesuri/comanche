@@ -53,6 +53,7 @@ static uint8_t scriptButtons = 0;
 // gameport's (gameport386.c).
 extern "C" void amiga386_scan(uint16_t scan);
 extern "C" void amiga386_joystick(const int16_t axes[4], uint8_t buttons);
+extern "C" int16_t gameport_digital(int axis, int low, int high);
 
 static void post(uint16_t scan)
 {
@@ -138,9 +139,10 @@ void Input::end()
 // The joystick (step 14; docs/design.md, Input): port 2 to the PC gameport's joystick A
 // (src/runtime386/gameport386.c), axes in thousandths.
 // - Digital (a joystick or a CD32 pad, which reads as one: red is fire, blue pin 9):
-//   JOY1DAT's directions at full deflection, up and left negative as on the PC; fire
-//   (CIA-A PRA bit 7) is button 1, pin 9 (POTINP bit 14) button 2. The game's Normal
-//   Joystick.
+//   JOY1DAT's directions, up and left negative as on the PC; fire (CIA-A PRA bit 7) is
+//   button 1, pin 9 (POTINP bit 14) button 2. The game's Normal Joystick. Each axis's
+//   position is the gameport's (gameport386.c gameport_digital): at rest the centre of
+//   the shipped COMANCHE.MNU's calibration, so the stick flies without calibrating.
 // - Analog (the ANALOG option): port 2's pot counters (POT1DAT: X on pin 9, Y on pin 5)
 //   are joystick A's axes and port 1's Y counter (POT0DAT, pin 5) joystick B's Y, the
 //   throttle; fire is button 1 and port 1's fire (PRA bit 6) button 2. A counter's 0 to
@@ -163,8 +165,8 @@ void Input::joystick()
         uint16_t j = *joy1datPointer;
         bool right = j & 2, left = j & 0x200;
         bool down = ((j >> 1) ^ j) & 1, up = ((j >> 9) ^ (j >> 8)) & 1;
-        axes[0] = right ? 1000 : left ? -1000 : 0;
-        axes[1] = down ? 1000 : up ? -1000 : 0;
+        axes[0] = gameport_digital(0, left, right);
+        axes[1] = gameport_digital(1, up, down);
         if (!(*potinpPointer & (1 << 14))) {
             buttons |= 2;
         }

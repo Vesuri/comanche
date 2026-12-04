@@ -43,6 +43,35 @@ uint32_t gameport_reads(int16_t axis)
 #endif
 }
 
+/* A digital stick's axis (the Amiga's joystick in port 2, the game's Normal Joystick).
+ * The game reads COMANCHE.MNU's first 35 bytes over its calibration at start ((root,
+ * 06F10h); Save Menu Settings writes them back, (root, 2861Eh)): the shipped file's X
+ * range 195-495 centred at 455, Y 242-663 centred at 430 (DERIVED, the code; MEASURED,
+ * the installed file). Each frame the game zeroes the cyclic ((root, 1A5BCh)), reads the
+ * stick ((root, 1A296h)), clamps each reading into its range and sets the cyclic from the
+ * reading's offset from the centre over that side's span, a reading at the centre leaving
+ * it 0 ((root, 1A3F4h) on). So at rest an axis reads the shipped centre (the loop counts
+ * from 1: 454 and 429 reads), and each direction the axis's end (17 or 959 reads), which
+ * the clamp makes full deflection whatever the range: the stick flies without the game's
+ * calibration (owner, 2026-12-04), and after it (J centres the range on the reading,
+ * (root, 1B198h)) as well. A calibration saved with another centre moves the rest off it;
+ * J recentres it. tests/test_gameport386.py runs the game's routine on the installed
+ * file. */
+int16_t gameport_digital(int axis, int low, int high)
+{
+#ifdef PLANT_GAMEPORT_DIGITAL_REST
+    int16_t rest = 0;                       /* tests/test_gameport386.py: the reference's centre */
+    (void)axis;
+#else
+    int16_t rest = axis ? -125 : -72;
+#endif
+#ifdef PLANT_GAMEPORT_DIGITAL_HIGH
+    return high ? -225 : low ? -1000 : rest; /* tests/test_gameport386.py: short of the range */
+#else
+    return high ? 1000 : low ? -1000 : rest;
+#endif
+}
+
 void gameport_fire(void)
 {
     for (int k = 0; k < 4; ++k) {

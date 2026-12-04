@@ -63,7 +63,8 @@ the Amiga joystick's directions,
 pin 9's button, the `ANALOG` pot counters and port 1's throttle reaching the gameport in
 a test (an emulated port 2 with a scripted stick, then the owner's real hardware for the
 analog stick and throttle; the owner flew on the digital stick in port 2 on 2026-12-04,
-with the game's calibration or after one push to each extreme); the WHDLoad quit key (keypad `(`) and the Workbench stop requester
+then calibrated; the uncalibrated digital stick on the shipped `COMANCHE.MNU` is checked
+through the game's routine, not yet flown by the owner); the WHDLoad quit key (keypad `(`) and the Workbench stop requester
 are not exercised by a test (no scripted key or requester on the model yet).
 
 Step 16, P8 speed (gate 7, [phases](phases.md)): on the cycle-exact 68030 model the 0.1

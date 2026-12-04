@@ -14,4 +14,5 @@ void rt_joystick(const int16_t axes[4], uint8_t buttons);
 void gameport_fire(void);                   /* a write to 201h: the one-shots start */
 uint8_t gameport_read(void);                /* a read of 201h */
 uint32_t gameport_reads(int16_t axis);      /* the reads an axis's one-shot lasts */
+int16_t gameport_digital(int axis, int low, int high); /* a digital stick's axis position */
 #endif

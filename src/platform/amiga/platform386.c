@@ -634,6 +634,7 @@ void amiga386_scan(uint16_t scan)
 volatile uint32_t amiga386_joy_events;
 static int16_t joy_last[4];
 static uint8_t joy_last_buttons;
+static uint8_t joy_seen;                /* the first reading is the baseline, not a change */
 
 void amiga386_joystick(const int16_t axes[4], uint8_t buttons)
 {
@@ -643,7 +644,8 @@ void amiga386_joystick(const int16_t axes[4], uint8_t buttons)
         joy_last[k] = axes[k];
     }
     joy_last_buttons = buttons;
-    amiga386_joy_events += changed;
+    amiga386_joy_events += changed && joy_seen;
+    joy_seen = 1;
 #ifndef PLANT_JOYSTICK
     if (rt_guest) {                     /* tests/amiga_smoke386_sabotage.py: never */
 #else

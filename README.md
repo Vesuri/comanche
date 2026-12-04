@@ -91,7 +91,8 @@ see the original manual. The Amiga has no F11, F12 or Insert: **Del** is F11 and
 A joystick or CD32 pad in port 2 is the game's Normal Joystick. An analog stick in
 port 2, with a throttle on port 1's pot line, is its Flightstick w/Throttle with the
 `ANALOG` tooltype (or Shell switch). Choose the type in the game's Control menu (Esc
-in flight) and calibrate it there (J). The 1992 release has no mouse support.
+in flight). The Normal Joystick works without calibrating; calibrate an analog stick
+there (J). The 1992 release has no mouse support.
 
 Alt-A aborts a mission and Alt-Q quits the game. Under WHDLoad the QuitKey (keypad
 **(**) quits immediately, without saving: Help and Del are the game's F12 and F11.

@@ -491,8 +491,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   sprite pointers left out, the joystick never reaching the gameport and the gameport's
   buttons lost.
 - The Amiga's joystick (`Input.cpp`, step 14; [design](design.md), Input): port 2 at each
-  vertical blank, digital by default (a joystick or a CD32 pad: directions at full
-  deflection, fire button 1, pin 9 button 2: the game's Normal Joystick), or analog with
+  vertical blank, digital by default (a joystick or a CD32 pad: fire button 1, pin 9
+  button 2: the game's Normal Joystick; at rest each axis reads the centre of the shipped
+  `COMANCHE.MNU`'s calibration, which the game loads at (root, 06F10h), and each direction
+  the axis's end, full deflection through the game's clamp, so it flies without
+  calibrating: `gameport386.c gameport_digital`, `tests/test_gameport386.py`), or analog with
   the `ANALOG` option (a Shell switch or the icon's tooltype): port 2's pot counters as
   joystick A's axes and port 1's Y counter as the throttle, for Flightstick w/Throttle;
   the game's own calibration (Control, Calibrate Joystick "J") takes the stick's range.
