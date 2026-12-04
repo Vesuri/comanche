@@ -101,3 +101,8 @@ generated code 16.9% (the guest's own routines, the largest 2.9%).
   and channels (2.2% of the 0.1 image's flight); the title's retrace wait (17.9%, a wait
   the game makes) and the flight's at the flip (root, 17482h) (about 4% after 16q, 283
   reads of 3DAh a flip).
+
+Step 17, the update executable (owner, 2026-12-04; [port plan](port-plan.md#step-17-the-update-executable)),
+after the 0.4 release: the port rebased on `C1.EXE` from `Cmom3h.zip` for Haze, Reflections
+and Top Speed Lock. First its probe (17a) under the reference DOSBox-X; the extender's
+approach (17e) goes to the owner after it.

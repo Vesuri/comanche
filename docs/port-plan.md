@@ -115,10 +115,70 @@ its estimate runs out.
 | 14 | **P7 platform** (alongside 13). AGA display presented at the game's frame boundary. Keyboard, joystick with throttle, mouse if used. AdLib music on the OPL→Paula re-hoster with effects prerendered. SB digital speech and effects on Paula. | SWOTL `fm_paula.c` (or AmigaXDev's shared copy once it exists) and the Nuked OPL checker; WC2 SB model | Per-surface checks against reference events (`docs/sfx-events.md`); frames equal at milestones. | 4–5 days, parallel |
 | 15 | **P9 package for an alpha.** KickEmu slave, Installer 43 script, and a native helper that reads the user's three images (FAT12), joins the volumes and extracts the lh5 members, then validates the hashes. Release audits. | X-Wing and SWOTL release tools; X-Wing `tools/install-data/` and `tools/hunk_relocs.py` | The native-port release checks: extraction hashes, real Installer run, WHDLoad run, independent archive audit. | 2 days |
 | 16 | **P8 speed**, budgeted by the owner after the alpha unless step 12 shows the game unplayable on the chosen CPU. Asynchronous IRQ0 at x86 instruction boundaries belongs here, only if step 12 prices the poll checks (owner, 2026-11-20). The voxel column loop is the expected first item: a generator improvement, or a native twin in the HLE table with its oracle, chosen from the profile. | SWOTL `docs/speed-plan.md` (§10 dead ends), `docs/perf-method.md` | Matched-workload A/B on the attract flights and one mission, with the worst frame, per F9. | owner-set |
+| 17 | **The update executable**, after 0.4 (owner, 2026-12-04; [design](design.md)): the port rebased on `C1.EXE` from `Cmom3h.zip` over the 1992 data, [below](#step-17-the-update-executable). | this port's own steps 1–16 | The 1992 build's gates again on the new build, with milestones for Haze, Reflections and Top Speed Lock. | 4–7 weeks (INFERRED) |
 
 The critical path is 1 → 3 → 4 → 5 → 6 → … → 13 → 15, about three weeks to an alpha
 after the owner's step 5 reply (INFERRED). The owner's reply time is the one wait no
 rule removes: step 5 is designed to need one reply.
+
+## Step 17: the update executable
+
+What `Cmom3h.zip` holds (MEASURED, 2026-12-04, the archive's members and `C1.EXE` decrypted
+by its own stub's loop, whose stored checksum matched):
+- `C1.EXE` is the game: a later build (serial `CMO-M3H-104`, (c) 1994; the member is dated
+  1996-12-10), its 32-bit program encrypted behind Doug Huffman's DOS extender (DPMI, VCPI
+  or XMS, with virtual memory), not the 1992 build's own extender. Its menus add Haze,
+  Reflections and Top Speed Lock (Detail) and the ThrustMaster WCS Mark I and rotor pedals
+  (Control). The archive's `COMANCHE.EXE` and `C.EXE` are a Windows launcher.
+- `COMANCHE.MNU` is version 1004 (44 bytes; the 1992 one is 1003, 35 bytes). `SOUNDSET.EXE`
+  is new, and the update's notes ask for it to be run first. `TANIM.SND` is new.
+- `C1.EXE` names `HANGER.DTA`, `TITLE.KDV`, `HANGER.KDV`, `TANIM.KDV`, `M_CANYON.RLE` and
+  `COMANCHE.CDR`, which the floppies do not hold.
+- Top Speed Lock (DERIVED, the decrypted code): the IRQ0 handler counts ticks (65.0 Hz,
+  divisor 47B4h, as in the 1992 build); with the lock on (the menu's default mark), the
+  flight loop waits whole retraces until 4 ticks have passed since the last flip, then
+  flips and clears the count: at most 16.25 frames a second. Motion stays per frame: the
+  ticks-per-frame copy the flip keeps is never read. It needs no port code: the IRQ0 and
+  the retrace are the runtime's models already.
+
+The steps, each with the 1992 build's acceptance checks:
+- **a. Probe**, under the pinned DOSBox-X, before any port code: the floppies installed,
+  the update over them, its `SOUNDSET`, then `C1.EXE` to flight and a mission. It records
+  the files opened (and what the game does without the CD files), the extender's mode
+  (raw/XMS, VCPI or DPMI; paging or not), the interrupts, ports and extender calls, and
+  the frame's work with Haze and Reflections on and off. If it cannot run from the floppy
+  data, the step stops and goes back to the owner.
+- **b. Inputs:** `C1.EXE`, `COMANCHE.MNU` and `TANIM.SND` pinned by SHA-256 in `manifest/`
+  (the archive is a later repackaging; other copies may come in other containers); a
+  decryptor (`tools/`) beside `unlzexe.py`, checked against the stub run under Unicorn;
+  the [source inventory](source-inventory.md) extended.
+- **c. Reference:** `dos-install` and `dos-configure` with the update; the DOSBox-X patches'
+  executable names; m01–m26 recorded again (the menu routes change with the new entries)
+  and milestones added for Haze, Reflections and Top Speed Lock.
+- **d. Map:** the static map, sync set, annotations and symbols derived again for the new
+  image; the extender mapped.
+- **e. The extender**, an owner decision after the probe: the runtime as the extender
+  (the loader decrypting natively as an `annotations/hle.csv` row, like the LZEXE stub,
+  with the reference's memory after the decryption as its oracle; the extender's services
+  the game calls implemented; DOS services as now) is recommended over translating the
+  stub (paging and VCPI, which the runtime does not model).
+- **f. Translator and runtime:** the opcode census and coverage on the new code; the device
+  models' tests again; the new joystick types and any sound driver change.
+- **g. Native twins:** the `annotations/hle.csv` routines found again in the new code, in
+  profile order (F9). Haze and Reflections likely change the terrain and sky renderers
+  (INFERRED), so the terrain twin is the largest risk to speed.
+- **h. Whole game and speed:** the lockstep, the live runs and smoke on the new milestones;
+  step 16's translator, runtime and display gains carry over, its address-bound ones
+  (the twins, 16p, 16r-16w) are redone, and the meter takes a new baseline.
+- **i. Install and release:** `ComancheInstallData` takes the update as well (its archive
+  or the extracted files; deflate if the archive), installs `C1.EXE`, the 1004
+  `COMANCHE.MNU`, `TANIM.SND` and a configuration in the new format, and skips the Windows
+  files; the image loads `C1.EXE`; the release audit adds `C1.EXE` and its decrypted image;
+  the slave's memory is checked again; README, ReadMe and `Install` updated.
+
+Unchanged: the DOSBox-X build, the decoder and its Unicorn tests, the 68020 back end, the
+ledger, the meter and profiler, the Amiga display, sound and input, the release and
+publish tools and the slave's frame.
 
 ## Running the original
 
