@@ -35,7 +35,9 @@ clean over all twenty-six milestones, m01-boot to m26-credits (`make t-host386`)
   image without a stop, and every Detail entry worked (2026-12-04). I and O record and
   save the attract demo (demo1.scr) only behind a developer toggle (root, 278A2h)
   (DERIVED). Ctrl-Alt-Del resets the machine (64h FEh), a named stop.
-- other candidates: a crash itself, being shot down, a mission completed and its debrief.
+- other candidates: a crash itself, being shot down, a mission completed and its debrief
+  (the owner flew into a hill and was shot down on the image without a stop, a damaged
+  cockpit screen included, 2026-12-04; neither is a milestone).
   A recorder of the owner's play (`make dos-record`) is built only if one of them cannot
   be scripted. For scripting them (DERIVED, the code): the IRQ1 handler (root, 03390h)
   keeps a byte per scan code at 1A80h (held below 80h); E and D step the collective
@@ -57,8 +59,7 @@ children into their parent (INFERRED fix). `tools/ledger.py` is an input of ever
 check, so the fix reruns them all: do it with the next full run.
 
 Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md)), left:
-the owner's retest of a damaged cockpit screen (a hill flown into, or enemy fire: the
-stop at (root, 8F00h) of 2026-12-04, a leader since); the Amiga joystick's directions,
+the Amiga joystick's directions,
 pin 9's button, the `ANALOG` pot counters and port 1's throttle reaching the gameport in
 a test (an emulated port 2 with a scripted stick, then the owner's real hardware for the
 analog stick and throttle; the owner flew on the digital stick in port 2 on 2026-12-04,
