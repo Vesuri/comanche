@@ -1,121 +1,16 @@
 # Open work
 
 In the order of the [port plan](port-plan.md#steps); the step numbers are the plan's.
-Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited:
-- the disks are inventoried (`make inspect`, [source inventory](source-inventory.md));
-- the patched reference DOSBox-X builds and is tree-checked (`make dos-emulator`,
-  `make dos-tree`);
-- the original installs and configures (`make dos-install`, `make dos-control`,
-  `make dos-configure`; `make dos-play` and `make dos-shell` open it);
-- step 4's figures are in [feasibility](feasibility.md);
-- the owner's choices from the decision round are in [design](design.md);
-- P0 (step 6) imported X-Wing's translator, runtime, Amiga layer and harness
-  ([upstream](upstream.md)), and every check runs through the result ledger (`make
-  affected`). The 386 front end, back end, runtime and harnesses below replace X-Wing's,
-  which are retired: `make test` and `make test-sabotage` are the 386 corpora;
-- P1 (step 7), the reference loop: `make dos-reference` reaches twenty-six milestones from boot
-  to flight by guest state, two of them on the joystick, five on gameplay chosen by
-  coverage and seven on the menus' other screens. Their RAM, VRAM, DAC and file pins reproduce, and
-  every snapshot passes the image proof over the LZEXE unpack and the protected-mode
-  layout. `make dos-reference-sabotage` catches 13 planted defects
-  ([feasibility](feasibility.md#the-reference-loop-and-the-root-image-gate-1)).
-- P2 (step 8), the static and live map ([static map](static-map.md)): `make map`
-  decodes the root in its three code modes, agrees with the traces of twenty-six milestones
-  (boot to flight, the gameplay and the menus) with no executed byte unclassified, and maps:
-  - the extender, both modes' interrupts, the surface, the memory above 1 MB and the
-    self-modified code;
-  - the frame counter: written, never read, so motion is per frame.
-  The sync set is frozen in `manifest/sync-set.txt` (`polls=7a91d7cfed46083e`).
-  `make map-sabotage` catches 14 planted defects.
-- P3 (step 9), x86 semantics ([translator design](translator-design.md#comanches-front-end-p3)):
-  the 386 decoder and IR cover every opcode of the map in its three code modes. The
-  decoder matches Capstone on all 34,170 decoded starts (`tests/test_decode386.py`), and
-  the differential against Unicorn is clean (`tests/x86_386.py`; real mode on x86-16, 16-
-  and 32-bit protected mode on x86-32 under the game's GDT). `tests/x86_386_sabotage.py`
-  catches one planted defect per opcode (274) and 17 targeted ones. All three run in
-  `make test` and `make test-sabotage`.
-- P4 (step 10), the 68020 back end ([translator design](translator-design.md#comanches-back-end-p4)):
-  every form of the map lowers to 68020 under the little-endian contract, and gate 3's
-  corpora match Unicorn's x86 on Unicorn's 68020 (`tests/m68k_386.py`, 84,853 cases).
-  `make gen386` generates the root as one program (5,163 blocks, every executed start
-  and every entry of the computed-jump table covered), assembles it and passes its audit (`tests/audit386.csv`). Every generated
-  block matches the oracle from random states (`tests/m68k_prog386.py`, 14,928 cases, the
-  self-modified fields random).
-  The sabotage catches one plant per opcode (274), 22 targeted plants, 10 program plants
-  and 6 audit plants.
-- P5 (step 11), the first vertical slice ([translator
-  design](translator-design.md#comanches-runtime-p5)): the host references (`make
-  host-ref`, [feasibility](feasibility.md#the-host-references-gate-5)); the runtime on the
-  386 contract and the host lockstep from m01-boot to m04-attract-external (`make
-  t-host386`, `t-sab-host386`); the same replay on the 68030 model to
-  m04-attract-external, gate 5's named point (`make t-amiga386`, `t-sab-amiga386`); IRQ0
-  at the poll points and the handler's measured footprint (`tests/irq_footprint386.py`).
-- Step 12, the first target profile and CPU check: the live runtime runs from the DOS
-  loader with nothing replayed, on the host (`make t-load386`, `make t-live386`) and on
-  the 68030 model on CIA-B's timers (`make t-amiga-live386`). The A1200 image
-  (`amiga/out/Comanche.exe`, `./run.sh`) shows the game from the takeover, a frame equal to
-  the reference's m02-logo frame, takes a key and plays the sound, with the sprites blank
-  (`make smoke`, [translator design](translator-design.md#comanches-runtime-p5)). The
-  keys reach the game through the keyboard controller's model, port 60h and IRQ1; the
-  AdLib music plays through the FM re-hoster (`make t-fm`) and the Sound Blaster's three
-  channels each on a Paula voice from Chip (`make t-pcm`). The target profile is in
-  [feasibility](feasibility.md#the-target-profile-step-12).
-- Step 14, P7 the platform ([translator design](translator-design.md#comanches-runtime-p5)),
-  each surface checked against the reference:
-  - the display: the field task shows the page the game's flip makes current; frames
-    equal the reference's on the image (m02-logo, `make smoke`), in the live host run's
-    menus (`make t-live386`) and at every milestone of the lockstep (`make t-host386`);
-  - the keyboard: port 60h and IRQ1 (step 12), in the lockstep of m07–m18 and the smoke;
-  - the joystick ([design](design.md), Input): the gameport's model (`gameport386.c`)
-    against every one-shot of the joystick milestones m13-joystick (Normal Joystick) and
-    m14-flightstick (Flightstick w/Throttle), recorded on the patched reference with
-    their calibration and flight (`make t-gameport`); the game's handling of it in the
-    lockstep of both; port 2's joystick on the image, digital or analog with the
-    throttle on port 1 (the `ANALOG` option): only fire button 1 reaches the game in a
-    test (the smoke's `JOYAT`). The 1992 release has no mouse support (MEASURED);
-  - the sound: the AdLib music against Nuked OPL on four sound references (`make t-fm`),
-    the Sound Blaster blocks against the reference's DSP writes in the live host run
-    (`make t-live386`) and the channels' voices against the driver's plays and queues (`make t-pcm`), both in
-    the smoke.
+Steps 1–12 and 14 are done, and step 15's 0.1 package is built and audited: what each
+delivered and how it is checked is in `AGENTS.md`, [feasibility](feasibility.md),
+[static map](static-map.md), [translator design](translator-design.md),
+[release](release.md) and [upstream](upstream.md). The efficiency rules F1–F11
+([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
 
-Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
-- done: the lockstep against the host references is clean over all twenty-six milestones,
-  m01-boot to m26-credits, each from the entry (`make t-host386`, the longest about 210 s,
-  MEASURED), the keyed ones (m07–m26) on the reference's IRQ1s and 60h reads, the
-  joystick's (m13, m14) on its 201h reads, m18's roster file equal to the reference's,
-  and m19 run on to the game's own exit; the program covers every executed start of
-  them, and the audit reports the HLE share: 0 of 30,599 executed starts,
-  `annotations/hle.csv` holding only the LZEXE stub (`make gen386`). m12-flight-f2 (F2 in
-  flight, the radar display) is the route that crashed the image: its code was untraced
-  until it joined the map's corpus;
-- done: the gameplay milestones, chosen by coverage (port plan F6, owner 2026-11-29):
-  `tools/route_gain.py` measures what a candidate run executes beyond the corpus, and
-  each milestone was kept for its gain. m15-weapons (both displays' modes, every weapon
-  fired, the target, the HUD toggles), m16-detail-low, m17-large-pixels, m18-abort (Abort
-  Mission to the title) and m19-exit (Exit to DOS) took the corpus from 20,739 to 30,453
-  executed starts, and the indirect sites reached from 272 of 373 to 376 of 377
-  (MEASURED). They found and settled what the image would have stopped on: the
-  large-pixel renderer is self-modified (an `annotations/self-modifying.csv` row); a key
-  during the abort's DOS call enters a real-mode IRQ1 handler the map had not decoded
-  (the sync set re-frozen once for its two mode switches, every host reference
-  re-recorded, the fourteen earlier pins equal); the abort rewrites `COMANCHE.NAM` (DOS
-  3Ch and 40h in the runtime and on the Amiga); the exit sets text mode 3, prints its
-  closing message, frees its XMS block and ends with DOS 4Ch (the runtime's mode 3, XMS
-  0Ah, 0Dh and 06h, 4Ch to the platform's hand-back);
-- done: the menus' other screens (the owner's report of 2026-11-30: Credits, RAH-66
-  Overview, and Detail High and Low applied with Esc stopped the image): m20-overview,
-  m21-detail-high, m22-detail-low, m23-about (Game, About Comanche), m24-stats (Your
-  Stats, back to the menu), m25-demo and m26-credits. Each loads a file by a call with
-  its name inline, and resumes past the name: an executed start no static transfer
-  reaches, so no leader until a milestone executed it (the runtime's "a transfer to an
-  image offset that is no leader", MEASURED in the host lockstep at (root, 2A8E1h, 27AC5h,
-  27AFEh)). The corpus took them to 30,599 executed starts, the program five trace entries
-  more (`tests/audit386.csv`); the sync set held (677 points). m16-detail-low, by the
-  menu's order (Detail High, Medium, Low, then Clouds and Small Pixels, the cursor on the
-  first: m17's four downs are Small Pixels), toggles Clouds (INFERRED; its name kept
-  until a snapshot's state confirms it);
-- the next gameplay milestones, by the same measure: 3,408 decoded starts and 1 indirect
-  site no milestone reaches (`tools/route_gain.py`, MEASURED). The largest runs:
+Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress. The lockstep is
+clean over all twenty-six milestones, m01-boot to m26-credits (`make t-host386`). Left:
+- the next gameplay milestones, chosen by coverage (port plan F6, `tools/route_gain.py`):
+  3,408 decoded starts and 1 indirect site no milestone reaches (MEASURED). The largest runs:
   - (root, 1E347h–1F07Bh), 781 starts: the sky routine entered at 1E1B0h (the attract
     flights draw it) and its plain fill when the sky picture's pointer (19D34h, loaded
     from SKY2.RLE at (root, 080D0h)) is null; the sky routines are picked through a table
@@ -127,37 +22,27 @@ Step 13, P6 the whole game (gate 6, [phases](phases.md)), is in progress:
     enter by span height; the corpus reaches spans of 108 rows, the rest needs taller
     ones (terrain filling most of a column) (MEASURED: tmp/map's classes and indirect
     targets).
-  The flight controls are found (DERIVED, the code): the IRQ1 handler (root, 03390h)
+- the missions: no mission is a milestone yet. Each mission's briefing and first flight,
+  the training ones and Operation Maximum Overkill's selectable ones, is the next route
+  to record; the locked (red) ones load the same `mission.dta` code with other object
+  types (INFERRED).
+- the keys the game handles whose handlers no milestone runs (DERIVED, tmp/map and the
+  program's blocks, 2026-11-30): ' ; 2–5 8 KP* F11 F12 I O, the event forms of Q A W S
+  M, and Alt-P (a screenshot to SNAP_001.PCX: DOS 3Ch, 40h, 3Eh and the VGA read ports,
+  all in the runtime). None reaches an untraced interrupt or port, and every indirect
+  target they can reach is a leader; a key milestone per view and for Alt-P would make
+  this MEASURED. Ctrl-Alt-Del resets the machine (64h FEh), a named stop.
+- other candidates: a crash itself, being shot down, a mission completed and its debrief.
+  A recorder of the owner's play (`make dos-record`) is built only if one of them cannot
+  be scripted. For scripting them (DERIVED, the code): the IRQ1 handler (root, 03390h)
   keeps a byte per scan code at 1A80h (held below 80h); E and D step the collective
   (19E15h) by 16; the keypad and arrows set the cyclic (roll 19E58h, pitch 19E5Ch) to
   +-350 while held, self-centring; the pitch attitude (19D58h) reaches its cap in about
   35 frames; 19F60h selects the attract's playback of recorded keys and cyclic (buffer
-  2DDF0h) or a recording mode. Scripted flight works: Up held 400M instructions gives
-  SPEED 175 a frame after its release (m11's 20M is too short, and the speed is gone by
-  200 frames on). Each of these routes adds next to nothing (MEASURED): forward flight
-  0 starts; flying at an enemy and firing four Hellfires 0 (combat's code is in the
-  attract flights); Detail entries 1, 2, 5 and 6, 12; nose down with the collective
-  lowered, a soft landing, 4 (the collective's lower clamp); nose down at full
-  collective 0. A hill flown into stopped the image
-  at an untraced entry of the renderer's unrolled run (root, 0878Ch; the owner, 2026-11-30):
-  every entry of `annotations/computed-jumps.csv` is now a leader. Accepting Operation
-  Maximum Overkill's Werewolves on Patrol stopped it at an unexecuted object handler
-  (root, 250D0h; the owner, 2026-11-30): the stored code pointers and the resume points
-  past inline names are leaders too: 16 unexecuted entries became leaders, the mission's load and
-  losing one among them ([translator design](translator-design.md#comanches-back-end-p4)).
-  No mission is a milestone yet: each mission's briefing and first flight, the training
-  ones and Operation Maximum Overkill's selectable ones, is the next route to record
-  (`tools/route_gain.py`); the locked (red) ones load the same `mission.dta` code with
-  other object types (INFERRED). Key 2 in flight stopped it at view 2's routine (root,
-  9490h; the owner, 2026-11-30): views 2–5 are `annotations/entries.csv` seeds. The keys
-  the game handles whose handlers no milestone runs (DERIVED, tmp/map and the program's
-  blocks, 2026-11-30): ' ; 2–5 8 KP* F11 F12 I O and the event forms of Q A W S M, and Alt-P (a
-  screenshot to SNAP_001.PCX: DOS 3Ch, 40h, 3Eh and the VGA read ports, all in the
-  runtime); none reaches an untraced interrupt or port, and every indirect target they
-  can reach is a leader. Ctrl-Alt-Del resets the machine (64h FEh), a named stop. A key
-  milestone per view and for Alt-P would turn this into MEASURED. Candidates left: a crash itself, being shot down, a
-  mission completed and its debrief; a recorder of the owner's play (`make
-  dos-record`) is built only if one of them cannot be scripted;
+  2DDF0h) or a recording mode. Up held 400M instructions gives SPEED 175 a frame after
+  its release. Routes measured to add next to nothing (MEASURED): forward flight 0
+  starts; flying at an enemy and firing four Hellfires 0; Detail entries 1, 2, 5 and 6,
+  12; a soft landing 4; nose down at full collective 0.
 - resume (F2) is not built: with every milestone running from the entry in parallel, the
   longest takes about 210 s (MEASURED). It is built when a milestone makes it pay.
 
@@ -168,48 +53,29 @@ idle (MEASURED twice on 2026-11-29, once on a quiet machine). macOS `ps -S` sums
 children into their parent (INFERRED fix). `tools/ledger.py` is an input of every
 check, so the fix reruns them all: do it with the next full run.
 
-[Upstream](upstream.md) lists what came from the earlier ports and every local change.
-The efficiency rules F1–F11
-([port plan](port-plan.md#how-this-port-stays-fast)) apply to every item.
+Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md)), left:
+the owner's retest of the hill on the 0.1 image; the Amiga joystick's directions, pin 9's
+button, the `ANALOG` pot counters and port 1's throttle reaching the gameport in a test
+(an emulated port 2 with a scripted stick, then the owner's real hardware for the analog
+stick and throttle); the WHDLoad quit key (keypad `(`) and the Workbench stop requester
+are not exercised by a test (no scripted key or requester on the model yet).
 
-Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md)):
-- done: the install helper (`make test-install-data`); the WHDLoad slave, running the game
-  on the 68030 model and on an 8 MiB Zorro II machine (`make test-whdload`); the
-  Installer script in real Installer 43, seven modes and four plants (`make
-  test-release-installer`, `t-sab-release-installer`); the direct start from the
-  installed `Comanche.info` by Workbench, with its plant (`make test-release-workbench`,
-  `t-sab-release-workbench`); a stop's exit code and the Workbench start's requester;
-  the package and its independent audit with its plant (`make release`);
-- left: the owner's retest of the hill on the 0.1 image; the Amiga joystick's directions,
-  pin 9's button, the `ANALOG` pot counters and port 1's throttle reaching the gameport
-  in a test (an emulated port 2 with a scripted stick, then the owner's real hardware for
-  the analog stick and throttle); the WHDLoad quit key (keypad `(`) and the
-  Workbench stop requester are not exercised by a test (no scripted key or requester on
-  the model yet).
-
-Step 16, P8 speed (gate 7, [phases](phases.md)), from the demo profile
-([feasibility](feasibility.md#the-demo-profile-step-16)): on the cycle-exact 68030 model the
-demo flight takes 768 ms a frame, its load 15.3 s, and the title's flight 114 ms a shown
-frame (MEASURED). The prices below are MEASURED shares of those windows; what a change
-removes is INFERRED until its A/B. Ordered by the flight's gain, the loads' after; a native
-twin comes after the translator and runtime changes that compete for its prize and is
-priced on what they leave (port plan F9). Every change keeps its fidelity gates (the
-differentials, their plants, the lockstep) green. Each step is judged by the meter
-([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
-parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
---after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms, after 16t's map mask path 252 ms, after 16x's inline byte stores 240 ms, after 16u's sky twin 225 ms, after 16v's sort twin 217 ms and after 16w's map index 206 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
-
-The owner's plan of 2026-12-03 (16r–16x, priced by the demo profile after 16q,
-[feasibility](feasibility.md#the-demo-profile-after-16q)) is done; no step is queued. A
-next step is priced the same way: its change, its fidelity gates and a new plant caught,
-then the meter against its parent's image (`tools/perf_meter.py`) and the profile window
-again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
-[feasibility](feasibility.md#the-steps-a-b). The window after 16w (MEASURED, fields
-1,138–1,938, 93 flips): the terrain twin (`hle_terrain`) 36.3%, the field task
-(`amiga386_field`) 10.2%, the c2p 8.9%, `rt_vga_string` 4.6%, the sort twin about 3.6%,
-the sky twin 2.5%, `plat_now` 2.4%, `vga_status_at` 1.8%, `rt_out16` 1.6%; generated
-code 16.9% (the guest's own routines, the largest 2.9%).
+Step 16, P8 speed (gate 7, [phases](phases.md)): on the cycle-exact 68030 model the 0.1
+image's demo flight took 768 ms a frame, its load 15.3 s and the title's flight 114 ms a
+shown frame ([feasibility](feasibility.md#the-demo-profile-step-16)); after 16w the demo
+flight takes 206 ms, the load 5.4 s, the title's flight 41 ms, the demo's view switch
+0.94 s (the original's 0.1 s), the pilot selector's cursor 0.08 s (the original's 20 ms)
+and the main menu's 0.10–0.12 s (MEASURED, every step's A/B in
+[feasibility](feasibility.md#the-steps-a-b)). The owner's plan of 2026-12-03 (16r–16x)
+is done; no step is queued. A next step is priced by the profile window, and a native
+twin after the translator and runtime changes that compete for its prize (port plan F9).
+It keeps its fidelity gates green with a new plant caught, and is judged by the meter
+against its parent's image (`tools/perf_meter.py`) and the profile window again
+(`tools/perf_flight.py --after-open DEMO1.SC --captures 8`). The window after 16w
+(MEASURED, fields 1,138–1,938, 93 flips): the terrain twin (`hle_terrain`) 36.3%, the
+field task (`amiga386_field`) 10.2%, the c2p 8.9%, `rt_vga_string` 4.6%, the sort twin
+about 3.6%, the sky twin 2.5%, `plat_now` 2.4%, `vga_status_at` 1.8%, `rt_out16` 1.6%;
+generated code 16.9% (the guest's own routines, the largest 2.9%).
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages
@@ -224,7 +90,7 @@ code 16.9% (the guest's own routines, the largest 2.9%).
   55.5). Both leave the unchanged-row compare (9.3% of the title); marks from the VGA
   model's writes would replace it. The flight changes every row and gains nothing.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
-  1.8% of the flight, 3.5% of the load, below every item above); the sound's synthesis and
-  channels (2.2% of the 0.1 image's flight); the title's retrace wait (17.9%, a wait the
-  game makes) and the flight's at the flip (root, 17482h) (about 4% after 16q, 283 reads
-  of 3DAh a flip).
+  1.8% of the flight, 3.5% of the load, below the items above); the sound's synthesis
+  and channels (2.2% of the 0.1 image's flight); the title's retrace wait (17.9%, a wait
+  the game makes) and the flight's at the flip (root, 17482h) (about 4% after 16q, 283
+  reads of 3DAh a flip).
