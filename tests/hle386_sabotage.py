@@ -24,6 +24,7 @@ PLANTS = [
     ("TWIN_MIXER", "mixer", "1,40", "rcl's carry lost (src/hle386/mixer.s)"),
     ("LIVE_MIXER", "mixer", "1,40", "the live skip leaves the ring count behind (src/hle386/mixer.s mx_skip)", True),
     ("TWIN_TERRAIN", "terrain", "1", "a drawn run one row short (src/hle386/terrain.s)"),
+    ("TWIN_TERRAIN_IDX", "terrain", "1", "the map index's two positions swapped (src/hle386/terrain.s TR_IDX)"),
     ("TWIN_TERRAIN_TABLE", "terrain", "2", "no new generation after the first entry: the stale table read (src/hle386/terrain.s tr_gen)"),
     ("TWIN_COLUMNS", "columns", "1,2", "a column's carry added twice (src/hle386/columns.s)"),
     ("TWIN_RLE", "rle", "1", "a count's run one byte short (src/hle386/rle.s)"),

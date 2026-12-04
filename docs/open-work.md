@@ -198,23 +198,18 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms, after 16t's map mask path 252 ms, after 16x's inline byte stores 240 ms, after 16u's sky twin 225 ms and after 16v's sort twin 217 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms, after 16t's map mask path 252 ms, after 16x's inline byte stores 240 ms, after 16u's sky twin 225 ms, after 16v's sort twin 217 ms and after 16w's map index 206 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 
-The next steps, in the owner's order (2026-12-03): 16w. They are
-priced by the demo profile after 16q ([feasibility](feasibility.md#the-demo-profile-after-16q):
-the demo flight's first 794 fields, 12.8 fields or 256 ms a frame, MEASURED); each gain
-below is INFERRED until its A/B. Each step: its change, its fidelity gates and a new plant
-caught, then the meter against its parent's image (`tools/perf_meter.py`) and the profile
-window again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
-[feasibility](feasibility.md#the-steps-a-b) and the next step repriced on what it leaves.
-- 16w, the terrain twin's map steps: 16.2% of the window (`hle_terrain` 38.1% after 16v), 35,000 steps a frame at about 60
-  units. INFERRED gain: 2–3% of the flight.
-  - 16w1: build the map index (`TR_IDX`, ten instructions) from extracts of the two
-    positions' top ten bits. 16e measured such an extract at about 4–5 units. Keep the
-    positions in registers so that the index needs no moves.
-  - 16w2: the gates: `make t-hle386` and `t-host386`; `t-sab-hle386` with the terrain's
-    plants and a new one: the index's two positions swapped.
-  - 16w3: the meter's flight measure and the profile window.
+The owner's plan of 2026-12-03 (16r–16x, priced by the demo profile after 16q,
+[feasibility](feasibility.md#the-demo-profile-after-16q)) is done; no step is queued. A
+next step is priced the same way: its change, its fidelity gates and a new plant caught,
+then the meter against its parent's image (`tools/perf_meter.py`) and the profile window
+again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
+[feasibility](feasibility.md#the-steps-a-b). The window after 16w (MEASURED, fields
+1,138–1,938, 93 flips): the terrain twin (`hle_terrain`) 36.3%, the field task
+(`amiga386_field`) 10.2%, the c2p 8.9%, `rt_vga_string` 4.6%, the sort twin about 3.6%,
+the sky twin 2.5%, `plat_now` 2.4%, `vga_status_at` 1.8%, `rt_out16` 1.6%; generated
+code 16.9% (the guest's own routines, the largest 2.9%).
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages

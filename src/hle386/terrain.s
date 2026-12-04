@@ -59,18 +59,19 @@ TR_ST	macro
 	ror.w	#8,\1
 	move.l	\1,\2
 	endm
-; d3 = ((EDX >> 22) << 10) | (EDI >> 22): shld ebx, edx, 10; shld ebx, edi, 10 from 0
+; d3 = ((EDX >> 22) << 10) | (EDI >> 22): shld ebx, edx, 10; shld ebx, edi, 10 from 0;
+; by bit fields (16w): EDX's top 20 bits, EDI's top ten inserted as the low ten
 TR_IDX	macro
-	move.l	d2,d3
-	swap	d3
-	lsr.w	#6,d3
-	andi.l	#$3ff,d3
-	lsl.l	#8,d3
-	lsl.l	#2,d3
+	ifd	PLANT_TWIN_TERRAIN_IDX
+	move.l	a5,d3			; tests/hle386_sabotage.py: the two positions swapped
+	bfextu	d3{0:20},d3
+	bfextu	d2{0:10},d6
+	else
+	bfextu	d2{0:20},d3
 	move.l	a5,d6
-	swap	d6
-	lsr.w	#6,d6
-	or.w	d6,d3
+	bfextu	d6{0:10},d6
+	endc
+	bfins	d6,d3{22:10}
 	endm
 ; ECX and ESP held, with the rows' base (the run writer's 64 KiB, from its middle) and the
 ; return address's slot below ESP
