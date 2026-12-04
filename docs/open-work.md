@@ -198,25 +198,16 @@ differentials, their plants, the lockstep) green. Each step is judged by the met
 ([feasibility](feasibility.md#the-meter-step-16a), `tools/perf_meter.py`) against its
 parent's image, and priced and confirmed by the profile window (`tools/perf_flight.py
 --after-open COMA.RLE --captures 25`). The shares below are of the 0.1 image; after 16b
-the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms, after 16t's map mask path 252 ms, after 16x's inline byte stores 240 ms and after 16u's sky twin 225 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
+the demo flight takes 627 ms a frame, after 16c 494 ms, after 16h 346 ms, after 16o 340 ms, after 16n's transpose and string path 312 ms, after its movs from the window 296 ms after 16r's draws by table 278 ms, after 16s's bank copies 269 ms, after 16t's map mask path 252 ms, after 16x's inline byte stores 240 ms, after 16u's sky twin 225 ms and after 16v's sort twin 217 ms, the title's flight 71 ms a shown frame after 16g, 63 ms after 16h, 55 ms after 16n, 44 ms after 16q's first field and 41 ms after 16t, the load 13.2 s after 16f, 9.9 s after 16j, 7.0 s after 16p, 6.2 s after the remap's twin and 5.4 s after 16n's movs from the window, the demo's view switch 3.1 s after 16j and 0.94 s after 16p (the original's 0.1 s), and the pilot selector's cursor 0.49 s after 16p, 0.27 s after 16l's load path and 0.08 s after its highlight twins (the original's 20 ms), the main menu's 0.10–0.12 s after 16q ([feasibility](feasibility.md#the-steps-a-b)). The owner's order (2026-12-01): 16l, 16o, then 16m with 16n; 16m and 16n are done, their c2p routes measured and not kept ([feasibility](feasibility.md#the-steps-a-b)).
 
-The next steps, in the owner's order (2026-12-03): 16v, 16w. They are
+The next steps, in the owner's order (2026-12-03): 16w. They are
 priced by the demo profile after 16q ([feasibility](feasibility.md#the-demo-profile-after-16q):
 the demo flight's first 794 fields, 12.8 fields or 256 ms a frame, MEASURED); each gain
 below is INFERRED until its A/B. Each step: its change, its fidelity gates and a new plant
 caught, then the meter against its parent's image (`tools/perf_meter.py`) and the profile
 window again (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`), the result in
 [feasibility](feasibility.md#the-steps-a-b) and the next step repriced on what it leaves.
-- 16v, the depth sort's native twin: (root, 26411h)–(root, 2645Ah). It takes 5.4% of
-  the window (its routine, root 263A7h, 6.9% after 16x and 7.4% after 16u): a selection sort of the 130 indices at DS:1FCBCh by the longs at DS:20AF4h,
-  1.4 sorts and 11,766 compares a frame, each compare two indexed long loads with their
-  byte swaps. INFERRED gain: about 4% of the flight.
-  - 16v1: an `annotations/hle.csv` row, the oracle as 16u1's.
-  - 16v2: the twin, with the original's order (its strict `jl`: of equal keys, the first
-    found stays), its swaps and its poll points.
-  - 16v3: the gates as 16u3's, with a plant that orders equal keys the other way.
-  - 16v4: the meter's flight measure and the profile window.
-- 16w, the terrain twin's map steps: 16.2% of the window, 35,000 steps a frame at about 60
+- 16w, the terrain twin's map steps: 16.2% of the window (`hle_terrain` 38.1% after 16v), 35,000 steps a frame at about 60
   units. INFERRED gain: 2–3% of the flight.
   - 16w1: build the map index (`TR_IDX`, ten instructions) from extracts of the two
     positions' top ten bits. 16e measured such an extract at about 4–5 units. Keep the

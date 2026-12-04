@@ -91,7 +91,8 @@ PLANS = {"mixer": ("m04-attract-external", [1, 2, 3, 10, 40, 80], {}, False),
          # MEASURED to m04: 6,144 searches
          "nearest": ("m04-attract-external", [1, 2, 3, 1000, 3000, 6144], {}, False),
          "remap": ("m04-attract-external", [1, 2, 3, 16000, 32000], {}, True),
-         "sky": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False)}
+         "sky": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False),
+         "sort": ("m04-attract-external", [1, 2, 3, 6, 10], {}, False)}
 # MEASURED to m08: 16,432 visits of each plane pass's head (27BDBh, 27C7Ch: its rows' words
 # and their polls)
 for _k in range(4):

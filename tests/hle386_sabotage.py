@@ -30,6 +30,7 @@ PLANTS = [
     ("TWIN_NEAREST", "nearest", "2", "the third byte priced against the second (src/hle386/nearest.s)"),
     ("TWIN_REMAP", "remap", "1", "each word's second byte mapped through its next entry (src/hle386/remap.s)"),
     ("TWIN_SKY", "sky", "1", "a row of each ten in a column's run not written (src/hle386/sky.s sky_rows)"),
+    ("TWIN_SORT", "sort", "1", "of equal keys the first found kept as the largest (src/hle386/sort.s)"),
     ("TWIN_HIGHLIGHT", "highlight2", "1", "each word's second byte mapped through its next entry (src/hle386/highlight0.s)"),
 ]
 
