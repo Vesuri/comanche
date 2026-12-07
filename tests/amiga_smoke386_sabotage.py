@@ -30,6 +30,7 @@ PLANTS = [
     ("EXIT", "the guest returns at once (platform386.c rt_run_guest)", "EARLY_EXIT"),
     ("OPL_KEYON", "the OPL's key-on edges never counted (devices386.c opl_data)", "the sound:"),
     ("FM_FIELD", "the field task never runs the FM re-hoster (Audio.cpp service)", "the sound:"),
+    ("KEYON_AT_FIELD", "a key-on's restart at the field, not its tick (Audio.cpp service)", "the notes:"),
     ("PCM_BLOCK", "the digital channels never read at a DSP block (pcm386.c plat_sb_block)", "the sound:"),
     ("SCAN", "the Amiga's keys never reach the keyboard controller (platform386.c amiga386_scan)",
      "the key:"),
@@ -46,8 +47,15 @@ PLANTS = [
 
 
 def main() -> int:
+    # Names on the command line run only those plants (a change's own); none runs them all.
+    only = set(sys.argv[1:])
+    unknown = only - {name for name, _, _ in PLANTS}
+    if unknown:
+        print("unknown plants: " + ", ".join(sorted(unknown)))
+        return 2
+    plants = [p for p in PLANTS if not only or p[0] in only]
     missed = []
-    for name, what, word in PLANTS:
+    for name, what, word in plants:
         d = REPO / "build/amiga-plant" / name.lower()
         d.mkdir(parents=True, exist_ok=True)
         link = d / "Makefile"
@@ -69,7 +77,7 @@ def main() -> int:
         print(f"plant {name} ({what}): {'caught' if caught else 'MISSED'}: {verdict[:200]}", flush=True)
         if not caught:
             missed.append(name)
-    print(f"smoke386 sabotage: {len(PLANTS) - len(missed)} of {len(PLANTS)} caught")
+    print(f"smoke386 sabotage: {len(plants) - len(missed)} of {len(plants)} caught")
     if missed:
         print("SABOTAGE FAIL smoke386: missed " + ", ".join(missed))
         return 1

@@ -20,6 +20,8 @@
 #include "clock386.h"
 
 extern struct ExecBase *SysBase;
+/* Audio.cpp's in the A1200 image; live386.c's, empty, in the live image (no sound). */
+void amiga_audio_tick(void);
 
 /* -- the clock ----------------------------------------------------------------------- */
 /* PIT ticks (1,193,182 Hz) to E-clocks, PAL 709,379 Hz (35469/59659 within 1e-5) or NTSC
@@ -49,6 +51,7 @@ static ULONG pit_tick(void)
     ++live386_periods;
     ++live386_posted;
     rt_irq_tick(1);
+    amiga_audio_tick();                 /* a note's voice started at its key-on's tick + N */
     return 0;
 }
 

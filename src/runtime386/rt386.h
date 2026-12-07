@@ -100,6 +100,7 @@ int dev_sb_due(uint32_t now, uint32_t *end);
 int dev_sb_alarm(uint32_t *end);
 extern uint8_t rt_opl[256];                 /* the OPL's registers as written */
 extern volatile uint8_t rt_opl_keyon[9];    /* key-on edges per channel, wrapping */
+extern uint32_t rt_opl_keyon_at[9];         /* per channel: rt_irq_requested[0] at its last key-on edge */
 extern uint8_t rt_sb_speaker;               /* the DSP's speaker, D1h on */
 
 /* keyboard386.c: the keyboard controller (60h, 64h, IRQ1) and the BIOS's INT 09h */

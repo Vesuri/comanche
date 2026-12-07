@@ -189,3 +189,8 @@ void *memset(void *d, int c, size_t n)
     }
     return d;
 }
+
+/* The CIA tick's sound hook (clock386.c pit_tick): this image has no sound. */
+void amiga_audio_tick(void)
+{
+}

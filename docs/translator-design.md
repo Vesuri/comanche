@@ -520,7 +520,16 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   - The music: the FM re-hoster (`src/platform/amiga/fm_paula.c`, Secret Weapons of the
     Luftwaffe's through X-Wing's copy, which re-hosts additive channels) turns the
     register file into commands for voices 0–2 once a field in the field task; the
-    vertical blank stages them. Changed for Comanche: the chip's LFOs at the field's
+    vertical blank stages them. A note keeps the driver's tick (AmigaXDev's
+    `rt_opl_keyon_at` contract): the driver keys notes on in the game's IRQ0 (65.0 Hz, not
+    locked to the field; the sound references' onsets are whole periods apart, MEASURED),
+    and at the field 37–58% of the tick gaps between onsets landed on two field counts,
+    up to 20 ms apart (MEASURED). The runtime records each channel's period at its key-on
+    edge (`devices386.c rt_opl_keyon_at`, from `rt_irq_requested[0]`); the field task arms
+    a key-on's restart for that period + 3 and the CIA interrupt posting it
+    (`clock386.c pit_tick`, `Audio.cpp amiga_audio_tick`) starts the voice: 46 ms after
+    every key-on, the field and its task taking at most 2 periods (MEASURED on the 68030
+    model). Other restarts and the digital channels stay at the field. Changed for Comanche: the chip's LFOs at the field's
     middle, the tremolo (210 steps every 64 chip samples, depth BDh bit 7) on the level of
     an operator with AM, and the vibrato (8 steps every 1,024, depth bit 6) on the
     carrier's pitch, from the chip samples since `fm_init`. `make t-fm` runs it on the
@@ -599,10 +608,12 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
   - On the 68030 model `make smoke` needs OPL key-ons, at least 100 re-hoster fields and
     FM restarts, and at least two DSP blocks read, a channel's voice started and a bank
     copied (MEASURED, Enter at field 700 in the title's flight: 127 key-ons, 842 re-hoster
-    fields, 74 restarts; 69 blocks, 1 voice start, 1 voice given back, 1 bank copied). A
-    counter the linker dropped (a planted image's dead code) reads as 0. Its plants: the
-    key-ons never counted, the field task never running the re-hoster, the channels never
-    read at a block. The sound is not compared with the reference's output on the Amiga.
+    fields, 74 restarts; 69 blocks, 1 voice start, 1 voice given back, 1 bank copied), and
+    key-on restarts started at their period, none late (MEASURED: 70 on their tick, 0
+    late). A counter the linker dropped (a planted image's dead code) reads as 0. Its
+    plants: the key-ons never counted, the field task never running the re-hoster, a
+    key-on's restart at the field, the channels never read at a block.
+    `tests/amiga_smoke386_sabotage.py NAME...` runs only the named plants. The sound is not compared with the reference's output on the Amiga.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within
   `__code`–`__code_end`) to the one expecting the popped EIP; a CS mismatch, a poll

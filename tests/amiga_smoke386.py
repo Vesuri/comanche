@@ -202,6 +202,7 @@ commands
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
     printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
+    printf "COM_SMOKE_NOTES on_tick=%u late=%u lag=%u\\n", amiga_audio_on_tick, amiga_audio_late, amiga_audio_keyon_lag
     sprites
     joystick
     io
@@ -215,6 +216,7 @@ commands
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
   printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
+  printf "COM_SMOKE_NOTES on_tick=%u late=%u lag=%u\\n", amiga_audio_on_tick, amiga_audio_late, amiga_audio_keyon_lag
   sprites
   joystick
   io
@@ -346,6 +348,13 @@ def main() -> int:
     if not au or not (keyons and fm_fields >= 100 and restarts and blocks >= 2 and starts and copies):
         problems.append(f"the sound: {au.groups() if au else None} (want key-ons, 100 re-hoster fields, "
                         f"restarts, the channels read at 2 blocks, a voice started from a bank's copy)")
+    notes = re.search(r"^COM_SMOKE_NOTES on_tick=(\d+) late=(\d+) lag=(\d+)", log, re.M)
+    on_tick, late, lag = map(int, notes.groups()) if notes else (0, 0, 0)
+    print(f"notes: {on_tick} key-on restarts at their tick, {late} late; at most {lag} periods "
+          f"from a key-on to its field")
+    if not notes or not on_tick or late:
+        problems.append(f"the notes: {notes.groups() if notes else None} (want key-on restarts at "
+                        f"their tick, none late)")
     joy = re.search(r"^COM_SMOKE_JOYSTICK events=(\d+) edges=(\d+)", log, re.M)
     print(f"joystick: {joy.group(1) if joy else '?'} changes to the gameport, the game counted "
           f"{joy.group(2) if joy else '?'} button 1 presses")
