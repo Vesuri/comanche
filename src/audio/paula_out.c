@@ -218,6 +218,10 @@ static void service(uint32_t t, uint32_t early)
     }
     queued = 0;
     ++po_stats.scans;
+    /* the next time anything is due, from the entries left queued and the steps: a command at
+     * its vertical blank, a restart at its time (a tick's `early` reaches it sooner), a step at
+     * its quarter; an entry's start is its vertical blank's time unless it is a timed restart */
+    due = t + 0x40000000u;
     for (c = 0; c < FM_VOICES; ++c) {
         struct entry *best = 0, *wait = 0;
         uint8_t again = 0;
@@ -236,12 +240,13 @@ static void service(uint32_t t, uint32_t early)
             if (e->state == E_NONE) {
                 continue;
             }
-            if (e->state == E_RESTART ? (int32_t)(e->start - t) > (int32_t)early :
-                                        (int32_t)(e->window - vfield) > 0) {
+            if ((e->state == E_RESTART ? (int32_t)(e->start - t) > (int32_t)early :
+                                         (int32_t)(e->window - vfield) > 0) ||
+                (wait && (int32_t)(e->window - wait->window) > 0)) {    /* newer than a restart still waiting */
+                if ((int32_t)(e->start - due) < 0) {
+                    due = e->start;
+                }
                 continue;
-            }
-            if (wait && (int32_t)(e->window - wait->window) > 0) {
-                continue;           /* newer than a restart still waiting */
             }
             if (!best || (int32_t)(e->window - best->window) > 0) {
                 if (best) {
@@ -325,24 +330,7 @@ static void service(uint32_t t, uint32_t early)
             volume(c, v->step[k].volume);
             ++po_stats.steps;
         }
-    }
-    /* the next time anything is due: a command at its vertical blank, a restart at its time (a
-     * tick's `early` reaches it sooner), a step at its quarter */
-    due = t + 0x40000000u;
-    for (c = 0; c < FM_VOICES; ++c) {
-        const struct fm_voice *v = &pl[c].v;
-        for (w = 0; w < NQ; ++w) {
-            const struct entry *e = &q[w][c];
-            uint32_t at;
-            if (e->state == E_NONE) {
-                continue;
-            }
-            at = e->state == E_RESTART ? e->start : e->window * lines;
-            if ((int32_t)(at - due) < 0) {
-                due = at;
-            }
-        }
-        if (v->steps && v->loop && pl[c].k < FM_STEPS - 1) {
+        if (pl[c].k < FM_STEPS - 1) {
             uint32_t at = pl[c].origin + ((uint32_t)(pl[c].k + 1) * lines + FM_STEPS - 1) / FM_STEPS;
             if ((int32_t)(at - due) < 0) {
                 due = at;

@@ -174,6 +174,8 @@ FM_ALIGNED static int8_t *pool;
 static uint16_t pool_pages;
 FM_ALIGNED static uint8_t page_used[256];
 static uint16_t first_free;         /* lowest free page, pool_pages if none */
+static uint16_t pages_free;         /* free pages: none, no fit to look for */
+static uint16_t slot_hint;          /* no free slot below it */
 /* cache slots: keys and field stamps apart for short scans */
 FM_ALIGNED static uint64_t cache_key[CACHE];
 FM_ALIGNED static uint32_t cache_used[CACHE];
@@ -464,7 +466,7 @@ static void render_add_run(int8_t *dst, uint16_t settle, uint16_t bytes, const u
 
 /* A feedback loop at the chip's rate: r8 / 8 chip samples a loop sample, each loop sample the
  * mean of its chip samples' outputs; the phases step by a whole period's cycles over the loop's
- * chip samples exactly (the remainder carried), so the loop ends where it began. cc, cm: the
+ * chip samples (to half a step of the chip's phase), so the loop ends where it began. cc, cm: the
  * carrier's and modulator's cycles a loop, 16.16. Additive (cnt): the modulator's output
  * through lo and the unmodulated carrier through wc/lc, the sum halved. */
 static void render_chip_rate(int8_t *dst, uint16_t bytes, const uint16_t *wm, const uint16_t *lm,
@@ -472,27 +474,27 @@ static void render_chip_rate(int8_t *dst, uint16_t bytes, const uint16_t *wm, co
     uint8_t fb, uint8_t cnt, uint16_t r8)
 {
     uint32_t steps = ((uint32_t)bytes * r8 + 4) >> 3, settle = FB_SETTLE;
-    uint32_t ic = cc / steps, rc = cc % steps, im = cm / steps, rm = cm % steps;
-    uint32_t pc = 0, pm = 0, ec = 0, em = 0, k = 0, next, q, r;
+    /* the phases 8.24: a loop is under 256 cycles, and the increments' rounding moves its end
+     * at most half a step of the chip's 10-bit phase (2^-25 a sample, 2^14 samples at most) */
+    uint32_t ic = ((cc << 8) + steps / 2) / steps, im = ((cm << 8) + steps / 2) / steps;
+    uint32_t pc = 0, pm = 0, k = 0, next, q, r;
     int16_t p1 = 0, p2 = 0, m, c;
     int32_t sum;
     uint16_t i, w, n;
 #define CHIP_STEP do { \
-        w = wm[(uint16_t)((pm >> 6) + ((p1 + p2) >> (9 - fb))) & 0x3ff]; \
+        w = wm[(uint16_t)((pm >> 14) + ((p1 + p2) >> (9 - fb))) & 0x3ff]; \
         m = (int16_t)(lm[w & 0x7fff] ^ (uint16_t)((int16_t)w >> 15)); \
         if (cnt) { \
             int16_t o = (int16_t)(lo[w & 0x7fff] ^ (uint16_t)((int16_t)w >> 15)); \
-            uint16_t v = wc[(uint16_t)(pc >> 6) & 0x3ff]; \
+            uint16_t v = wc[(uint16_t)(pc >> 14) & 0x3ff]; \
             c = (int16_t)(((int16_t)(lc[v & 0x7fff] ^ (uint16_t)((int16_t)v >> 15)) + o) >> 1); \
         } else { \
-            c = cw[(uint16_t)((pc >> 6) + m) & 0x3ff]; \
+            c = cw[(uint16_t)((pc >> 14) + m) & 0x3ff]; \
         } \
         p2 = p1; \
         p1 = m; \
         pc += ic; \
-        if ((ec += rc) >= steps) { ec -= steps; ++pc; } \
         pm += im; \
-        if ((em += rm) >= steps) { em -= steps; ++pm; } \
     } while (0)
     for (k = 0; k < settle; ++k) {
         CHIP_STEP;
@@ -780,8 +782,8 @@ void fm_init(int8_t *p, uint32_t bytes)
     for (i = 0; i < 256; ++i) {
         page_used[i] = 0;
     }
-    for (first_free = 0; first_free < pool_pages && page_used[first_free]; ++first_free) {
-    }
+    first_free = 0;
+    pages_free = pool_pages;
     for (i = 0; i < FM_KEYS; ++i) last_keyon[i] = 0;
     drum.mask = drum.fields = drum.hit = 0;
     kit_n = 0;
@@ -804,6 +806,7 @@ void fm_init(int8_t *p, uint32_t bytes)
     }
     cache_n = 0;
     hand = 0;
+    slot_hint = 0;
 #if FM_LOOP_INDEX
     for (i = 0; i < BUCKETS; ++i) {
         bucket[i] = -1;
@@ -869,14 +872,16 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     if (!render_ok) {
         return -1;
     }
-    for (i = 0; cache_n < CACHE && i < CACHE; ++i) {
+    for (i = slot_hint; cache_n < CACHE && i < CACHE; ++i) {
         if (!cache_key[i]) {
             slot = (int16_t)i;
             break;
         }
     }
-    /* grid runs wholly below the first free page are held */
-    p = fit_from((uint16_t)(first_free - first_free % pages), pool_pages, pages);
+    slot_hint = i;
+    /* grid runs wholly below the first free page are held; a full pool (most misses once it
+     * fills) has nothing to look for */
+    p = pages_free >= pages ? fit_from((uint16_t)(first_free - first_free % pages), pool_pages, pages) : NO_FIT;
     while (p == NO_FIT || slot < 0) {
         /* evict a loop no voice may still play: from the hand, the first idle EVICT_AGE fields,
          * else the least recently used (a full scan for the oldest per miss cost more than the
@@ -902,6 +907,7 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
         for (i = 0; i < n; ++i) {
             page_used[a + i] = 0;
         }
+        pages_free = (uint16_t)(pages_free + n);
         if (a < first_free) {
             first_free = a;
         }
@@ -912,6 +918,9 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
 #endif
         cache_key[k] = 0;
         --cache_n;
+        if (k < slot_hint) {
+            slot_hint = k;
+        }
         if (slot < 0) {
             slot = (int16_t)k;
         }
@@ -924,7 +933,10 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     for (k = 0; k < pages; ++k) {
         page_used[p + k] = 1;
     }
-    if (p == first_free) {
+    pages_free = (uint16_t)(pages_free - pages);
+    if (!pages_free) {
+        first_free = pool_pages;
+    } else if (p == first_free) {
         for (first_free = (uint16_t)(p + pages); first_free < pool_pages && page_used[first_free]; ++first_free) {
         }
     }
