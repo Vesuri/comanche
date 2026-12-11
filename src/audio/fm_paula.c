@@ -111,16 +111,19 @@ static const uint8_t op_off[9] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
 #define FB_SETTLE 32                /* samples before a feedback loop's period */
 /* A feedback loop's render runs the modulator at the chip's rate: key bits 50-57 hold its chip
  * samples per loop sample in eighths (RATE8_MIN-RATE8_MAX), from the loop's Paula period. Only
- * where the rate shows: a loop shorter than 128 bytes, or a modulator loud enough for its
- * feedback (attenuation `matt` under chip_matt[fb]: feedback 4 under 6 dB, 5 under 9, 6 under
- * 12, 7 always). Quieter, the loop's own rate has the chip rate's harmonics within the chip
- * rate's own spread over neighbouring rates (feedback 1-3 within 0.25 dB), for a fraction of
- * the render: most feedback renders are of those. */
+ * where the rate shows, a modulator loud enough for its feedback (attenuation `matt` under
+ * chip_matt[fb]: feedback 4 under 6 dB, 5 under 9, 6 under 12, 7 always). Quieter, the loop's
+ * own rate has the chip rate's harmonics within the chip rate's own spread over neighbouring
+ * rates (feedback 1-3 within 0.25 dB), for a fraction of the render: most feedback renders are
+ * of those. A loop shorter than 128 bytes shows it with a softer modulator (chip_matt_short:
+ * feedback 1-6 under 21 dB, 7 always): 3-9 dB apart within 15 dB of full level, on average
+ * within 0.1 dB from 21 dB down (on five games' traces; feedback 7 there up to 0.9 dB). */
 #define RATE8 50
 #define RATE8_MIN 8
 #define RATE8_MAX 32
 FM_ALIGNED static const uint16_t chip_matt[8] = {0, 0, 0, 0, 32, 48, 64, 0xffff};
-#define CHIP_RATE(fb, lg, matt) ((fb) && ((lg) < 7 || (matt) < chip_matt[fb]))
+FM_ALIGNED static const uint16_t chip_matt_short[8] = {0, 112, 112, 112, 112, 112, 112, 0xffff};
+#define CHIP_RATE(fb, lg, matt) ((fb) && (matt) < ((lg) < 7 ? chip_matt_short[fb] : chip_matt[fb]))
 /* eighths of chip samples per Paula period unit, 16.16: 2^40 / PERIOD_NUM (folded at compile time) */
 #define RATE_K_PAL ((uint32_t)((1ull << 40) / PERIOD_NUM_PAL))
 #define RATE_K_NTSC ((uint32_t)((1ull << 40) / PERIOD_NUM_NTSC))

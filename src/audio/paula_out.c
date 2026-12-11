@@ -55,12 +55,15 @@ void po_init(volatile struct po_channel *regs, const int8_t *zero, uint8_t d, ui
 }
 
 /* The time now: fields and the line, a line below the last one's half a field back read as the
- * next field while its vertical blank has not run yet. */
+ * next field while its vertical blank has not run yet; a line just below the last one is that
+ * one's time (a po_step whose line was read before a tick preempted it). */
 static uint32_t now_at(uint16_t line)
 {
     uint32_t l = line;
     if (l + lines / 2 < last_line) {
         l += lines;
+    } else if (l < last_line) {
+        l = last_line;
     }
     last_line = l;
     return vfield * lines + l;
@@ -355,7 +358,20 @@ static void service(uint32_t t, uint32_t early)
  * quarter field. */
 void po_tick(uint32_t irq0_runs, uint16_t line)
 {
-    uint32_t t = now_at(line), early = 0;
+    uint32_t t = vfield * lines + line, early = 0;
+    if (ticks && t <= ring_time[(ticks - 1) % PO_RING]) {
+        /* two ticks never share a line of one field: this one is in the next field, before its
+         * vertical blank (a timer slower than two ticks a field, or one at the field's rate) */
+        t += lines;
+        if (t <= ring_time[(ticks - 1) % PO_RING]) {
+            t = ring_time[(ticks - 1) % PO_RING] + 1;
+        }
+    } else {
+        t = now_at(line);
+    }
+    if (t - vfield * lines > last_line) {
+        last_line = t - vfield * lines;
+    }
     if (ticks) {
         early = t - ring_time[(ticks - 1) % PO_RING];
         early = (early < lines / 2u ? early : lines / 2u) / 2u;
