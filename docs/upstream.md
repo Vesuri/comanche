@@ -59,21 +59,29 @@ apply here.
 - Wing Commander 2's later harness fixes (`e3f0f07`, `dfd3db4`), never applied: they change
   the retired harnesses.
 
+## The shared DOS audio (AmigaXDev)
+
+`src/audio` is AmigaXDev's `share/dos-runtime/audio`, vendored unedited at the commit its
+`VENDOR` file names (`python3 -m amigaxdev.dosaudio sync . --commit C --from CHECKOUT`; the
+build runs `dosaudio verify`). Changes to it go through AmigaXDev. Comanche's options are
+`src/platform/amiga/port_config.h`; its music gate is `tools/fm_gate.py` over AmigaXDev's
+`fm-check`. Comanche's tremolo and vibrato at the field's middle went into it as
+`FM_FIELD_LFO` (AmigaXDev `069ef0d`); its deep-tremolo pitch rule into `fm-check`
+(`a5e065e`).
+
 ## Imported at eecf1ba (the sound)
 
 X-Wing's later commit `eecf1ba` (owner, 2026-11-29: the pin moved for its Sound Blaster
 player), for the sound on Paula. Its FM re-hoster is Secret Weapons of the Luftwaffe's
-(the donor [design](design.md) names) with X-Wing's additive channels; `fm_paula.c` is
-unchanged between `7d52e3c` and `eecf1ba`.
+(the donor [design](design.md) names) with X-Wing's additive channels. Since 2026-12-11 the
+re-hoster and its Paula backend are AmigaXDev's shared DOS audio instead (above).
 
 | Path | Treatment |
 |---|---|
-| `src/platform/amiga/fm_paula.{c,h}` | copied; the change below |
-| `tools/fm_check.cpp` | copied; the changes below |
 | `src/platform/amiga/Audio.{cpp,h}` | adapted: no prerendered effects, effect player or cache (`fx_play.*`, `sfx.c`, `fm_effect_run.s` not imported: the game's effects are digital); the game's three digital channels on voices 3, 2, 1, 0 while they play, taken from the re-hoster by `FM_RESERVE` as X-Wing's effects take them, in place of `sb_play.c`'s voice, their banks in a Chip pool; the runtime's names from `rt386.h` |
 | `src/platform/amiga/pcm_paula.{c,h}`, `pcm386.c` | written for this project (open work 16o): the channels from the driver's state at each DSP block, each played from Chip copies of its banks; the voices handed to the re-hoster's commands as X-Wing's `fx_play` hands its effects |
 | `tests/test_pcm_paula.py` | written for this project: a synthetic driver and the recorded lockstep calls against a model of Paula's latch |
-| `amiga/Makefile` | the audio objects (`Audio.o`, `fm_paula.o`, `pcm_paula.o`, `pcm386.o`); the root assembled per image with `RT_LIVE` in the live ones |
+| `amiga/Makefile` | the audio objects (`Audio.o`, `fm_paula.o` and `paula_out.o` from `src/audio`, `pcm_paula.o`, `pcm386.o`); the root assembled per image with `RT_LIVE` in the live ones |
 | `Makefile` | `sound-reference`, `t-fm`, `t-sab-fm` after X-Wing's; `t-pcm`, `t-sab-pcm`; the host's live root assembled with `RT_LIVE` |
 
 ## Local changes
@@ -94,7 +102,7 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `src/platform/amiga/Comanche.cpp`, `Comanche.h`, `Audio.cpp`, `Audio.h`, `platform386.c` | as X-Wing's `00183a9`: no mute in I/O windows, the window's VERTB server runs `Audio::verticalBlank` and causes `Audio::service`; the server counts the fields (`ioFrames` removed); reads and seeks through the read-ahead | sound through disk I/O |
 | `src/platform/amiga/file_buffer.c`, `file_buffer.h`, `tests/test_file_buffer.py`, `platform386.c`, `Comanche.cpp` | X-Wing's uncommitted fixes of 2026-12-03 (no commit to pin yet), adapted: a short raw read marks the file's end, reads there need no window (`file_buffer_ended`, five plants); `endIO` takes a caused, undispatched sound interrupt off Exec's queue. X-Wing's size change to 8 KiB not taken: Comanche keeps 32 KiB (owner, 2026-12-03) | reads past a file's end opened a window each; a sound interrupt linked twice |
 | `src/platform/amiga/Comanche.cpp` | `setPalette` only sets the next present's palette; a present with no rectangles shows a palette alone | the palette and its picture in one update (`make t-amiga-palette386`) |
-| `src/platform/amiga/Audio.cpp` | a key-on's restart armed for its period (`rt_opl_keyon_at`) + 3 and started by `amiga_audio_tick` from `clock386.c`'s CIA interrupt; other restarts at the field as before; `PLANT_KEYON_AT_FIELD` | notes on the driver's tick, not the field's (AmigaXDev's contract, 2026-12-07) |
+| `src/platform/amiga/Audio.{cpp,h}`, `Comanche.{cpp,h}`, `clock386.c`, `live386.c`, `pcm_paula.c`, `tests/test_pcm_paula.py` | AmigaXDev's shared DOS audio in place of the copied re-hoster and its own Paula code: `po_init` (delay 1, steps 0), `po_field` with the digital channels' voices lent, `po_vblank`, `po_tick` from the CIA tick before it posts, `po_step` from three copper interrupts a field (`Comanche.cpp`'s own COPER vector); the voice struct's `steps` | the shared audio (owner, 2026-12-11) |
 | `src/platform/amiga/Comanche.cpp` | the sprites blank: `endIO` takes back the sprite DMA the OS turns on, both lists load every `SPRxPT` with a cleared sprite, the takeover disarms through `SPRxCTL` instead of writing over the data registers; `PLANT_SPRITE_DMA`, `PLANT_SPRITE_PTR` | sprite garbage over the screens after the I/O windows |
 | `src/platform/amiga/Comanche.cpp`, `Input.cpp`, `amiga/Makefile` | the 386 runtime's paths only: no `COM_386`, `COM_SYNC` or `COM_REPLAY` builds, no `runtime.h`; `Input.cpp`'s grey-key flag is its own `E0` (100h) | X-Wing's runtime retired |
 | `src/runtime/input.c` → `src/runtime386/keyboard386.c` | the BIOS's INT 09h words table and `rt_keyboard_irq` adapted as `irq1_handler` on one byte from port 60h (the E0 prefix its own byte); DOSBox-X's INT 09h sequence around it (INT 15h AH=4Fh must be the BIOS's, the EOI); `PLANT_BIOS_KEY` | step 12: a key before the game's keyboard vectors reaches the BIOS |
@@ -118,9 +126,6 @@ unchanged between `7d52e3c` and `eecf1ba`.
 | `translator/ir.py`, `translator/sem.py` | the flags kind `imul1` (one-operand imul); `REF_KEPT` and `ref_written`: the flags the reference leaves as they were where the 386 leaves them undefined | gate 5: the reference's flag profile ([translator design](translator-design.md#comanches-runtime-p5)) |
 | `translator/interp.py` | `status` writes the reference's values of the 386's undefined flags; `noref` (flags neither defines) and `strict` reads; rcl/rcr by a multiple of the width + 1 write nothing; `State32` never sets a descriptor's accessed bit and records the descriptors it read (`accessed`) | gate 5: RAM and the pushed FLAGS images match the reference |
 | `tools/surface.py` | `tmp/map/vga-sites.csv`, a VGA site not a decoded instruction fails | gate 5: the VGA sites' lowering |
-| `src/platform/amiga/fm_paula.c` (`eecf1ba`) | the chip's tremolo on the level of an operator with AM and its vibrato on the carrier's pitch, at the field's middle from the chip samples since `fm_init` | the game sets deep tremolo and vibrato (BDh C0h); the level missed 95% at m02-logo without them |
-| `src/platform/amiga/fm_paula.c`, `tools/fm_check.cpp` (`251d5b0`) | X-Wing's FM level halving: the loops store `>> 6`, the noise `>> 7`; the check's level in Nuked units | the owner's decision of 2026-12-02: the Sound Blaster stream too quiet against the music |
-| `tools/fm_check.cpp` (`eecf1ba`) | deep tremolo no longer excludes a channel from the pitch measure (deep vibrato still does); a channel with no autocorrelation peak of 0.9 at any lag is aperiodic, not measured; a run with no measured pitch passes on its level | the re-hoster follows the tremolo; Comanche's low percussive notes are not periodic within three periods |
 | `tools/reference.py` | `--opl` passed to every run (`trace/opl.csv`) | the sound references |
 | `tools/patches/dosbox-x-com-joystick-b.patch` (new in the series, after `dosbox-x-com-joystick.patch`) | joystick B's axes (`kx`, `ky`) and its two buttons (`jb` masks to 15); both sticks enabled and centred at the arm under `COM_JOYSTICK` | the game's Flightstick w/Throttle reads joystick B's Y (step 14) |
 | `tools/reference.py` | a milestone whose keys set the joystick runs with `--joystick` | the joystick milestones (step 14) |

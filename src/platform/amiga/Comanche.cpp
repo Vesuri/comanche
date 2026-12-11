@@ -44,7 +44,7 @@ extern struct GfxBase* GfxBase;
 // task; the keyboard is read at the vertical blank, Secret Weapons of the Luftwaffe's docs/irq-plan.md I7), Exec's
 // PORTS chain (ciaa.resource for the OS's CIA-A sources, L13) and EXTER (the PIT
 // on a CIA-B timer).
-#define TAKEOVER_INTERRUPTS (INTF_INTEN | INTF_VERTB | INTF_SOFTINT | INTF_PORTS | INTF_EXTER)
+#define TAKEOVER_INTERRUPTS (INTF_INTEN | INTF_VERTB | INTF_COPER | INTF_SOFTINT | INTF_PORTS | INTF_EXTER)
 
 // The frame as shown (tests/amiga_smoke386.py reads them back through its GDB
 // fixture): the bitplanes, and the colour
@@ -111,7 +111,20 @@ uint8_t amiga_ntsc = 0;
 Comanche* Comanche::application = 0;
 Comanche* Comanche::active = 0;
 
-static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt, ioAudioInterrupt;
+static struct Interrupt vbiInterrupt, copperInterrupt, fieldInterrupt, ioKeyboardInterrupt, ioAudioInterrupt;
+
+// The copper's interrupts at the field's quarters (the lists' tail, Comanche()): the sound's
+// restarts due between the vertical blanks and the game's 65 Hz ticks (Audio::step), so a
+// note starts within a quarter field of its time. Owns the level-3 COPER vector, so it
+// acknowledges INTREQ itself (L11).
+static uint32_t copperHandler()
+{
+    AmigaHardware::clearInterruptRequests(INTF_COPER);
+    if (Comanche::active) {
+        Audio::step();
+    }
+    return 0;
+}
 
 // Owns the level-3 VERTB vector, so it acknowledges INTREQ itself (L11).
 static uint32_t vbiHandler()
@@ -175,13 +188,17 @@ static bool sameVector(const struct IntVector& a, const struct IntVector& b)
     return a.iv_Data == b.iv_Data && a.iv_Code == b.iv_Code && a.iv_Node == b.iv_Node;
 }
 
-// Our VERTB and SOFTINT vectors (call under Disable).
+// Our VERTB, COPER and SOFTINT vectors (call under Disable).
 void Comanche::takeVectors()
 {
     struct IntVector* vector = &SysBase->IntVects[INTB_VERTB];
     vector->iv_Data = 0;
     vector->iv_Code = (void (*)())vbiHandler;
     vector->iv_Node = &vbiInterrupt.is_Node;
+    vector = &SysBase->IntVects[INTB_COPER];
+    vector->iv_Data = 0;
+    vector->iv_Code = (void (*)())copperHandler;
+    vector->iv_Node = &copperInterrupt.is_Node;
     vector = &SysBase->IntVects[INTB_SOFTINT];
     vector->iv_Data = 0;
     vector->iv_Code = (void (*)())fieldHandler;
@@ -193,6 +210,7 @@ void Comanche::takeVectors()
 void Comanche::restoreVectors()
 {
     SysBase->IntVects[INTB_VERTB] = oldVerticalBlankVector;
+    SysBase->IntVects[INTB_COPER] = oldCopperVector;
     SysBase->IntVects[INTB_SOFTINT] = oldSoftwareVector;
 }
 
@@ -257,7 +275,17 @@ Comanche::Comanche() :
         display->list[b]->showBitmap(at, *display->bitmap[b]);
         display->paletteIndex = at + SCREEN_PLANES * 2;
         at = buildPalette(b);
-        if (at >= COPPER_LONGS) return;
+        // The sound's restarts between the ticks (Audio::step): a copper interrupt at each
+        // quarter of the field after the vertical blank's, after the palette, whose rebuilds
+        // keep its length.
+        if (at + 7 > COPPER_LONGS) return;
+#ifndef PLANT_STEP_IRQ
+        for (uint16_t q = 1; q < 4; ++q) {      // tests/amiga_smoke386_sabotage.py: none
+            uint16_t line = (uint16_t)((amiga_ntsc ? 263 : 313) * q / 4);
+            display->copper[b][at++] = copperWait(line, 0);
+            display->copper[b][at++] = copperMove(intreq, INTF_SETCLR | INTF_COPER);
+        }
+#endif
         display->copper[b][at] = 0xfffffffe;
     }
     if (!Audio::begin()) {
@@ -355,6 +383,11 @@ void Comanche::takeOver()
     vbiInterrupt.is_Node.ln_Name = (char*)"Comanche VBI";
     vbiInterrupt.is_Data = 0;
     vbiInterrupt.is_Code = (void (*)())vbiHandler;
+    copperInterrupt.is_Node.ln_Type = NT_INTERRUPT;
+    copperInterrupt.is_Node.ln_Pri = 0;
+    copperInterrupt.is_Node.ln_Name = (char*)"Comanche notes";
+    copperInterrupt.is_Data = 0;
+    copperInterrupt.is_Code = (void (*)())copperHandler;
     fieldInterrupt.is_Node.ln_Type = NT_INTERRUPT;
     fieldInterrupt.is_Node.ln_Pri = 0;
     fieldInterrupt.is_Node.ln_Name = (char*)"Comanche field";
@@ -362,6 +395,7 @@ void Comanche::takeOver()
     fieldInterrupt.is_Code = (void (*)())fieldHandler;
     Disable();
     oldVerticalBlankVector = SysBase->IntVects[INTB_VERTB];
+    oldCopperVector = SysBase->IntVects[INTB_COPER];
     oldSoftwareVector = SysBase->IntVects[INTB_SOFTINT];
     takeVectors();
     Enable();
@@ -442,6 +476,7 @@ uint16_t Comanche::restoreStatus() const
         status |= 2;
     }
     if (sameVector(SysBase->IntVects[INTB_VERTB], oldVerticalBlankVector) &&
+        sameVector(SysBase->IntVects[INTB_COPER], oldCopperVector) &&
         sameVector(SysBase->IntVects[INTB_SOFTINT], oldSoftwareVector)) {
         status |= 4;
     }

@@ -345,6 +345,7 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
         if (h->voice < 0) continue;
         struct fm_voice *v = &voice[(uint8_t)h->voice];
         v->channel = -1;
+        v->steps = 0;               /* a sample's command holds its field */
         if (h->restart) {
             h->restart = 0;
             v->loop = h->cur.pcm;

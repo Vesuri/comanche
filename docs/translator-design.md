@@ -517,32 +517,37 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     The host's live run counts the blocks: each ends (IRQ 7), is halted or still plays,
     all 2,048 bytes at 11,111 Hz (`tests/host386_live.py`; at m02-logo 12 blocks, 10
     ends, 1 halt; MEASURED); its plant drops them.
-  - The music: the FM re-hoster (`src/platform/amiga/fm_paula.c`, Secret Weapons of the
-    Luftwaffe's through X-Wing's copy, which re-hosts additive channels) turns the
-    register file into commands for voices 0–2 once a field in the field task; the
-    vertical blank stages them. A note keeps the driver's tick (AmigaXDev's
-    `rt_opl_keyon_at` contract): the driver keys notes on in the game's IRQ0 (65.0 Hz, not
-    locked to the field; the sound references' onsets are whole periods apart, MEASURED),
-    and at the field 37–58% of the tick gaps between onsets landed on two field counts,
-    up to 20 ms apart (MEASURED). The runtime records each channel's period at its key-on
-    edge (`devices386.c rt_opl_keyon_at`, from `rt_irq_requested[0]`); the field task arms
-    a key-on's restart for that period + 3 and the CIA interrupt posting it
-    (`clock386.c pit_tick`, `Audio.cpp amiga_audio_tick`) starts the voice: 46 ms after
-    every key-on, the field and its task taking at most 2 periods (MEASURED on the 68030
-    model). Other restarts and the digital channels stay at the field. Changed for Comanche: the chip's LFOs at the field's
-    middle, the tremolo (210 steps every 64 chip samples, depth BDh bit 7) on the level of
-    an operator with AM, and the vibrato (8 steps every 1,024, depth bit 6) on the
-    carrier's pitch, from the chip samples since `fm_init`. `make t-fm` runs it on the
-    sound references against Nuked OPL (`tools/fm_check.cpp`, X-Wing's with two changes:
-    deep tremolo no longer excludes a channel from the pitch measure, deep vibrato still
-    does, as the window spans several of its steps; a channel with no autocorrelation
-    peak of 0.9 at any lag is aperiodic there and not measured). MEASURED (level; pitch;
-    aperiodic): m02 95.4%, 29 of 29; m04 97.8%, 164 of 164, 12; m06 98.8%, 771 of 771, 15;
-    m11 98.1%, 132 of 132, 2. The donor's re-hoster fails m02's level (94.7%).
-    `make t-sab-fm` plants a pitch and a level fault. The FM level is halved (owner,
-    2026-12-02, after X-Wing's 251d5b0): a loop stores the chip's output `>> 6` (a noise
-    table `>> 7`), 6 dB below a digital channel's full scale at volume 64, and
-    `fm_check`'s level model follows it (its figures unchanged).
+  - The music: AmigaXDev's shared DOS audio, vendored unedited in `src/audio`
+    (`python3 -m amigaxdev.dosaudio sync`, checked by `dosaudio verify` in the build; its
+    options in `src/platform/amiga/port_config.h`; owner's switch, 2026-12-11). Its
+    re-hoster (`fm_paula.c`) turns the register file into commands for Paula's voices once
+    a field in the field task: unison groups (one instrument on one note, its layers' power
+    summed on one voice), feedback rendered at the chip's rate where it shows, the chip's
+    tremolo and vibrato at the field's middle (`FM_FIELD_LFO`: the game sets BDh C0h, deep
+    both, throughout; MEASURED over the four sound references), the loops 6 dB low
+    (`FM_LEVEL_SHIFT` 6; owner, 2026-12-02). Its Paula backend (`paula_out.c`) plays every
+    command one field after the field that made it (delay 1) and a key-on's restart at its
+    tick's time plus 2.5 fields: the driver keys notes on in the game's IRQ0 (65.0 Hz, not
+    locked to the field; the references' onsets are whole periods apart, and at the field
+    37–58% of their tick gaps landed on two field counts, MEASURED). The runtime stamps each
+    channel's key-on edge with the posted periods (`devices386.c rt_opl_keyon_at`, live
+    builds only); the CIA tick calls `po_tick` before posting (`clock386.c`, `Audio.cpp
+    amiga_audio_tick`); the vertical blank `po_vblank`; three copper interrupts a field, at
+    its quarters, `po_step` (`Comanche.cpp`), without which a restart came up to 180 lines
+    after its time (the 65 Hz tick is slower than a quarter field). Delay 0 left one restart
+    in smoke late, 1 none (MEASURED). No quarter-field steps (owner, 2026-12-11): on the
+    68030 model they cost about 4% of the demo flight and 13% of the title, against about
+    2.5% and none without them (`tools/perf_meter.py`, four runs an arm, AmigaXDev
+    `b69a0f3`). `make t-fm` (`tools/fm_gate.py`) runs AmigaXDev's `fm-check` on the sound
+    references against Nuked OPL, a voice against the channels it plays: pitch within 10
+    cents on 99% of checks, level within 3 dB on 95% of fields, but for two known exceptions
+    (owner, 2026-12-11) with floors under their measured levels: m02 89.0% (the game retunes
+    channel 6 from block 7 to 2 within a field, which a renderer of each field's end state
+    cannot reproduce) and m04 91.0% (a unison pair on a feedback-7 patch, whose chaotic
+    feedback the chip plays 1.6–4 dB apart). MEASURED at `b7e3412` (level; pitch): m02
+    89.5%, 27 of 27; m04 91.4%, 158 of 158; m06 96.8%, 794 of 794; m11 95.6%, 141 of 141.
+    `make t-sab-fm` plants a pitch and a level fault. The re-hoster's own unit tests run in
+    AmigaXDev's checks.
   - The digital channels (open work 16o; owner, 2026-12-01, [design](design.md)): no
     software mixing. The game's driver mixes three channels (root, 06AB0h), each a
     sample's base and end, a 16.16 position and step, a patched shift and a queued next
@@ -609,10 +614,13 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     FM restarts, and at least two DSP blocks read, a channel's voice started and a bank
     copied (MEASURED, Enter at field 700 in the title's flight: 127 key-ons, 842 re-hoster
     fields, 74 restarts; 69 blocks, 1 voice start, 1 voice given back, 1 bank copied), and
-    key-on restarts started at their period, none late (MEASURED: 70 on their tick, 0
-    late). A counter the linker dropped (a planted image's dead code) reads as 0. Its
-    plants: the key-ons never counted, the field task never running the re-hoster, a
-    key-on's restart at the field, the channels never read at a block.
+    the backend's key-on restarts on their time, none late, the latest within a quarter
+    field, and two quarter-field interrupts a field or more (`po_stats`; MEASURED: 63 on
+    their time, 0 late, the latest 0 lines after it, 2,536 interrupts in 850 fields). A
+    counter the linker dropped (a planted image's dead code) reads as 0. Its plants: the
+    key-ons never counted, the field task never running the re-hoster, no tick kept (each
+    restart at the vertical blank), no copper interrupts, the channels never read at a
+    block.
     `tests/amiga_smoke386_sabotage.py NAME...` runs only the named plants. The sound is not compared with the reference's output on the Amiga.
 - Returns: `rt_enter` pushes `rt_lost_return` under the guest; `rt_ret_mismatch` unwinds
   only over host frames that are translated call sites (their `cmp.l #ret,d7`, within

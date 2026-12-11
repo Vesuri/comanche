@@ -59,6 +59,7 @@ private:
     uint16_t handBackDMAChannels;
     uint32_t* oldCopperList;
     struct IntVector oldVerticalBlankVector;
+    struct IntVector oldCopperVector;
     struct IntVector oldSoftwareVector;
     uint16_t oldEnabledDMAChannels;
     uint16_t oldEnabledInterrupts;

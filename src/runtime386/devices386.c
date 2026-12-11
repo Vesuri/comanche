@@ -269,7 +269,7 @@ int dev_sb_alarm(uint32_t *end)
 /* -- the OPL: its register file and timers (388h status) ---------------------------- */
 static uint8_t opl_index, opl_status;
 /* The registers as written and each channel's key-on edges (B0h-B8h bit 5 rising,
- * counted, wrapping): the FM re-hoster's input (src/platform/amiga/fm_paula.h). */
+ * counted, wrapping): the FM re-hoster's input (src/audio/fm_paula.h). */
 uint8_t rt_opl[256];
 volatile uint8_t rt_opl_keyon[9];
 /* Each channel's IRQ0 period at its last key-on edge (rt_irq_requested[0], the periods the

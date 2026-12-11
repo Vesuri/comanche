@@ -23,6 +23,9 @@ AMIGA_SRC = $(REPO)/src/platform/amiga
 FRAMEWORK = $(AMIGA_SRC)/framework
 GEN       = $(REPO)/build/gen
 RT386     = $(REPO)/src/runtime386
+# The shared DOS audio, vendored unedited (python3 -m amigaxdev.dosaudio sync; its options in
+# src/platform/amiga/port_config.h).
+AUDIO     = $(REPO)/src/audio
 
 CCFLAGS  = -g -MP -MMD -m68020 -msoft-float -O2 -nostdlib \
 	-fomit-frame-pointer -fno-tree-loop-distribution \
@@ -33,7 +36,7 @@ CPPFLAGS = $(CCFLAGS) -fno-rtti -fno-exceptions -fno-use-cxa-atexit -fcheck-new 
 	-Wno-ignored-qualifiers -Wno-sign-compare \
 	-Wno-parentheses -Wno-unused-parameter \
 	-include "$(FRAMEWORK)/SASCCompat.h" \
-	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RT386)"
+	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AUDIO)" -I"$(AMIGA_SRC)" -I"$(RT386)"
 ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
 # Generated code: vasm picks branch sizes (translator/prog386.py output, never edited).
@@ -49,7 +52,7 @@ OBJECTS = obj/start.o obj/main.o obj/Comanche.o obj/Input.o obj/GCCRuntime.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
 	obj/platform386.o obj/file_buffer.o obj/clock386.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o \
-	obj/Audio.o obj/fm_paula.o obj/pcm_paula.o obj/pcm386.o \
+	obj/Audio.o obj/fm_paula.o obj/paula_out.o obj/pcm_paula.o obj/pcm386.o \
 	$(O386I)/entry386.o $(patsubst $(RT386)/%.c,$(O386I)/rt386_%.o,$(wildcard $(RT386)/*.c)) \
 	$(O386I)/root386.o
 
@@ -77,6 +80,7 @@ obj out:
 
 verify-runtime: obj/gcc8_c_support.o
 	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.dos.verify_amiga_runtime $(OBJDUMP) $<
+	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.dosaudio verify '$(REPO)'
 
 obj/start.o: $(AMIGA_SRC)/start.c | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
@@ -93,12 +97,17 @@ obj/Input.o: $(AMIGA_SRC)/Input.cpp | obj
 obj/Audio.o: $(AMIGA_SRC)/Audio.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
 
-# The FM re-hoster and the digital channels' player: plain C (the host checks build them too).
-obj/fm_paula.o: $(AMIGA_SRC)/fm_paula.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+# The FM re-hoster and its Paula backend (the shared audio), and the digital channels' player:
+# plain C (the host checks build them too).
+AUDIO_C = $(CC) $(CCFLAGS) -ffreestanding -I"$(AUDIO)" -I"$(AMIGA_SRC)"
+obj/fm_paula.o: $(AUDIO)/fm_paula.c $(AUDIO)/fm_paula.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_C) -c -o $@ $<
 
-obj/pcm_paula.o: $(AMIGA_SRC)/pcm_paula.c $(AMIGA_SRC)/pcm_paula.h | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+obj/paula_out.o: $(AUDIO)/paula_out.c $(AUDIO)/paula_out.h $(AUDIO)/fm_paula.h $(AMIGA_SRC)/port_config.h | obj
+	$(AUDIO_C) -c -o $@ $<
+
+obj/pcm_paula.o: $(AMIGA_SRC)/pcm_paula.c $(AMIGA_SRC)/pcm_paula.h $(AUDIO)/fm_paula.h | obj
+	$(AUDIO_C) -c -o $@ $<
 
 obj/GCCRuntime.o: $(AMIGA_SRC)/GCCRuntime.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
@@ -127,7 +136,7 @@ obj/gcc8_a_support.o: $(SUPPORT)/gcc8_a_support.s | obj
 obj/memory.o: $(AMIGA_SRC)/memory.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
 
-CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(GEN)" -I"$(AMIGA_SRC)"
+CC386I   = $(CC) $(CCFLAGS) -ffreestanding -DRT_LIVE -I"$(RT386)" -I"$(GEN)" -I"$(AMIGA_SRC)" -I"$(AUDIO)"
 obj/platform386.o: $(AMIGA_SRC)/platform386.c $(AMIGA_SRC)/file_buffer.h $(RT386)/rt386.h $(GEN)/state386.h | obj
 	$(CC386I) -c -o $@ $<
 obj/file_buffer.o: $(AMIGA_SRC)/file_buffer.c $(AMIGA_SRC)/file_buffer.h | obj

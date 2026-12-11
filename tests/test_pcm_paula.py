@@ -65,9 +65,14 @@ class Sample(C.Structure):
     _fields_ = [("pcm", C.c_void_p), ("bytes", C.c_uint32)]
 
 
-class Voice(C.Structure):
+class Step(C.Structure):
+    _fields_ = [("loop", C.c_void_p), ("bytes", C.c_uint16), ("volume", C.c_uint8)]
+
+
+class Voice(C.Structure):           # src/audio/fm_paula.h struct fm_voice
     _fields_ = [("loop", C.c_void_p), ("bytes", C.c_uint16), ("period", C.c_uint16),
-                ("volume", C.c_uint8), ("restart", C.c_uint8), ("channel", C.c_int8)]
+                ("volume", C.c_uint8), ("restart", C.c_uint8), ("channel", C.c_int8),
+                ("steps", C.c_uint8), ("step", Step * 4)]
 
 
 RESOLVE = C.CFUNCTYPE(C.c_int, C.c_uint32, C.c_uint32, C.POINTER(Sample), C.POINTER(C.c_uint32))
@@ -77,7 +82,8 @@ def build(plant: str | None) -> C.CDLL:
     out = Path(tempfile.mkdtemp()) / "libpcm.so"
     defs = [f"-DPLANT_{plant}"] if plant else []
     subprocess.run(["cc", "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", *defs,
-                    f"-I{SRC}", "-o", str(out), str(SRC / "pcm_paula.c")], check=True)
+                    f"-I{SRC}", f"-I{SRC.parents[1] / 'audio'}", "-o", str(out), str(SRC / "pcm_paula.c")],
+                   check=True)
     lib = C.CDLL(str(out))
     lib.pcm_init.argtypes = [C.c_void_p, C.c_uint8]
     lib.pcm_block.argtypes = [C.POINTER(Chan), C.c_uint32, RESOLVE]

@@ -320,7 +320,7 @@ t-sab-amiga-live386: gen386
 # at a time.
 amiga: gen386
 	@$(ENV) $(MAKE) -s -C amiga > /dev/null
-SMOKE386_IN = $(HOST386_IN) --input src/platform/amiga --input src/main.cpp --input amiga/Makefile \
+SMOKE386_IN = $(HOST386_IN) --input src/platform/amiga --input src/audio --input src/main.cpp --input amiga/Makefile \
 	--input amiga/debug.sh --input tests/amiga_smoke386.py
 smoke: gen386
 	$(call RUN,smoke386,python3 tests/amiga_smoke386.py,$(SMOKE386_IN))
@@ -353,10 +353,10 @@ t-sab-amiga-pcm386: gen386
 	$(call RUN,sabotage-amiga-pcm386,python3 tests/amiga_pcm386.py --sabotage,$(PCM386_IN))
 
 # The sound on Paula (docs/translator-design.md, Sound). The FM re-hoster
-# (src/platform/amiga/fm_paula.c) on the OPL logs of four milestone runs (make
+# (src/audio/fm_paula.c, the shared audio) on the OPL logs of four milestone runs (make
 # sound-reference: tools/reference.py --opl, ref/dosbox/runs/sound-*) against Nuked OPL
-# from the reference emulator's tree (tools/fm_check.cpp), and its planted pitch and level
-# faults; the digital channels' player (src/platform/amiga/pcm_paula.c) against a model of
+# from the reference emulator's tree (tools/fm_gate.py, AmigaXDev's fm-check), and its
+# planted pitch and level faults; the digital channels' player (src/platform/amiga/pcm_paula.c) against a model of
 # the driver and of Paula's latch, and against the original's channels, plays and queues
 # recorded from the host lockstep (tests/test_pcm_paula.py), and its plants.
 NUKED = $(COM_DOSBOX_X_SRC)/src/hardware
@@ -364,19 +364,19 @@ FM_RUNS = m02-logo m04-attract-external m06-attract-second m11-flight
 FM_OPL = ref/dosbox/runs/sound-$(1)/trace/opl.csv
 sound-reference:
 	@$(ENV) python3 tools/reference.py --opl --keep --name sound --jobs 4 $(FM_RUNS)
-build/tools/fm_check: tools/fm_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
-	@mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_paula.o src/platform/amiga/fm_paula.c
-	c++ -O2 -std=c++17 -Isrc/platform/amiga -I"$(NUKED)" -o $@ $< build/tools/fm_paula.o "$(NUKED)/nukedopl.cpp"
-FM_IN = --input tools/fm_check.cpp --input src/platform/amiga/fm_paula.c \
-	--input src/platform/amiga/fm_paula.h $(foreach m,$(FM_RUNS),--input $(call FM_OPL,$(m))) \
+# tools/fm_gate.py: AmigaXDev's shared FM checker (fm-check, installed with the shared tools)
+# with Comanche's bars, two references known exceptions (owner, 2026-12-11).
+FM_CHECK_DIR = $(HOME)/.local/share/amiga/dos-runtime/tools
+FM_IN = --input tools/fm_gate.py --input src/audio --input src/platform/amiga/port_config.h \
+	--input "$(FM_CHECK_DIR)/fm-check" --input "$(FM_CHECK_DIR)/fm_check.cpp" \
+	$(foreach m,$(FM_RUNS),--input $(call FM_OPL,$(m))) \
 	--tool 'shasum -a 256 "$(NUKED)/nukedopl.cpp" "$(NUKED)/nukedopl.h"'
-t-fm: build/tools/fm_check
-	$(call RUN,fm-paula,sh -c 'mkdir -p tmp/sound && for r in $(FM_RUNS); do build/tools/fm_check ref/dosbox/runs/sound-$$r/trace/opl.csv tmp/sound/$$r-paula.wav || exit 1; done',$(FM_IN))
-t-sab-fm: build/tools/fm_check
-	$(call RUN,sabotage-fm-paula,sh -c 'mkdir -p tmp/test && for s in pitch level; do ! build/tools/fm_check $(call FM_OPL,m11-flight) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done',$(FM_IN))
+t-fm:
+	$(call RUN,fm-paula,python3 tools/fm_gate.py,$(FM_IN))
+t-sab-fm:
+	$(call RUN,sabotage-fm-paula,sh -c 'for s in pitch level; do python3 tools/fm_gate.py --sabotage $$s || exit 1; done',$(FM_IN))
 PCM_IN = $(HOST386_IN) --input src/platform/amiga/pcm_paula.c --input src/platform/amiga/pcm_paula.h \
-	--input src/platform/amiga/fm_paula.h --input tests/test_pcm_paula.py
+	--input src/audio/fm_paula.h --input src/platform/amiga/port_config.h --input tests/test_pcm_paula.py
 t-pcm: host386
 	$(call RUN,pcm-paula,python3 tests/test_pcm_paula.py,$(PCM_IN))
 t-sab-pcm: host386

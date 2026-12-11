@@ -4,11 +4,11 @@
 
 #include <stdint.h>
 
-// The sound on Paula: the game's AdLib music through the FM re-hoster (fm_paula.c, Secret
-// Weapons of the Luftwaffe's docs/sound-plan.md), its Sound Blaster mixer's three channels
+// The sound on Paula: the game's AdLib music through the shared FM re-hoster and its Paula
+// backend (src/audio fm_paula.c, paula_out.c), its Sound Blaster mixer's three channels
 // (pcm_paula.c) each on a voice it borrows from the music while it plays. The field task
-// computes the voices' commands; the vertical blank puts them on Paula. DMA stays on,
-// silence is volume 0.
+// computes the voices' commands; the backend plays them at the vertical blanks and the CIA
+// ticks. DMA stays on, silence is volume 0.
 class Audio {
 public:
     // The Chip loop pool, the channels' bank pool and the re-hoster (before the takeover);
@@ -25,6 +25,8 @@ public:
     static void service();
     // Vertical blank (in I/O windows Exec's VERTB chain): the commands on Paula.
     static void verticalBlank();
+    // The copper's interrupt at a quarter of the field: the restarts due.
+    static void step();
 };
 
 #endif

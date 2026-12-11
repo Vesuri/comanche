@@ -72,6 +72,7 @@ KEY_AT = 700                # the field at which Enter is pressed: in the title'
 JOY_AT = 60                 # the field at which joystick A's button 1 is held, for 5 fields
 JOY_EDGES = 0x19E82         # the IRQ0 handler's button 1 edge counter, (root, 03595h)
 WIDTH, STRIDE, ROWS = 320, 82, 240
+LINES_LATE = 79             # a quarter of a PAL field: the copper's interrupts are that far apart
 COPPER_HEAD = 48            # the copper words read back: past the sprite pointers, short of the palette
 DMAF_SPRITE = 0x20
 
@@ -201,8 +202,8 @@ commands
   if $k >= {captures}
     printf "COM_SMOKE_END captures amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
     printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
-    printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
-    printf "COM_SMOKE_NOTES on_tick=%u late=%u lag=%u\\n", amiga_audio_on_tick, amiga_audio_late, amiga_audio_keyon_lag
+    printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, po_stats.restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
+    printf "COM_SMOKE_NOTES timed=%u late=%u untimed=%u lines=%u stale=%u scans=%u step_irqs=%u\\n", po_stats.timed, po_stats.late, po_stats.untimed, po_stats.lines_max, po_stats.stale, po_stats.scans, amiga_audio_step_irqs
     sprites
     joystick
     io
@@ -215,8 +216,8 @@ commands
   silent
   printf "COM_SMOKE_END fields amiga_frames=%u converted=%u palettes=%u keys=%u\\n", amiga_frames, amiga386_frames, amiga386_palettes, amiga386_keys
   printf "COM_SMOKE_KEYBOARD head=%u dropped=%u irq1=%u\\n", rt_kbd_head, rt_kbd_dropped, rt_irq_taken[1]
-  printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, amiga_audio_restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
-  printf "COM_SMOKE_NOTES on_tick=%u late=%u lag=%u\\n", amiga_audio_on_tick, amiga_audio_late, amiga_audio_keyon_lag
+  printf "COM_SMOKE_AUDIO keyons=%u fields=%u restarts=%u blocks=%u starts=%u latches=%u releases=%u copies=%u\\n", {KEYONS}, amiga_audio_fields, po_stats.restarts, pcm_blocks, pcm_starts, pcm_latches, pcm_releases, pcm386_copies
+  printf "COM_SMOKE_NOTES timed=%u late=%u untimed=%u lines=%u stale=%u scans=%u step_irqs=%u\\n", po_stats.timed, po_stats.late, po_stats.untimed, po_stats.lines_max, po_stats.stale, po_stats.scans, amiga_audio_step_irqs
   sprites
   joystick
   io
@@ -337,7 +338,7 @@ def main() -> int:
     if au:
         # gdb prints a symbol the linker dropped (a planted image's dead counter) as garbage:
         # such a counter is 0
-        names = ["rt_opl_keyon", "amiga_audio_fields", "amiga_audio_restarts", "pcm_blocks", "pcm_starts",
+        names = ["rt_opl_keyon", "amiga_audio_fields", "po_stats", "pcm_blocks", "pcm_starts",
                  "pcm_latches", "pcm_releases", "pcm386_copies"]
         have = linked(elf)
         keyons, fm_fields, restarts, blocks, starts, latches, releases, copies = (
@@ -348,13 +349,21 @@ def main() -> int:
     if not au or not (keyons and fm_fields >= 100 and restarts and blocks >= 2 and starts and copies):
         problems.append(f"the sound: {au.groups() if au else None} (want key-ons, 100 re-hoster fields, "
                         f"restarts, the channels read at 2 blocks, a voice started from a bank's copy)")
-    notes = re.search(r"^COM_SMOKE_NOTES on_tick=(\d+) late=(\d+) lag=(\d+)", log, re.M)
-    on_tick, late, lag = map(int, notes.groups()) if notes else (0, 0, 0)
-    print(f"notes: {on_tick} key-on restarts at their tick, {late} late; at most {lag} periods "
-          f"from a key-on to its field")
-    if not notes or not on_tick or late:
-        problems.append(f"the notes: {notes.groups() if notes else None} (want key-on restarts at "
-                        f"their tick, none late)")
+    # The Paula backend (src/audio/paula_out.c po_stats): key-on restarts on their tick's time,
+    # none late, each within a quarter field of it (LINES_LATE), from the copper's quarter-field
+    # interrupts (Comanche.cpp) between the ticks.
+    notes = re.search(r"^COM_SMOKE_NOTES timed=(\d+) late=(\d+) untimed=(\d+) lines=(\d+) stale=(\d+) "
+                      r"scans=(\d+) step_irqs=(\d+)", log, re.M)
+    timed, late, untimed, lines, stale, scans, step_irqs = map(int, notes.groups()) if notes else (0,) * 7
+    if "amiga_audio_step_irqs" not in linked(elf):
+        step_irqs = 0
+    print(f"notes: {timed} key-on restarts on their time, {late} late, {untimed} untimed (the latest "
+          f"{lines} lines after its time); {step_irqs} quarter-field interrupts, {stale} fields late, "
+          f"{scans} backend scans")
+    if not notes or not timed or late or lines > LINES_LATE or step_irqs < 2 * fm_fields:
+        problems.append(f"the notes: {notes.groups() if notes else None} (want key-on restarts on their "
+                        f"time, none late, the latest within {LINES_LATE} lines, and two quarter-field "
+                        f"interrupts a field or more)")
     joy = re.search(r"^COM_SMOKE_JOYSTICK events=(\d+) edges=(\d+)", log, re.M)
     print(f"joystick: {joy.group(1) if joy else '?'} changes to the gameport, the game counted "
           f"{joy.group(2) if joy else '?'} button 1 presses")
