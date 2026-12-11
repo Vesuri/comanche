@@ -373,7 +373,8 @@ fields a shown frame (40 → 41 ms), +2.4% (noise 0.09); the load 264.5 → 265.
 +0.3% (noise 4); the flight 10.147 → 10.319 fields a frame (203 → 206 ms), +1.7% (noise
 0.14), every 0.5 run above every 0.4 run; the switch 38.5 → 38.25 fields, −0.6% (noise 1).
 The shared DOS audio (`3ad2648` to `39f6ed7`) is the change between them; its title
-profiles are in those commits' messages.
+profiles are in those commits' messages. The republished 0.5 adds `89b8f00` (AmigaXDev
+`01dcf2b`), within the meter's noise of `39f6ed7` on every figure (its commit message).
 
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
