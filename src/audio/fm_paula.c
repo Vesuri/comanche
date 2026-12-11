@@ -179,6 +179,8 @@ FM_ALIGNED static uint64_t cache_key[CACHE];
 FM_ALIGNED static uint32_t cache_used[CACHE];
 FM_ALIGNED static struct entry cache[CACHE];
 static uint16_t cache_n;           /* slots holding a key */
+static uint16_t hand;              /* the eviction scan's next slot */
+#define EVICT_AGE 250               /* fields idle (5 s): evicted without a full scan */
 #if FM_LOOP_INDEX
 /* the slots by key: a bucket's first slot, each slot's next in its bucket
  * (-1 none). A key is in one slot at most: a slot takes a key only on its miss. */
@@ -801,6 +803,7 @@ void fm_init(int8_t *p, uint32_t bytes)
         cache_key[i] = 0;
     }
     cache_n = 0;
+    hand = 0;
 #if FM_LOOP_INDEX
     for (i = 0; i < BUCKETS; ++i) {
         bucket[i] = -1;
@@ -875,13 +878,20 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     /* grid runs wholly below the first free page are held */
     p = fit_from((uint16_t)(first_free - first_free % pages), pool_pages, pages);
     while (p == NO_FIT || slot < 0) {
-        /* evict the least recently used loop no voice may still play */
+        /* evict a loop no voice may still play: from the hand, the first idle EVICT_AGE fields,
+         * else the least recently used (a full scan for the oldest per miss cost more than the
+         * hits it kept over this: renders within 0.1% on two traces) */
         k = CACHE;
         oldest = stamp - fm_keep;
-        for (i = 0; i < CACHE; ++i) {
+        for (n = 0; n < CACHE; ++n) {
+            i = hand;
+            hand = (uint16_t)((hand + 1) & (CACHE - 1));
             if (cache_used[i] < oldest && cache_key[i]) {
                 oldest = cache_used[i];
                 k = i;
+                if (stamp - oldest >= EVICT_AGE) {
+                    break;
+                }
             }
         }
         if (k == CACHE) {
