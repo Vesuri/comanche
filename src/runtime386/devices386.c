@@ -275,7 +275,7 @@ volatile uint8_t rt_opl_keyon[9];
 /* Each channel's IRQ0 period at its last key-on edge (rt_irq_requested[0], the periods the
  * platform has posted): the Amiga starts the note's voice that many periods on, so notes
  * keep the music driver's tick instead of the field's (Audio.cpp, AmigaXDev's
- * rt_opl_keyon_at). Not guest state. */
+ * rt_opl_keyon_at). Live builds only: a replay has no posted periods. Not guest state. */
 uint32_t rt_opl_keyon_at[9];
 
 static void opl_data(uint8_t b)
@@ -284,7 +284,9 @@ static void opl_data(uint8_t b)
 #ifndef PLANT_OPL_KEYON
         ++rt_opl_keyon[opl_index - 0xb0];   /* tests/amiga_smoke386_sabotage.py: never */
 #endif
-        rt_opl_keyon_at[opl_index - 0xb0] = rt_irq_requested[0];
+#ifdef RT_LIVE
+        rt_opl_keyon_at[opl_index - 0xb0] = rt_irq_requested[0];   /* the platform's periods */
+#endif
     }
     rt_opl[opl_index] = b;
     if (opl_index != 4) {
