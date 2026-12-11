@@ -7,13 +7,17 @@
 
 enum { E_NONE, E_CMD, E_RESTART };
 
+#define PO_ENTRY_USED (sizeof(struct fm_voice) + 2 * sizeof(uint32_t) + 3)
 struct entry {
     struct fm_voice v;
     uint32_t window;                /* the vertical blank it takes effect at */
     uint32_t start;                 /* a restart's time */
-    uint32_t made;                  /* the field (vertical blanks) it was made in */
     uint8_t state, lent, timed;
+    /* to 64 bytes (128 on a host whose voice is larger): q[][] indexed by shifts, not a 68k
+     * multiply by 7 for 56 */
+    uint8_t pad[(PO_ENTRY_USED <= 64 ? 64 : 128) - PO_ENTRY_USED];
 };
+typedef char po_entry_pow2[(sizeof(struct entry) & (sizeof(struct entry) - 1)) == 0 ? 1 : -1];
 
 /* what a channel plays: its command, the time its steps run from, the registers as written */
 struct play {
@@ -30,6 +34,8 @@ FM_ALIGNED static const int8_t *silence;
 static uint8_t delay, running;
 static uint16_t lines;
 FM_ALIGNED static uint32_t vfield;
+FM_ALIGNED static uint32_t base;      /* vfield * lines: this field's time */
+FM_ALIGNED static uint32_t lead;      /* (delay + 1) * lines: a field's commands' time ahead */
 FM_ALIGNED static uint32_t last_line;
 FM_ALIGNED static uint32_t last_made;
 FM_ALIGNED static uint32_t ticks;
@@ -37,8 +43,11 @@ FM_ALIGNED static uint32_t next_due;    /* no entry or step is due before this t
 static uint8_t queued;                  /* a scan due whatever the time (the start) */
 FM_ALIGNED static uint32_t ring_runs[PO_RING];
 FM_ALIGNED static uint32_t ring_time[PO_RING];
+FM_ALIGNED static uint32_t last_t;    /* the newest tick's time (ring_time's, while ticks) */
 static uint8_t last_keyon[FM_SOURCES];
 FM_ALIGNED static uint32_t lent_until[FM_VOICES];
+FM_ALIGNED static uint8_t live[FM_VOICES];    /* a channel's queued windows (bit w: q[w][c] not E_NONE) */
+FM_ALIGNED static uint8_t restarts[FM_VOICES]; /* those E_RESTART */
 FM_ALIGNED static struct entry q[NQ][FM_VOICES];
 FM_ALIGNED static struct play pl[FM_VOICES];
 FM_ALIGNED struct po_stats po_stats;
@@ -49,6 +58,7 @@ void po_init(volatile struct po_channel *regs, const int8_t *zero, uint8_t d, ui
     silence = zero;
     delay = d < PO_DELAY_MAX ? d : PO_DELAY_MAX;
     lines = fm_ntsc ? PO_LINES_NTSC : PO_LINES_PAL;
+    lead = (uint32_t)(delay + 1) * lines;
     fm_steps = steps ? 1 : 0;
     fm_keep = (uint8_t)(delay + 1);
     running = 0;
@@ -66,7 +76,23 @@ static uint32_t now_at(uint16_t line)
         l = last_line;
     }
     last_line = l;
-    return vfield * lines + l;
+    return base + l;
+}
+
+/* A voice command: its steps only when they play (steps off: the 12 bytes before step[]) */
+static inline __attribute__((always_inline)) void copy_voice(struct fm_voice *d, const struct fm_voice *s)
+{
+    if (fm_steps) {
+        *d = *s;
+    } else {
+        d->loop = s->loop;
+        d->bytes = s->bytes;
+        d->period = s->period;
+        d->volume = s->volume;
+        d->restart = s->restart;
+        d->channel = s->channel;
+        d->steps = 0;
+    }
 }
 
 static void show(uint8_t c, const int8_t *loop, uint16_t bytes)
@@ -91,7 +117,7 @@ static void volume(uint8_t c, uint8_t vol)
 void po_start(void)
 {
     uint8_t c, w;
-    vfield = last_line = last_made = ticks = 0;
+    vfield = base = last_line = last_made = ticks = 0;
     for (c = 0; c < FM_VOICES; ++c) {
         paula[c].vol = 0;
         paula[c].lc = silence;
@@ -104,6 +130,8 @@ void po_start(void)
         pl[c].period = PO_PERIOD_FLOOR;
         pl[c].vol = 0;
         pl[c].k = 0;
+        live[c] = 0;
+        restarts[c] = 0;
         lent_until[c] = 0;
         for (w = 0; w < NQ; ++w) {
             q[w][c].state = E_NONE;
@@ -145,7 +173,7 @@ static int key_time(uint32_t runs, uint32_t *t)
 
 void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, const uint32_t *keyon_at)
 {
-    uint32_t w = vfield + 1 + delay, known = vfield * lines + last_line;
+    uint32_t w = vfield + 1 + delay, known = base + last_line;
     uint8_t c;
     if (po_stats.fields && vfield != last_made + 1) {
         ++po_stats.stale;       /* a field task missed its field, or two came in one */
@@ -155,36 +183,60 @@ void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, cons
         struct entry *e = &q[w % NQ][c];
         if (lent >> c & 1) {
             struct entry *n = &q[(vfield + 1) % NQ][c];
+            uint8_t k;
+            /* the FM commands queued before it never play on the voice a sample's */
+            for (k = 0; k < NQ; ++k) {
+                if (!q[k][c].lent) {
+                    q[k][c].state = E_NONE;
+                    live[c] &= (uint8_t)~(1u << k);
+                    restarts[c] &= (uint8_t)~(1u << k);
+                }
+            }
             if (delay) {
                 e->state = E_NONE;
+                live[c] &= (uint8_t)~(1u << (w % NQ));
+                restarts[c] &= (uint8_t)~(1u << (w % NQ));
             }
-            n->v = v[c];
+            copy_voice(&n->v, &v[c]);
             n->window = vfield + 1;
-            n->start = n->window * lines;
-            n->made = vfield;
+            n->start = base + lines;
             n->lent = 1;
             n->timed = 0;
             n->state = v[c].restart && v[c].loop ? E_RESTART : E_CMD;
+            live[c] |= (uint8_t)(1u << ((vfield + 1) % NQ));
             lent_until[c] = vfield + 1;
-            if ((int32_t)(n->start - next_due) < 0) {
-                next_due = n->start;
+            if (n->state == E_RESTART) {
+                restarts[c] |= (uint8_t)(1u << ((vfield + 1) % NQ));
+                if ((int32_t)(n->start - next_due) < 0) {
+                    next_due = n->start;
+                }
+            } else {
+                restarts[c] &= (uint8_t)~(1u << ((vfield + 1) % NQ));
             }
             continue;
         }
-        e->v = v[c];
+        if ((int32_t)(vfield - lent_until[c]) < 0) {
+            e->state = E_NONE;  /* a second field task in the field it was lent in */
+            live[c] &= (uint8_t)~(1u << (w % NQ));
+            restarts[c] &= (uint8_t)~(1u << (w % NQ));
+            continue;
+        }
+        copy_voice(&e->v, &v[c]);
         e->window = w;
-        e->start = w * lines;
-        e->made = vfield;
+        e->start = base + lead;
         e->lent = 0;
         e->timed = 0;
         e->state = E_CMD;
+        live[c] |= (uint8_t)(1u << (w % NQ));
+        restarts[c] &= (uint8_t)~(1u << (w % NQ));
         if (v[c].restart && v[c].loop) {
             int8_t ch = v[c].channel;
             uint32_t t;
             e->state = E_RESTART;
+            restarts[c] |= (uint8_t)(1u << (w % NQ));
             if (ch >= 0 && ch < FM_SOURCES && keyon[(uint8_t)ch] != last_keyon[(uint8_t)ch]) {
                 if (key_time(keyon_at[(uint8_t)ch], &t)) {
-                    e->start = t + (uint32_t)(delay + 1) * lines + lines / 2;
+                    e->start = t + lead + lines / 2;
                     e->timed = 1;
                     if ((int32_t)(e->start - known) <= 0) {
                         ++po_stats.late;
@@ -194,9 +246,9 @@ void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, cons
                     ++po_stats.untimed;
                 }
             }
-        }
-        if ((int32_t)(e->start - next_due) < 0) {
-            next_due = e->start;    /* a command's vertical blank or a restart's time */
+            if ((int32_t)(e->start - next_due) < 0) {
+                next_due = e->start;    /* a restart's time: a command's vertical blank scans anyway */
+            }
         }
     }
     for (c = 0; c < FM_SOURCES; ++c) {
@@ -207,47 +259,52 @@ void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, cons
 /* At time t: each channel's newest due entry (a command whose vertical blank has come, a
  * restart whose time has; a command newer than a restart still waiting waits for it, and the
  * restart starts with the newest), its restarts in one DMA-off wait, then the steps due. */
-static void service(uint32_t t, uint32_t early)
+/* the lowest set bit of a channel's windows (live[]), the order the windows are looked at */
+typedef char po_nq_fits_first_window[NQ <= 5 ? 1 : -1];
+typedef char po_four_voices[FM_VOICES == 4 ? 1 : -1];   /* po_vblank's live[] test */
+FM_ALIGNED static const uint8_t first_window[32] = {
+    0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+};
+
+static __attribute__((noinline)) void scan(uint32_t t, uint32_t early)
 {
     uint16_t restart = 0, outgoing = 0, n;
-    uint8_t c, w;
+    uint8_t c, w, mm;
     uint32_t due;
-    /* nothing due: a compare (most ticks, steps and vertical blanks) */
-    if (!queued && (int32_t)(t + early - next_due) < 0) {
-        return;
-    }
     queued = 0;
     ++po_stats.scans;
-    /* the next time anything is due, from the entries left queued and the steps: a command at
-     * its vertical blank, a restart at its time (a tick's `early` reaches it sooner), a step at
-     * its quarter; an entry's start is its vertical blank's time unless it is a timed restart */
+    /* the next time anything is due, from the entries left queued and the steps: a restart at
+     * its time (a tick's `early` reaches it sooner), a step at its quarter. A command is due at
+     * its vertical blank, whose scan po_vblank runs whatever next_due says (a tick stamped past
+     * the field's end before that vertical blank ran scanned for nothing) */
     due = t + 0x40000000u;
     for (c = 0; c < FM_VOICES; ++c) {
         struct entry *best = 0, *wait = 0;
-        uint8_t again = 0;
-        for (w = 0; w < NQ; ++w) {
-            struct entry *e = &q[w][c];
-            if (e->state != E_NONE && !e->lent && (int32_t)(e->made - lent_until[c]) < 0) {
-                e->state = E_NONE;  /* made while the voice was a sample's */
-            }
-            if (e->state == E_RESTART && (int32_t)(e->start - t) > (int32_t)early &&
+        uint8_t again = 0, m = live[c], left = 0;
+        if (!m) {
+            continue;           /* nothing queued: no window looked at */
+        }
+        for (mm = (uint8_t)(m & restarts[c]); mm; mm &= (uint8_t)(mm - 1)) {
+            struct entry *e = &q[first_window[mm]][c];
+            if ((int32_t)(e->start - t) > (int32_t)early &&
                 (!wait || (int32_t)(e->window - wait->window) < 0)) {
                 wait = e;
             }
         }
-        for (w = 0; w < NQ; ++w) {
-            struct entry *e = &q[w][c];
-            if (e->state == E_NONE) {
-                continue;
-            }
+        for (mm = m; mm; mm &= (uint8_t)(mm - 1)) {
+            struct entry *e;
+            w = first_window[mm];
+            e = &q[w][c];
             if (wait && (int32_t)(e->window - wait->window) > 0) {
+                left |= (uint8_t)(1u << w);
                 continue;           /* newer than a restart still waiting: due with it, whose time counts */
             }
             if (e->state == E_RESTART ? (int32_t)(e->start - t) > (int32_t)early :
                                         (int32_t)(e->window - vfield) > 0) {
-                if ((int32_t)(e->start - due) < 0) {
-                    due = e->start;
+                if (e->state == E_RESTART && (int32_t)(e->start - due) < 0) {
+                    due = e->start;     /* a command waits for its vertical blank's scan */
                 }
+                left |= (uint8_t)(1u << w);
                 continue;
             }
             if (!best || (int32_t)(e->window - best->window) > 0) {
@@ -261,10 +318,12 @@ static void service(uint32_t t, uint32_t early)
                 e->state = E_NONE;
             }
         }
+        live[c] = left;         /* the due ones are taken or dropped below */
+        restarts[c] &= left;
         if (!best) {
             continue;
         }
-        pl[c].v = best->v;
+        copy_voice(&pl[c].v, &best->v);
         pl[c].k = 0;
         if (best->state == E_RESTART || again) {
             pl[c].origin = t;
@@ -283,7 +342,9 @@ static void service(uint32_t t, uint32_t early)
             }
             volume(c, 0);
         } else {
-            pl[c].origin = best->window * lines;
+            if (fm_steps) {
+                pl[c].origin = best->window * lines;    /* the steps' time only */
+            }
             if (!best->v.loop) {
                 volume(c, 0);   /* silence: the loop plays on, unheard */
             } else {
@@ -316,7 +377,7 @@ static void service(uint32_t t, uint32_t early)
         }
         plat_paula_dma((uint16_t)(DMAF_SETCLR | restart));
     }
-    for (c = 0; c < FM_VOICES; ++c) {
+    for (c = 0; fm_steps && c < FM_VOICES; ++c) {
         const struct fm_voice *v = &pl[c].v;
         uint32_t k;
         if (!v->steps || !v->loop) {
@@ -342,32 +403,42 @@ static void service(uint32_t t, uint32_t early)
     next_due = due;
 }
 
+/* At time t, with a tick's `early`: nothing due a compare (most ticks, steps and vertical
+ * blanks), before the scan's registers are saved */
+static inline __attribute__((always_inline)) void service(uint32_t t, uint32_t early)
+{
+    if (queued || (int32_t)(t + early - next_due) >= 0) {
+        scan(t, early);
+    }
+}
+
 /* A restart due less than half a tick after this tick starts at it: the tick nearest its time,
  * so starts keep the timer's rhythm when the latency is not a whole number of ticks (a slow
  * timer's next interrupt can be most of a tick away). Half the last tick interval, at most a
  * quarter field. */
 void po_tick(uint32_t irq0_runs, uint16_t line)
 {
-    uint32_t t = vfield * lines + line, early = 0;
-    if (ticks && t <= ring_time[(ticks - 1) % PO_RING]) {
+    uint32_t t = base + line, early = 0;
+    if (ticks && t <= last_t) {
         /* two ticks never share a line of one field: this one is in the next field, before its
          * vertical blank (a timer slower than two ticks a field, or one at the field's rate) */
         t += lines;
-        if (t <= ring_time[(ticks - 1) % PO_RING]) {
-            t = ring_time[(ticks - 1) % PO_RING] + 1;
+        if (t <= last_t) {
+            t = last_t + 1;
         }
     } else {
         t = now_at(line);
     }
-    if (t - vfield * lines > last_line) {
-        last_line = t - vfield * lines;
+    if (t - base > last_line) {
+        last_line = t - base;
     }
     if (ticks) {
-        early = t - ring_time[(ticks - 1) % PO_RING];
+        early = t - last_t;
         early = (early < lines / 2u ? early : lines / 2u) / 2u;
     }
     ring_runs[ticks % PO_RING] = irq0_runs;
     ring_time[ticks % PO_RING] = t;
+    last_t = t;
     ++ticks;
     if (running) {
         service(t, early);
@@ -386,17 +457,25 @@ void po_vblank(void)
 {
     uint32_t i, ahead;
     ++vfield;
+    base += lines;
     last_line = 0;
     /* a tick more than half a field into this field before its vertical blank is a field ahead
      * (its line read before a vertical blank that ran first, or a tick after it pushed): a field
      * back, else every tick after it is pushed too, each a scan. Only the newest can be: from
      * the last tick back while they are */
-    ahead = vfield * lines + lines / 2;
-    for (i = ticks; i && ticks - i < PO_RING && (int32_t)(ring_time[(i - 1) % PO_RING] - ahead) > 0; --i) {
-        ring_time[(i - 1) % PO_RING] -= lines;
+    ahead = base + lines / 2;
+    if (ticks && (int32_t)(last_t - ahead) > 0) {
+        for (i = ticks; i && ticks - i < PO_RING && (int32_t)(ring_time[(i - 1) % PO_RING] - ahead) > 0; --i) {
+            ring_time[(i - 1) % PO_RING] -= lines;
+        }
+        last_t = ring_time[(ticks - 1) % PO_RING];
     }
     if (running) {
         ++po_stats.fields;
-        service(vfield * lines, 0);
+        if (live[0] | live[1] | live[2] | live[3]) {
+            scan(base, 0);    /* the commands of this vertical blank: not in next_due */
+        } else {
+            service(base, 0);
+        }
     }
 }
