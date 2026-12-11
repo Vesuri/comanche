@@ -42,11 +42,11 @@ slv_CurrentDir dc.b "data",0
 slv_name dc.b "Comanche Maximum Overkill",0
 slv_copy dc.b "1992 NovaLogic",0
 slv_info dc.b "Amiga port by Vesuri",10
-        dc.b "Version 0.4 (04.12.2026)",10
+        dc.b "Version 0.5 (11.12.2026)",10
         dc.b "Early alpha",10
         dc.b "Keypad ( quits",0
 slv_config dc.b 0                 ; no Custom options
-        dc.b "$VER: Comanche.slave 0.4 (04.12.2026)",0
+        dc.b "$VER: Comanche.slave 0.5 (11.12.2026)",0
 _program dc.b "Comanche",0
 _args_tail dc.b 10,0
         EVEN

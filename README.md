@@ -10,11 +10,11 @@ original's VGA version (320×240, 256 colours) on AGA, set up as on a PC with a 
 Blaster: its AdLib music is resynthesised on Paula, and its digitized sound effects
 play on Paula.
 
-Current Amiga release: **0.4 (04.12.2026), an alpha**.
+Current Amiga release: **0.5 (11.12.2026), an alpha**.
 
-## What to expect from 0.4
+## What to expect from 0.5
 
-0.4 flies a mission at about 12 frames per second on a 68030. It is playable; expect
+0.5 flies a mission at about 12 frames per second on a 68030. It is playable; expect
 rough edges, and please report what you find.
 
 - **Checked against the original:** the port was run on an emulated A1200 with a 68030
@@ -38,10 +38,10 @@ rough edges, and please report what you find.
   the Amiga yet.
 - **Speed:** about 12 frames per second in a mission on an emulated A1200 with a 50 MHz
   68030 (counted from a recording of a flight); switching views and loading a scene
-  still take a moment. In the speed tests' attract demo, 0.4 shows a flight frame in 0.20 s (0.3:
-  0.30 s, 0.1: 0.77 s), loads the demo in 5.3 s (0.1: 15.6 s), shows the title's
-  flight at 42 ms a frame (0.3: 56 ms) and switches between the cockpit and the
-  external view in 0.8 s (0.1: 3.9 s).
+  still take a moment. In the speed tests' attract demo, 0.5 shows a flight frame in 0.21 s (0.1:
+  0.77 s), loads the demo in 5.3 s (0.1: 15.6 s), shows the title's flight at 41 ms a
+  frame (0.1: 116 ms) and switches between the cockpit and the external view in 0.8 s
+  (0.1: 3.9 s), about the same as 0.4.
 - **Unsupported paths stop the game:** where the game does something the port does not
   support yet, it stops rather than guessing. Completing a mission and its debriefing
   have not been tried yet.
@@ -69,7 +69,7 @@ rough edges, and please report what you find.
   `OVERKILL.000` to `.002` copied from them. Other releases, including the earlier
   floppy builds 001758 and 001876, are not supported.
 
-Extract `Comanche-0.4.lha`, open its **Comanche Install** drawer and run **Install**.
+Extract `Comanche-0.5.lha`, open its **Comanche Install** drawer and run **Install**.
 Select the destination and the drawer with the disks. Every file is checked, and
 damaged or other disks are refused. The game is installed as the original installer
 sets it up, for a Sound Blaster.

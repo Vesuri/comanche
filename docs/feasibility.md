@@ -367,6 +367,14 @@ version strings): the title 2.79 → 2.09 fields a shown frame (56 → 42 ms), �
 is the one figure that grew; sound now plays through disk I/O (`0ea8a7d`), the likely
 cost (INFERRED).
 
+0.4's archive image against 0.5's (`tools/perf_meter.py`, four runs an arm, MEASURED
+2026-12-11; the 0.5 image built from the release commit's tree): the title 2.010 → 2.058
+fields a shown frame (40 → 41 ms), +2.4% (noise 0.09); the load 264.5 → 265.25 fields,
++0.3% (noise 4); the flight 10.147 → 10.319 fields a frame (203 → 206 ms), +1.7% (noise
+0.14), every 0.5 run above every 0.4 run; the switch 38.5 → 38.25 fields, −0.6% (noise 1).
+The shared DOS audio (`3ad2648` to `39f6ed7`) is the change between them; its title
+profiles are in those commits' messages.
+
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
 run's entries (`translator/prog386.py`, `chain`). A target outside the table is still

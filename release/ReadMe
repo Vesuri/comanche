@@ -144,6 +144,12 @@
 
  History:
  --------
+ version 0.5 (11.12.2026):
+ - the music keeps an even tempo: notes start on the beat instead of
+   waiting for the next screen update
+ - the music is played by a new synthesizer, shared with other Amiga
+   ports of DOS games
+
  version 0.4 (04.12.2026):
  - faster in flight: a frame in 0.20 s instead of 0.30 s on an A1200 with
    a 50 MHz 68030 (emulated, the attract demo)
