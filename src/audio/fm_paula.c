@@ -556,7 +556,46 @@ static uint16_t rate8(uint32_t period, uint8_t lg)
  * 6's pair (connection 1: the carrier alone), the hi-hat channel 7's modulator, the snare its
  * carrier, the tom channel 8's modulator, the top cymbal its carrier; the hi-hat, snare and
  * cymbal phases from the hi-hat's and cymbal's phase bits and the noise LFSR; each output twice
- * a channel's. */
+ * a channel's. A Paula voice tops out at one channel's peak, so the doubling is in the sample:
+ * rendered at four times its peak through a soft clip (drum_sat), the doubling and as much
+ * again to make up in loudness for the peaks a voice can't play (by ear the nearest the chip);
+ * the volume a channel's level (the melodic voices' scale untouched). */
+/* 127 tanh(x / 127): a drum sample at four times its peak, its magnitude x 0-508 */
+static const uint8_t drum_sat[509] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 29, 30,
+    31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 41, 42, 43, 44, 45,
+    46, 47, 48, 48, 49, 50, 51, 52, 53, 53, 54, 55, 56, 57, 58, 58,
+    59, 60, 61, 61, 62, 63, 64, 64, 65, 66, 67, 67, 68, 69, 69, 70,
+    71, 72, 72, 73, 74, 74, 75, 76, 76, 77, 77, 78, 79, 79, 80, 81,
+    81, 82, 82, 83, 83, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89,
+    90, 90, 91, 91, 92, 92, 93, 93, 94, 94, 95, 95, 95, 96, 96, 97,
+    97, 98, 98, 98, 99, 99, 100, 100, 100, 101, 101, 101, 102, 102, 102, 103,
+    103, 104, 104, 104, 104, 105, 105, 105, 106, 106, 106, 107, 107, 107, 108, 108,
+    108, 108, 109, 109, 109, 109, 110, 110, 110, 110, 111, 111, 111, 111, 112, 112,
+    112, 112, 112, 113, 113, 113, 113, 114, 114, 114, 114, 114, 114, 115, 115, 115,
+    115, 115, 116, 116, 116, 116, 116, 116, 117, 117, 117, 117, 117, 117, 117, 118,
+    118, 118, 118, 118, 118, 118, 119, 119, 119, 119, 119, 119, 119, 119, 120, 120,
+    120, 120, 120, 120, 120, 120, 120, 120, 121, 121, 121, 121, 121, 121, 121, 121,
+    121, 121, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 123,
+    123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123,
+    124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124,
+    124, 124, 124, 124, 124, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+    125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+    125, 125, 125, 125, 125, 125, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127
+};
+#define DRUM_LOUD(a) ((uint16_t)((a) > 32 ? (a) - 32 : 0))   /* its level for a voice: doubled, as heard */
 #define DRUM_CHUNK 32               /* samples an envelope step */
 #define DRUM_MAX 8192               /* samples at most: 0.49 s */
 #define DRUM_END 213                /* 40 dB under its peak: the 8-bit step's */
@@ -576,7 +615,7 @@ FM_ALIGNED static const uint8_t *drum_opl;
 static uint8_t drum_one, drum_n;
 FM_ALIGNED static const int8_t *drum_src[5];
 FM_ALIGNED static uint16_t drum_srclen[5];
-FM_ALIGNED static uint16_t drum_gain[5];
+FM_ALIGNED static uint32_t drum_gain[5];      /* 17.15: past 1 when they sum past a voice's peak */
 static uint16_t drum_period, drum_spf;
 FM_ALIGNED static uint32_t drum_dt;         /* envelope per DRUM_CHUNK samples: 1/256 field, 16.16 */
 
@@ -651,7 +690,7 @@ static uint16_t drum_render(int8_t *dst, uint16_t len_max, uint16_t bytes, uint8
     uint16_t len, i, a, am = 0, lm;
     uint32_t inc = op_inc(opl, on), ihh = op_inc(opl, 14), itc = op_inc(opl, 17), im = op_inc(opl, 12);
     uint32_t ph = 0, phh = 0, ptc = 0, pm = 0, dacc = 0, noise = 1;
-    int32_t scale = (int32_t)((127u << 16) / (3u * linear_exp[0]));
+    int32_t scale = (int32_t)((508u << 16) / (3u * linear_exp[0]));     /* four times the peak */
     int16_t p1 = 0, p2 = 0;
     o.rout = om.rout = 0x1ffu << 8;
     o.acc = om.acc = 0;
@@ -707,7 +746,8 @@ static uint16_t drum_render(int8_t *dst, uint16_t len_max, uint16_t bytes, uint8
                         ph += inc;
                     }
                 }
-                *dst++ = (int8_t)((sum * scale) >> 16);
+                sum = (sum * scale) >> 16;
+                *dst++ = (int8_t)(sum < 0 ? -drum_sat[-sum > 508 ? 508 : -sum] : drum_sat[sum > 508 ? 508 : sum]);
             }
         }
         dacc += drum_dt;
@@ -731,7 +771,8 @@ static void drum_mix(int8_t *dst, uint16_t bytes)
         for (k = 0; k < drum_n; ++k) {
             if (i < drum_srclen[k]) sum += drum_src[k][i] * (int32_t)drum_gain[k];
         }
-        dst[i] = (int8_t)(sum >> 15);
+        sum >>= 15;
+        dst[i] = (int8_t)(sum > 127 ? 127 : sum < -128 ? -128 : sum);
     }
 }
 
@@ -1260,7 +1301,7 @@ static void drum_strike(const uint8_t *opl, uint8_t m)
         drum.rel[b] = op_level(&z, opl, drum_op[b]);
         if (drum.rel[b] > 0x1ff) drum.rel[b] = 0x1ff;
         if (drum.rel[b] < lo) lo = drum.rel[b];
-        p += 2u * linear_exp[drum.rel[b] << 3];
+        p += linear_exp[drum.rel[b] << 3];     /* the doubling is the sample's (drum_sat) */
     }
     for (b = 0; b < 5; ++b) {
         if (m >> b & 1) drum.rel[b] = (uint16_t)(drum.rel[b] - lo);
@@ -1425,7 +1466,7 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
         int16_t slot = -1;
         uint16_t len[5], one_bytes = 0;
         uint8_t b, n = 0;
-        uint32_t h1 = 2166136261u, h2 = 0x2545f491u, p = 0;
+        uint32_t h1 = 2166136261u, h2 = 0x2545f491u, p = 0, pa = 0, boost = 256;
         uint64_t key;
         drum.hit = 0;
         for (b = 0; b < 5; ++b) {
@@ -1436,10 +1477,18 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
             one_bytes = len[n];
             drum.rel[b] = (uint16_t)((drum.rel[b] + 2) & ~3u);   /* 0.75 dB steps */
             p += linear_exp[drum.rel[b] << 3];
+            {
+                uint16_t ab = (uint16_t)(drum.base + drum.rel[b]);
+                pa += linear_exp[(ab < 0x3ff ? ab : 0x3ff) << 3];
+            }
             h1 = fnv(fnv(h1, (uint8_t)(key >> 32)), (uint8_t)drum.rel[b]);
             h2 = fnv(fnv(fnv(h2, (uint8_t)key), (uint8_t)(key >> 8)), (uint8_t)(drum.rel[b] >> 2));
             ++n;
         }
+        /* struck together past a voice's peak (each sample its doubled drum's, drum_sat): the
+         * mix their sum, clipped, at full volume; not their average */
+        if (pa > linear_exp[0]) boost = (pa << 8) / linear_exp[0];
+        h1 = fnv(h1, (uint8_t)(boost >> 4));
         drum.data = 0;
         drum.bytes = 0;
         if (b < 5) {
@@ -1455,7 +1504,7 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
                 for (n = 0, b = 0; b < 5; ++b) {
                     if (!(drum.mask >> b & 1)) continue;
                     drum_srclen[n] = len[n];
-                    drum_gain[n] = (uint16_t)(((uint32_t)linear_exp[drum.rel[b] << 3] << 15) / p);
+                    drum_gain[n] = ((((uint32_t)linear_exp[drum.rel[b] << 3] << 15) / p) * boost) >> 8;
                     if (len[n] > bytes) bytes = len[n];
                     ++n;
                 }
@@ -1695,7 +1744,8 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         drum_strike(opl, struck);
         for (i = 0; i < 6; ++i) drum.shadow[i] = ops[12 + i];
         drum.hit = newkey[FM_DRUMS] = 1;
-        drum.vol = att[FM_DRUMS] = drum.att;
+        drum.vol = drum.att;
+        att[FM_DRUMS] = DRUM_LOUD(drum.att);
     } else if (drum.fields) {
         uint16_t live = 0xffff, held_lv = 0xffff, a;
         uint8_t b;
@@ -1716,7 +1766,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
             if (a < held_lv) held_lv = a;
         }
         drum.vol = (uint16_t)(drum.att + (live > held_lv ? live - held_lv : 0));
-        a = (uint16_t)(drum.att + (live > drum.base ? live - drum.base : 0));
+        a = DRUM_LOUD(drum.att + (live > drum.base ? live - drum.base : 0));
         for (i = 0; i < FM_VOICES; ++i) {
             if (voice_ch[i] == FM_DRUMS) att[FM_DRUMS] = a;
         }
@@ -1994,6 +2044,9 @@ static inline __attribute__((always_inline)) void fx_run(struct fx_channel *x, i
  * (FM_EFFECT_FIXES: (shift * 2 + feedback on) * 2 + connection). */
 void fx_run_asm(struct fx_channel *x, int16_t *mix, uint32_t m, const uint16_t *wm, const uint16_t *wc,
                 const int16_t *em, const int16_t *ec, uint32_t im, uint32_t ic, uint32_t sh, uint32_t mode);
+#if FM_EFFECT_FIXES
+uint32_t fx_peak_asm(const int16_t *b, uint32_t n, uint32_t *peak);
+#endif
 #endif
 
 static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16_t *mix, uint32_t m, uint8_t wfm,
@@ -2007,13 +2060,12 @@ static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16
     const uint16_t *wm = fx_wave[wfm], *wc = fx_wave[wfc];
     const int16_t *em = fx_exp + (am << 3), *ec = fx_exp + (ac << 3);
     uint16_t sh = (uint16_t)(9 - fb);
-    im <<= 7;
-    ic <<= 7;
 #if FM_EFFECT_FIXES
-    if (fb) {
-        im /= 3;                    /* a chip sample's (im is three of them) */
-    }
+    im = fb ? im << 7 : (im * 3) << 7;  /* im a chip sample's: with feedback the loop's step */
+#else
+    im <<= 7;
 #endif
+    ic <<= 7;
 #ifdef FM_EFFECT_ASM
 #if !FM_EFFECT_FIXES
     fx_run_asm(x, mix, m, wm, wc, em, ec, im, ic, sh, (uint32_t)((fb != 0) * 2 + cnt));
@@ -2048,7 +2100,7 @@ static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16
  * its own sample (fm_effect renders up to it). Faster rates step every
  * envelope cycle and keep eg_advance's average. fx_slow: the operator's rate
  * now, 0 if not slow. */
-static uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint8_t ks)
+static inline __attribute__((always_inline)) uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint8_t ks)
 {
     uint8_t ad = opl[0x60 + off], sr = opl[0x80 + off];
     uint8_t reg = o->gen == ATTACK ? ad >> 4 : o->gen == DECAY ? ad & 15
@@ -2058,7 +2110,7 @@ static uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint
 }
 
 /* The first envelope-timer value >= t where slow rate `rate` steps. */
-static uint32_t fx_next(uint8_t rate, uint32_t t)
+static inline __attribute__((always_inline)) uint32_t fx_next(uint8_t rate, uint32_t t)
 {
     uint8_t hi = rate >> 2, lo = rate & 3, n;
     uint32_t best = ~0u;
@@ -2088,20 +2140,21 @@ static void fx_step(struct op *o, const uint8_t *opl, uint8_t off)
     o->acc = 0;
 }
 
-static uint8_t fx_ks(const uint8_t *opl, uint8_t c, uint8_t off)
+static inline __attribute__((always_inline)) uint8_t fx_ks(const uint8_t *opl, uint8_t c, uint8_t off)
 {
     uint8_t b0 = opl[0xb0 + c], ksv = (uint8_t)(((b0 >> 2) & 7) << 1 | ((opl[0xa0 + c] | (b0 & 3) << 8) >> 9 & 1));
     return (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2;
 }
 
-/* The written channels' operators not slow, advanced dt/256 field. */
-static void fx_eg(struct op *fop, const uint8_t *opl, uint16_t used, uint32_t dt)
+/* The written channels' operators not slow, advanced dt/256 field; eks: each operator's key
+ * scale (fx_ks), kept from the last writes. */
+static void fx_eg(struct op *fop, const uint8_t *opl, uint16_t used, uint32_t dt, const uint8_t *eks)
 {
     uint8_t c, k2;
     for (c = 0; c < 9; ++c) {
         if (!(used >> c & 1)) continue;
         for (k2 = 0; k2 < 2; ++k2) {
-            uint8_t off = (uint8_t)(op_off[c] + 3 * k2), ks = fx_ks(opl, c, off);
+            uint8_t off = (uint8_t)(op_off[c] + 3 * k2), ks = eks[2 * c + k2];
 #if FM_EFFECT_ATTACK_END
             struct op *o = &fop[2 * c + k2];
             if (!fx_slow(o, opl, off, ks)) {
@@ -2141,7 +2194,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
     uint16_t used = 0, c, silent = 0x1ff;
 #else
     uint16_t used = 0, c, silent = 0x1ff, channels = 0;
-    uint8_t osh;
+    uint8_t osh, eks[18];
 #endif
     uint32_t i = 0, tick, frac = 0, k = 0, len = 0, last = n ? w[n - 1].tick : 0, peak = 1, p = 1;
     /* per 20 ms window the sum of |sample| (the end's level), filled as the peak is found */
@@ -2178,7 +2231,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
     }
     i = 0;
     for (tick = 0; tick <= last + FX_TAIL_TICKS && k < max; ++tick) {
-        uint32_t m_n, s;
+        uint32_t m_n;
         int audible = 0;
 #if FM_EFFECT_FIXES
 #if FX_CHIP_NUM % 2 == 0 && defined(FM_EFFECT_CHIP_NUM)
@@ -2188,7 +2241,13 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
         uint32_t s0 = tick * FX_CHIP_NUM / FX_CHIP_DEN, s1 = (2 * tick + 1) * FX_CHIP_NUM / (2 * FX_CHIP_DEN),
                  sn = (tick + 1) * FX_CHIP_NUM / FX_CHIP_DEN;   /* chip samples */
 #endif
-        fx_eg(fop, opl, used, carry);   /* the last tick's second half, before its writes */
+        if (!tick) {
+            for (c = 0; c < 9; ++c) {
+                eks[2 * c] = fx_ks(opl, (uint8_t)c, op_off[c]);
+                eks[2 * c + 1] = fx_ks(opl, (uint8_t)c, (uint8_t)(op_off[c] + 3));
+            }
+        }
+        fx_eg(fop, opl, used, carry, eks);  /* the last tick's second half, before its writes */
 #endif
         for (; i < n && w[i].tick == tick; ++i) {
             uint8_t r = w[i].reg, v = w[i].value;
@@ -2212,12 +2271,22 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
 #if !FM_EFFECT_FIXES
         uint32_t step = dacc >> 16;
 #else
+        for (c = 0; c < 9; ++c) {
+            if (!(used >> c & 1)) continue;
+            eks[2 * c] = fx_ks(opl, (uint8_t)c, op_off[c]);
+            eks[2 * c + 1] = fx_ks(opl, (uint8_t)c, (uint8_t)(op_off[c] + 3));
+        }
         /* the envelope at the tick's middle: half the tick now, the rest at the next */
-        fx_eg(fop, opl, used, (dacc >> 16) >> 1);
+        fx_eg(fop, opl, used, (dacc >> 16) >> 1, eks);
         carry = (dacc >> 16) - ((dacc >> 16) >> 1);
 #endif
         dacc &= 0xffff;
-        for (s = 0; s < m_n; ++s) buf[k + s] = 0;
+        {                           /* cleared a longword at a time */
+            int16_t *z = buf + k, *ze = z + m_n;
+            if (((uintptr_t)z & 2) && z < ze) *z++ = 0;
+            for (; z + 2 <= ze; z += 2) *(uint32_t *)z = 0;
+            if (z < ze) *z = 0;
+        }
 #if FM_EFFECT_FIXES
         /* the chip's LFOs at the tick's middle, its timer from 0 at tick 0
          * (Nuked's: tremolo a 210-step triangle every 64 chip samples, depth
@@ -2241,7 +2310,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
                 uint8_t off = (uint8_t)(mo + 3 * k2);
                 eg_advance(&fop[2 * c + k2], opl, off, (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2, step);
 #else
-            uint8_t ksm = fx_ks(opl, (uint8_t)c, mo), ksc = fx_ks(opl, (uint8_t)c, co);
+            uint8_t ksm = eks[2 * c], ksc = eks[2 * c + 1];
             int16_t range = (int16_t)((fnum >> 7) & 7);    /* vibrato: Nuked's f_num offset */
             if (!(vibpos & 3)) range = 0;
             else if (vibpos & 1) range >>= 1;
@@ -2249,7 +2318,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
             if (vibpos & 4) range = (int16_t)-range;
             uint32_t bm = (uint32_t)((fnum + (opl[0x20 + mo] & 0x40 ? range : 0)) << block) >> 1;
             uint32_t bc = (uint32_t)((fnum + (opl[0x20 + co] & 0x40 ? range : 0)) << block) >> 1;
-            uint32_t im = 3 * (bm * mt[opl[0x20 + mo] & 15] >> 1), ic = 3 * (bc * mt[opl[0x20 + co] & 15] >> 1);
+            uint32_t im = bm * mt[opl[0x20 + mo] & 15] >> 1, ic = 3 * (bc * mt[opl[0x20 + co] & 15] >> 1);
             /* the tick in segments up to each slow step (output sample j is chip sample 3 (k + j)) */
             uint32_t t = s0 >> 1, te = sn >> 1, pos = 0;
             for (;;) {
@@ -2287,14 +2356,29 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
                            (c0 >> 1) & 7, cnt);
 #endif
         }
-        for (s = 0; s < m_n; ++s) {
-            int32_t v = buf[k + s];
-            uint32_t a = (uint32_t)(v < 0 ? -v : v);
-            if (a > peak) peak = a;
-            wsum += a;
-            if (++wn == FX_WINDOW && nw < FX_WINDOWS) {
-                wins[nw++] = wsum;
-                wsum = wn = 0;
+        {                           /* the peak, and |sample| summed per window */
+            const int16_t *b = buf + k;
+            uint32_t left = m_n;
+            while (left) {
+                uint32_t run = nw < FX_WINDOWS ? FX_WINDOW - wn : left, j;
+                if (run > left) run = left;
+#ifdef FM_EFFECT_ASM
+                wsum += fx_peak_asm(b, run, &peak);
+                b += run;
+                (void)j;
+#else
+                for (j = run; j; --j) {
+                    int16_t v = *b++;
+                    uint16_t a = (uint16_t)(v < 0 ? -v : v);
+                    if (a > peak) peak = a;
+                    wsum += a;
+                }
+#endif
+                left -= run;
+                if (nw < FX_WINDOWS && (wn += run) == FX_WINDOW) {
+                    wins[nw++] = wsum;
+                    wsum = wn = 0;
+                }
             }
         }
         k += m_n;
@@ -2330,18 +2414,22 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
             for (k = cut; k < len; ++k) buf[k] = (int16_t)(buf[k] * (int32_t)(len - k) / (int32_t)fade);
 #endif
         }
+        /* |sample| <= peak: the 8-bit result within +-127; a 16-bit scale (a peak of 255 or
+         * more) multiplies word by word */
         int32_t scale = (int32_t)((127L << 16) / (int32_t)peak);
-        uint32_t end = 0;
-        for (k = 0; k < len; ++k) {
 #if !FM_EFFECT_FIXES
-            int32_t q = (buf[k] * scale) >> 16;
+#define FX_ROUND 0
 #else
-            int32_t q = (buf[k] * scale + 0x8000) >> 16;   /* rounded: a floor biased a quiet tail half a step */
+#define FX_ROUND 0x8000             /* rounded: a floor biased a quiet tail half a step */
 #endif
-            out[k] = (int8_t)(q > 127 ? 127 : q < -128 ? -128 : q);
-            if (q) end = k + 1;
+        if (scale <= 0x7fff) {
+            int16_t sw = (int16_t)scale;
+            for (k = 0; k < len; ++k) out[k] = (int8_t)(((int32_t)buf[k] * sw + FX_ROUND) >> 16);
+        } else {
+            for (k = 0; k < len; ++k) out[k] = (int8_t)((buf[k] * scale + FX_ROUND) >> 16);
         }
-        len = end;
+#undef FX_ROUND
+        while (len && !out[len - 1]) --len;
     }
 #if !FM_EFFECT_FIXES
     *level = peak;
