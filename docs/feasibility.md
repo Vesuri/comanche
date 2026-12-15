@@ -376,6 +376,14 @@ The shared DOS audio (`3ad2648` to `39f6ed7`) is the change between them; its ti
 profiles are in those commits' messages. The republished 0.5 adds `89b8f00` (AmigaXDev
 `01dcf2b`), within the meter's noise of `39f6ed7` on every figure (its commit message).
 
+0.5's code against 0.6's (`tools/perf_meter.py`, four runs an arm, MEASURED 2026-12-15;
+both built as `amiga/out/Comanche.exe`, 0.5 from its tag in a worktree, under a load
+average of about 33): the title 2.053 → 2.096 fields a shown frame (41 → 42 ms), +2.1%
+(noise 0.10); the load 283.75 → 287.25 fields, +1.2% (noise 11); the flight 10.405 →
+10.500 fields a frame (208 → 210 ms), +0.9% (noise 0.31); the switch 40.0 → 39.5 fields,
+−1.2% (noise 3); every difference within noise. The shared DOS audio (`6791086` to
+`9227d3b`) is the change between them.
+
 **16b.** The 234 column steps whose traced targets lie in the renderer's unrolled run
 (`annotations/computed-jumps.csv`, 256 entries) now index one shared table of the
 run's entries (`translator/prog386.py`, `chain`). A target outside the table is still

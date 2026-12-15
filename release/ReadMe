@@ -144,6 +144,11 @@
 
  History:
  --------
+ version 0.6 (15.12.2026):
+ - the music's melody keeps playing when many notes sound at once
+ - every drum hit in the music plays
+ - noisy instruments in the music sound less repetitive
+
  version 0.5 (11.12.2026):
  - the music keeps an even tempo: notes start on the beat instead of
    waiting for the next screen update
