@@ -94,13 +94,14 @@ Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the re
 items. Prototype a change once its profile price is at least twice the measured noise
 (F9), and keep it only if the matched A/B confirms a gain above that threshold.
 
-5. **Narrow the VGA string path.** `rt_vga_string` takes 6.2%. Count copies by guest
-   site, length, plane mask, and write mode. If short forward single-plane copies
-   dominate, prototype a guarded path in `src/runtime386/entry386.s` that skips
-   the generic plane loop and copy setup. Check destination bytes, VGA latches,
-   and final guest registers against the current path and DOSBox-X. Reprofile the
-   panel scaler at (root, 171AFh) and the view copy at (root, 0929Bh) before deciding
-   whether either warrants a native twin.
+- **Check VGA byte stores once per view-copy span.** At (root, 0929Bh), setup and
+  shown-page accounting for 20 inline stores take 2.31% of the cockpit window
+  ([feasibility](feasibility.md#short-cockpit-vga-copies)). Price a translator path
+  that guards the full span and resolves its single enabled plane once after the
+  poll, with the current stores as fallback. Preserve the shown change count,
+  destination bytes, VGA latches and guest registers. Apply the same approach to
+  the panel scaler (root, 171AFh) if the view copy clears the cockpit A/B. Price a
+  native twin if the translator path cannot capture the saving.
 
 Reprofile the same cockpit window after each accepted change to price the next item.
 

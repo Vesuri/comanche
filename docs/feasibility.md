@@ -475,6 +475,38 @@ for full rows, 16.42% for cropped rows and 15.97% for batches. The complete
 320×240 picture and palette matched the VGA source on both bitmaps through the
 first view switch, and `make smoke` passed for both prototypes.
 
+#### Short cockpit VGA copies
+
+**MEASURED 2026-12-16.** In 196 steady cockpit fields on the pinned 50 MHz 68030,
+the trace completed 19,836 VGA strings. The assembly path handled 19,152
+forward copies of 1–82 bytes in plain write mode 0. Of those, 13,662 used the
+paired masks `03h` and `0Ch` and 5,490 used one plane. The two view-copy
+`rep movsw` sites (root, 0939Fh) and (root, 09435h) accounted for 8,532 calls.
+
+The first prototype skipped the four-plane loop for short copies. It used the
+cached pointer for one enabled plane and reused each source load for the paired
+masks. The second gave ordinary `movsb` its own path without saving guest
+registers, and used word moves for two-byte tails. Both variants passed 305
+copy comparisons against the parent for destination bytes, latches, shown-page
+change counts, guest registers and flags. The differential caught the planted
+missing second-plane write.
+The title, both attract views and mission flight passed their DOSBox-X
+locksteps, and the Amiga palette check passed on both builds.
+
+Across two paced cockpit A/B trials per arm, the first variant took 153 PAL
+fields for flips 10–25 and the second took 154. The parent took 154 in both
+sessions. Each trial showed 15 handoffs. The two-field F9 threshold ruled out
+both prototypes. The steady profiles each covered 19 handoffs. The share for
+`rt_vga_string` fell from 6.19% to 5.15% in the first variant and to 4.56% in
+the second.
+
+On the parent profile, the inline view copy (root, 0929Bh) took 3.01% of
+captured cycles, with 2.31% in per-byte VGA address setup and shown-page
+accounting. The panel scaler (root, 171AFh) took 4.85%, with 2.25% in those
+checks. Each block uses 20 inline byte stores. The view copy's fixed contiguous
+destination offsets make it the first candidate for one checked span per
+iteration. Price that on its own before replacing either guest routine.
+
 ## The steps' A/B
 
 Each step's image against its parent's, both release images, measured by the meter (two
