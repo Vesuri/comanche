@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import ctypes as C
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -61,8 +62,12 @@ class Chan(C.Structure):
                 ("shift", C.c_uint8), ("nshift", C.c_uint8)]
 
 
+class Levels(C.Structure):
+    _fields_ = [("power", C.c_uint32), ("audible_bytes", C.c_uint32)]
+
+
 class Sample(C.Structure):
-    _fields_ = [("pcm", C.c_void_p), ("bytes", C.c_uint32), ("power", C.c_uint32)]
+    _fields_ = [("pcm", C.c_void_p), ("bytes", C.c_uint32), ("levels", Levels)]
 
 
 class Step(C.Structure):
@@ -85,8 +90,8 @@ def build(plant: str | None) -> C.CDLL:
                     f"-I{SRC}", f"-I{SRC.parents[1] / 'audio'}", "-o", str(out), str(SRC / "pcm_paula.c")],
                    check=True)
     lib = C.CDLL(str(out))
-    lib.pcm_power.argtypes = [C.c_void_p, C.c_uint32]
-    lib.pcm_power.restype = C.c_uint32
+    lib.pcm_measure.argtypes = [C.c_void_p, C.c_uint32, C.POINTER(Levels)]
+    lib.pcm_measure.restype = None
     lib.pcm_init.argtypes = [C.c_void_p, C.c_uint8]
     lib.pcm_block.argtypes = [C.POINTER(Chan), C.c_uint32, RESOLVE]
     lib.pcm_field.argtypes = [C.c_uint32, C.POINTER(Voice)]
@@ -139,11 +144,14 @@ class Rig:
         self.lib, self.mode = lib, mode
         self.silence = (C.c_int8 * 4)()
         self.chip = {}                      # base -> (ctypes buffer, address)
+        self.levels = {}
         self.owner = {C.addressof(self.silence): (SILENT, 4)}
         for base, data in samples.items():
             n = len(data) & ~1
             buf = (C.c_int8 * max(n, 2))(*[(b ^ 0x80) - 256 if b ^ 0x80 > 127 else b ^ 0x80 for b in data[:n]])
             self.chip[base] = buf
+            self.levels[base] = Levels()
+            lib.pcm_measure(data, n, C.byref(self.levels[base]))
             self.owner[C.addressof(buf)] = (base, n)
         lib.pcm_init(self.silence, mode)
 
@@ -154,7 +162,7 @@ class Rig:
             n = len(self.chip_bytes(base))
             out[0].pcm = C.addressof(buf)
             out[0].bytes = n
-            out[0].power = sum((x - 128) ** 2 for x in self.chip_bytes(base)) // n if n else 0
+            out[0].levels = self.levels[base]
             return 1 if n >= 2 else 0
         self.resolve = RESOLVE(resolve)
         self.driver = Driver(samples)
@@ -284,6 +292,51 @@ def synthetic(lib_of, mode: int) -> list[str]:
         bad.append(f"one-shot: heard {r[:4]} (want the sample once)")
     if rig.masks[-1] != 0 or not any(m == 1 << 15 for m in rig.masks):
         bad.append(f"one-shot: the voice not back to the music (masks end {rig.masks[-3:]})")
+
+    # A quiet gap followed by more sound, then a quiet tail on a DC offset. Release
+    # at the rounded last audible window plus one field as the guest continues.
+    loud = bytes([64, 192]) * 128
+    quiet = bytes([139, 141]) * 128
+    body = loud * 6 + quiet * 22 + loud
+    tailed = {A: body + quiet * 19, B: loud * 8}
+    step = 0xFFFF
+    cutoff = math.ceil(len(body) * period(step) / FIELD_CC[mode]) + 1
+    full_end = math.ceil(len(tailed[A]) * period(step) / FIELD_CC[mode])
+    rig = Rig(lib_of(), mode, tailed)
+    rig.run(cutoff, {0: [lambda d: d.play(0, A, step, 0, False)]})
+    rig.run(1)
+    if rig.levels[A].audible_bytes != len(body):
+        bad.append(f"tail threshold: end {rig.levels[A].audible_bytes}, want {len(body)} after the late burst")
+    if (rig.masks[:cutoff] != [1 << 15] * cutoff or rig.masks[cutoff] or rig.driver.ch[0]["base"] != A):
+        bad.append(f"tail release: want voice 3 through field {cutoff - 1}, then free while the driver plays A")
+
+    # A late queue must not restart the cut tail. Its successor starts at the
+    # first field at or after the original end and at the successor's first byte.
+    rig.run(full_end + 2 - rig.field, {cutoff + 1: [lambda d: d.queue(0, B, step, 0)]})
+    if any(rig.masks[cutoff:full_end]) or rig.commands[full_end].get(3) != ((B, 0), 1, 32):
+        bad.append(f"late queue: want silence until field {full_end}, then a new B from byte zero")
+
+    rig = Rig(lib_of(), mode, tailed)
+    rig.run(full_end + 3, {0: [lambda d: d.play(0, A, step, 0, False), lambda d: d.queue(0, B, step, 0)]})
+    r = runs(rig.heard[3])
+    if len(r) < 2 or r[0] != (A, 0, len(tailed[A])) or r[1][:2] != (B, 0):
+        bad.append(f"queued tail: heard {r[:3]}, want all A then B at its natural boundary")
+
+    def skip_tail(d):
+        d.play(0, A, step, 0, False)
+        d.ch[0]["pos"] += (len(body) + 256) << 16
+
+    rig = Rig(lib_of(), mode, tailed)
+    rig.run(1, {0: [skip_tail]})
+    if rig.masks[0] or rig.driver.ch[0]["base"] != A:
+        bad.append("tail offset: a one-shot started inside its quiet tail takes a voice")
+
+    # The final window can be short. Equal power on either side of the floor,
+    # checking that the cache neither deletes a late sound nor extends the tail.
+    rig = Rig(lib_of(), mode, {A: loud + bytes([125, 131]) * 10,
+                              B: loud + bytes([126, 130]) * 10})
+    if rig.levels[A].audible_bytes != 276 or rig.levels[B].audible_bytes != 256:
+        bad.append("tail partial window: the 30 dB floor classified a short final window incorrectly")
 
     # a queue: B straight after A, then B repeats
     rig = Rig(lib_of(), mode, samples)
@@ -460,7 +513,10 @@ def recorded(lib, milestone: str) -> tuple[list[str], str]:
     calls_by = {}
     for c in rec["calls"]:
         calls_by.setdefault(c["block"], []).append(c)
-    stub = RESOLVE(lambda base, lim, out, gen: (setattr(out[0], "pcm", 0x1000), setattr(out[0], "bytes", 2), 1)[2])
+    def resolve(base, lim, out, gen):
+        out[0] = Sample(0x1000, 2, Levels(0, 2))
+        return 1
+    stub = RESOLVE(resolve)
     bad = []
     counts = {START: 0, LATCH: 0, "plays": 0, "queues": 0}
     for k, blk in enumerate(rec["blocks"]):
@@ -527,6 +583,11 @@ PLANTS = [
     ("PCM_SHIFT", "volume shifts ignored in ranking"),
     ("PCM_RETURN", "a displaced sample cannot return"),
     ("PCM_DUPLICATE", "a repeated sample takes another voice"),
+    ("PCM_TAIL_THRESHOLD", "the sample scan misses the quiet tail"),
+    ("PCM_TAIL_RELEASE", "a one-shot keeps its voice past the cutoff"),
+    ("PCM_TAIL_QUEUED", "the cutoff is applied to a queued sample"),
+    ("PCM_TAIL_REPLAY", "a late queue brings back the previous sample's tail"),
+    ("PCM_TAIL_SKIP", "a partial start ignores its offset when setting the cutoff"),
 ]
 
 
@@ -534,9 +595,11 @@ def check(plant: str | None, quiet: bool) -> list[str]:
     bad = []
     power_lib = build(plant)
     for values in ([], [-128] * 65530, [0] * 700, [-32, 16, 0, 127], [1, -1] * 55):
-        buf = (C.c_int8 * len(values))(*values)
+        buf = bytes(x + 128 for x in values)
         want = sum(x * x for x in values) // len(values) if values else 0
-        got = power_lib.pcm_power(buf, len(values))
+        levels = Levels()
+        power_lib.pcm_measure(buf, len(values), C.byref(levels))
+        got = levels.power
         if got != want:
             bad.append(f"sample power: {got}, want mean square {want}")
     for mode in (0, 1):

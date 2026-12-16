@@ -29,14 +29,20 @@ struct pcm_chan {
 
 /* A sample's Chip copy: its bytes after the header, signed, from an even address; `bytes`
  * even (an odd last byte dropped), at least 2. */
+struct pcm_levels {
+    uint32_t power;                 /* mean square of the signed bytes, before the shift */
+    uint32_t audible_bytes;         /* through the last window within 30 dB of the peak */
+};
+
 struct pcm_sample {
     const int8_t *pcm;
     uint32_t bytes;
-    uint32_t power;                 /* mean square of the signed bytes, before the shift */
+    struct pcm_levels levels;
 };
 
-/* Once per sample when its bank is copied; bytes <= 65530 (the length word's payload). */
-uint32_t pcm_power(const int8_t *pcm, uint32_t bytes);
+/* Measure the unsigned guest bytes once per bank copy. At most 65530 bytes (the length
+ * word's even payload). */
+void pcm_measure(const uint8_t *pcm, uint32_t bytes, struct pcm_levels *levels);
 
 /* The platform's copies (Audio.cpp, the banks in Chip): the sample at DS offset `base`
  * with length word `lim`; 0 when there is none to play (no bytes after the header). It
@@ -57,10 +63,11 @@ void pcm_clear(void);
  * PCM_VOICES distinct samples, by power with the channel's shift applied. A repeated
  * sample restarts its existing voice; a displaced channel remains eligible to return. */
 uint16_t pcm_field(uint32_t field, struct fm_voice *voice);
-/* Diagnostics: blocks seen, voice starts, latches and voices given back taken by the
- * field task; each channel's decision at the last block. */
+/* Diagnostics: blocks seen, voice starts, latches, voices given back and early
+ * releases on a measured quiet tail; each channel's decision at the last block. */
 enum { PCM_NONE, PCM_START, PCM_LATCH, PCM_RELEASE };
 extern volatile uint32_t pcm_blocks, pcm_starts, pcm_latches, pcm_releases;
+extern volatile uint32_t pcm_tail_releases;
 extern volatile uint8_t pcm_action[PCM_CHANNELS];
 
 #endif

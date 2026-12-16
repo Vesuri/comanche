@@ -313,13 +313,29 @@ on average, three in half the fields, 1.4 music voices while firing and 1 afterw
 | Music voices while firing, mean | 1.652 | 2.102 |
 | Music voices after firing, mean | 1.177 | 2.000 |
 
+The quiet tail of a one-shot that queues silence now returns its voice early
+(owner, 2026-12-16). At bank copy, 256-byte windows price the waveform after removing
+DC. The cached endpoint is the end of the last window within 30 dB of the peak, about
+23 ms a window at the nominal DSP rate. The deadline rounds the endpoint up to a field
+at the actual playback period and adds one field for DMA timing. The sample's full
+length still times transitions to a later queued sound. In the battle the delayed
+rocket impacts keep sending fresh one-shots after the last Space press.
+
+MEASURED 2026-12-16 on the same 1,301 fields, against `1dd828d`'s two-voice image.
+`make t-pcm-battle` saw 20 quiet tails return reserved voices. Mean sample reservations
+went from 1.887 to 1.875, with the maximum still two. Mean commanded music voices
+while firing went from 2.102 to 2.118 and stayed at 2.000 in the 300 fields after
+the final Space press. The measured image is the `quiet-tail` row of
+`manifest/pcm-battle.tsv`. The battle gate requires an early release and rejects a
+planted zero count.
+
 `make t-pcm` checks byte playback, periods, shifts and queues against a Paula model on
-PAL and NTSC, the allocation rules, and the original driver's recorded calls in the
-m04 and m05 locksteps. `make t-sab-pcm` catches ten plants, including one per new rule.
-`make t-amiga-pcm386` independently checks every resolved sample's cached power against
-its unsigned guest bytes, alongside its Chip bytes; `make t-sab-amiga-pcm386` catches
-five plants including the wrong cached power. `make smoke` checks the live image,
-keyboard, joystick, sound and reference logo; `make t-fm` keeps the FM fidelity bars.
+PAL and NTSC, the allocation and tail rules, and the original driver's recorded calls
+in the m04 and m05 locksteps. `make t-sab-pcm` catches 15 plants. `make t-amiga-pcm386`
+checks every resolved sample's cached power and cutoff against its unsigned guest
+bytes, alongside its Chip bytes. `make t-sab-amiga-pcm386` catches six plants.
+`make smoke` checks the live image, keyboard, joystick, sound and reference logo.
+`make t-fm` keeps the FM fidelity bars.
 
 ## The meter (step 16a)
 

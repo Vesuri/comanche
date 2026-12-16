@@ -9,15 +9,16 @@ The m07-m10 menu route, X for rockets, then Space every 50 fields twenty times.
 Count each field from X (4900) through 300 fields after the last Space (6200):
 FM_RESERVE at fm_field's entry counts the sample voices; po_field's commands count
 music voices (unlent, nonzero volume and loop). Report the whole window, firing
-(first through last Space) and the 300 fields after firing. No wall-time measure.
+(first through last Space) and the next 300 fields. This route also has to release
+a voice early on a quiet tail. No wall-time measure.
 
 The reference is 0364501's image: 2.39 sample voices over the window, three in half
 its fields; 1.4 music voices while firing, then 1 (MEASURED, docs/feasibility.md).
---baseline reports an old image/log without enforcing the new two-voice cap. Every
+--baseline reports an old image/log without enforcing the current audio rules. Every
 run needs all key makes/releases, the mission's files, every field in both taps and
 an explicit end; a timeout or a partial log fails. Output is never overwritten.
---self-test plants missing keys/files/fields/end, a third sample voice and lost music
-in a positive synthetic log; each must fail the analyser.
+--self-test plants missing keys/files/fields/end, a third sample voice, lost music
+and a missing quiet-tail release in a positive log. Each must fail the analyser.
 Written for this project, after tools/perf_keys.py and the P7 battle probe.
 """
 from __future__ import annotations
@@ -39,8 +40,8 @@ REFERENCE = {'commit': '0364501', 'samples_mean': 2.39,
              'music_firing': 1.4, 'music_after': 1.0}
 
 
-def fixture() -> str:
-    return '''set pagination off
+def fixture(check_tails: bool = False) -> str:
+    text = '''set pagination off
 set confirm off
 break *rt_stop
 commands
@@ -65,15 +66,20 @@ break *amiga_key
 commands
   silent
   printf "KEY %u %x %u\\n", amiga_frames, *(unsigned *)($sp+4), *(unsigned *)($sp+8)
+  if amiga_frames == 4900 && *(unsigned *)($sp+4) == 0x32 && !*(unsigned *)($sp+8)
+    enable $fm_bp $po_bp
+  end
   continue
 end
-break *fm_field if amiga_frames >= 4900
+break *fm_field
+set $fm_bp = $bpnum
 commands
   silent
   printf "FM %u %x\\n", amiga_frames, *(unsigned *)($sp+12) & 0xffff
   continue
 end
-break *po_field if amiga_frames >= 4900
+break *po_field
+set $po_bp = $bpnum
 commands
   silent
   set $v = (struct fm_voice *) *(unsigned *)($sp+4)
@@ -94,13 +100,22 @@ commands
   end
   continue
 end
+disable $fm_bp $po_bp
 continue
 '''
+    if check_tails:
+        text = text.replace('break *fm_field', 'set $tails = -1\nbreak *fm_field', 1)
+        start = '  printf "FM '
+        text = text.replace(start, '  if $tails == -1\n    set $tails = (int) pcm_tail_releases\n  end\n' + start, 1)
+        finish = '    printf "BATTLE_END '
+        text = text.replace(finish, '    printf "TAIL_RELEASES %u\\n", pcm_tail_releases - $tails\n' + finish, 1)
+    return text
 
 
-def analyse(lines: list[str], baseline: bool = False) -> dict:
+def analyse(lines: list[str], baseline: bool = False, check_tails: bool = False) -> dict:
     keys, opens, fm, voices = [], [], {}, {}
     end = False
+    tail_releases = []
     for x in lines:
         w = x.split()
         if x.startswith('KEY '):
@@ -119,6 +134,8 @@ def analyse(lines: list[str], baseline: bool = False) -> dict:
             voices[f] = (int(w[2], 16), int(w[3]))
         elif x == f'BATTLE_END {END}':
             end = True
+        elif x.startswith('TAIL_RELEASES '):
+            tail_releases.append(int(w[1]))
         elif x.startswith(('BATTLE_STOP', 'BATTLE_EARLY_EXIT')):
             raise ValueError(x)
     expected, field = [], 0
@@ -155,6 +172,10 @@ def analyse(lines: list[str], baseline: bool = False) -> dict:
             raise ValueError('more than two sample voices')
         if result['music_firing'] <= REFERENCE['music_firing'] or result['music_after'] <= REFERENCE['music_after']:
             raise ValueError('music voice counts did not improve over 0364501')
+    if check_tails:
+        if len(tail_releases) != 1 or tail_releases[0] < 1:
+            raise ValueError('no early voice release on a quiet tail')
+        result['tail_releases'] = tail_releases[0]
     return result
 
 
@@ -167,18 +188,19 @@ def self_test() -> None:
     lines += [f'OPEN 4000 {n}' for n in ('MISSION.DTA', 'MUSDAY.RLE', 'SKY2.RLE', 'CONSOL1S.DTA')]
     for f in range(START, END + 1):
         lines += [f'FM {f} c000', f'VOICES {f} c 2']
-    lines += [f'BATTLE_END {END}', 'COM_PERF_OK']
-    analyse(lines)
+    lines += ['TAIL_RELEASES 1', f'BATTLE_END {END}', 'COM_PERF_OK']
+    analyse(lines, check_tails=True)
     plants = {'key': [x for x in lines if x != 'KEY 4950 40 0'],
               'release': [x for x in lines if x != 'KEY 4955 40 1'],
               'mission': [x for x in lines if 'MISSION.DTA' not in x],
               'field': [x for x in lines if x != 'FM 5000 c000'],
               'end': [x for x in lines if not x.startswith('BATTLE_END')],
               'cap': [x.replace('FM 5000 c000', 'FM 5000 e000').replace('VOICES 5000 c 2', 'VOICES 5000 e 1') for x in lines],
-              'music': [x[:-1] + '1' if x.startswith('VOICES ') else x for x in lines]}
+              'music': [x[:-1] + '1' if x.startswith('VOICES ') else x for x in lines],
+              'tail': ['TAIL_RELEASES 0' if x == 'TAIL_RELEASES 1' else x for x in lines]}
     for name, planted in plants.items():
         try:
-            analyse(planted)
+            analyse(planted, check_tails=True)
         except ValueError as e:
             print(f'battle plant {name}: caught ({e})')
         else:
@@ -211,9 +233,9 @@ def main() -> int:
         inputs = {'fs-uae': F.check_emulator(), 'keys': KEYS,
                   'sha256': {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (args.exe, args.elf)}}
         out.mkdir(parents=True)
-        lines = F.run_fixture(args, out, out / 'run', fixture(), com_args='KEYS=' + ','.join(KEYS))
+        lines = F.run_fixture(args, out, out / 'run', fixture(not args.baseline), com_args='KEYS=' + ','.join(KEYS))
     try:
-        result = analyse(lines, args.baseline)
+        result = analyse(lines, args.baseline, check_tails=not args.baseline)
     except ValueError as e:
         print(f'PCM_BATTLE FAIL: {e}')
         return 1

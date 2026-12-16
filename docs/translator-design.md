@@ -556,9 +556,11 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     banks (the dwords at DS:19F28h, 19F2Ch, 19F30h; MEASURED in the reference snapshots:
     in flight SND1, SPEAK1 and SPEAK0, 287,113 bytes). `src/platform/amiga/pcm386.c`
     copies a bank to a 320 KiB Chip pool at the first play from it, each sample signed
-    from a long-aligned address a longword at a time, caching each sample's mean square
-    signed-byte power once per copy, into the pool's first gap that
-    holds it (when none does, the copies of banks the tables no longer point to are
+    from a long-aligned address a longword at a time. The copy caches each sample's
+    mean square signed-byte power and audible length from the guest bytes in Fast RAM.
+    The length ends at the last 256-byte window within 30 dB of the loudest window in
+    the sample after removing DC. A partial final window is normalized by its length.
+    The bank goes into the pool's first gap that holds it (when none does, the copies of banks the tables no longer point to are
     dropped first, and the whole pool only when that is not enough), and copies it again
     at its next play after a file opens (the game decodes a bank's file into it with its
     own code after the open, never by a DOS read into it, MEASURED, open work 16s); a
@@ -579,8 +581,14 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     suppressing the older instance until its next play or a different queued sample.
     A displaced channel's segment and queue still advance: the rotor yields to louder
     samples and returns at its current position; an expired one-shot cannot return.
-    An already playing one-shot keeps its tail until the driver releases it, since the
-    end estimate has field precision (owner's allocation rules, 2026-12-16).
+    When a one-shot queues silence, its Paula reservation ends at the cached audible
+    length rounded up by its playback period to a field, plus one field for DMA timing.
+    If a play starts partway into a sample, the cutoff is relative to that position.
+    The driver and the virtual segment retain the full duration. A successor queued
+    before the cutoff latches as usual. A successor queued after the cutoff takes a
+    voice at the full end of the original segment, rounded up to the next field.
+    Replays use their own cutoff and loops keep their normal timing
+    (owner's allocation rules, 2026-12-16).
     The speaker off silences them; the hand-back clears them. A
     departure from the original's output: no echo ring or output table, each channel at
     the mix's half scale. In live builds the mixer's twin no longer mixes: it skips to
@@ -593,12 +601,13 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     and returning, repeated samples sharing and restarting one voice, a clear; PAL and
     NTSC), and on the driver's calls recorded in the host
     lockstep of m04-attract-external and m05-attract-cockpit (111 and 198 blocks: each
-    play a start, each queue a latch); `make t-sab-pcm` catches ten plants (the
-    prediction, latch, release, voice assignment, sample power, two-voice limit,
-    loudness ranking, shift, return and repeated-sample suppression). The Chip check
-    also compares cached power with the guest bytes and catches a wrong-cache plant.
-    `make t-pcm-battle` counts the sample reservations and music voices field by field
-    on the mission/rockets route; [feasibility](feasibility.md#digital-samples-and-music-step-14).
+    play a start, each queue a latch). The host cases also check quiet-tail release,
+    later bursts, partial starts and successor timing. `make t-sab-pcm` plants 15
+    faults. The Chip check compares cached power and cutoff with the guest bytes
+    and plants a wrong value for each. `make t-pcm-battle` counts the sample
+    reservations and music voices field by field on the mission/rockets route and
+    requires a quiet tail to give back a voice early
+    ([feasibility](feasibility.md#digital-samples-and-music-step-14)).
   - Sound during disk I/O (after X-Wing's 00183a9): each dos.library call runs in an I/O
     window, which hands the VERTB and SOFTINT vectors back to Exec (`Comanche.cpp`
     beginIO). The window's vertical blank server counts the field, runs

@@ -13,8 +13,8 @@
  * Paula plays a sample's bytes after its header from their Chip copy at the step's rate:
  * the voice restarts on a play, the queued sample is latched (AUDxLC/LEN, taken at the
  * end of the loop playing: the sample itself when it repeats, the silent loop when the
- * next is the driver's silence), and the voice goes back to the music once the driver
- * shows the channel silent. At most two distinct samples sound, ranked by the cached
+ * next is the driver's silence). A one-shot can give its voice back at its cached quiet
+ * tail, before the driver reports silence. At most two distinct samples sound, ranked by the cached
  * power with the channel's shift applied; a newer instance restarts its existing voice.
  * Displaced channels keep their timeline and can return. A queued sample's period and volume are
  * set at the field its latch is taken, as the voice's durations give it. The voice's
@@ -29,8 +29,11 @@
 #define NTSC_CLOCK 3579545u
 #define PAL_FIELD 71051u            /* colour clocks a field: 313 lines of 227 */
 #define NTSC_FIELD 59833u           /* 263 of 227.5 */
+#define LEVEL_WINDOW 256u           /* about 23 ms at 11,111 Hz */
+#define TAIL_POWER_RATIO 1000u      /* 30 dB below the sample's loudest window */
 
 volatile uint32_t pcm_blocks, pcm_starts, pcm_latches, pcm_releases;
+volatile uint32_t pcm_tail_releases;
 volatile uint8_t pcm_action[PCM_CHANNELS];
 
 enum { NONE = PCM_NONE, START = PCM_START, LATCH = PCM_LATCH, RELEASE = PCM_RELEASE };
@@ -49,7 +52,7 @@ struct chan {
     uint8_t have, on;
     /* the field task's */
     int8_t voice;
-    uint8_t restart, active;
+    uint8_t restart, active, tail_cut;
     uint32_t began, order, suppressed;
     struct pcm_sample cur, loop;
     uint32_t base, nbase;
@@ -57,6 +60,7 @@ struct chan {
     uint8_t vol, nvol;
     uint32_t anchor;                /* the field the playing segment ends (latches are taken) */
     uint32_t loop_fields;           /* the latched loop's length in fields */
+    uint32_t audible_until;         /* field at which a one-shot can give up its voice */
 };
 
 static struct chan chans[PCM_CHANNELS];
@@ -68,20 +72,45 @@ static const int8_t *silent;
 static uint32_t clock_hz, field_clocks;
 static uint32_t generation, order;
 
-/* Mean square ranks RMS loudness without a square root. The sample length is a word,
- * so even 65530 bytes of -128 fit the 32-bit sum. Never scanned by the field task. */
-uint32_t pcm_power(const int8_t *pcm, uint32_t bytes)
+/* Scan once at the bank copy. Preserve whole-sample mean square for ranking.
+ * The tail uses each window's variance (DC removed) in units of 1/256, keeping
+ * all windows through the last one above the floor, including any pauses within
+ * the sound. A 16-bit length and 256-byte windows keep all products within 32 bits. */
+void pcm_measure(const uint8_t *pcm, uint32_t bytes, struct pcm_levels *levels)
 {
-    uint32_t sum = 0;
-    for (uint32_t i = 0; i < bytes; ++i) {
-        int32_t v = pcm[i];
-        sum += (uint32_t)(v * v);
+    uint32_t window[65536u / LEVEL_WINDOW];
+    uint32_t total = 0, peak = 0, count = 0;
+    for (uint32_t off = 0; off < bytes; off += LEVEL_WINDOW) {
+        uint32_t n = bytes - off;
+        if (n > LEVEL_WINDOW) n = LEVEL_WINDOW;
+        uint32_t squares = 0;
+        int32_t sum = 0;
+        for (uint32_t k = 0; k < n; ++k) {
+            int32_t v = (int32_t)pcm[off + k] - 128;
+            squares += (uint32_t)(v * v);
+            sum += v;
+        }
+        total += squares;
+        uint32_t variance = squares * n - (uint32_t)(sum * sum);
+        uint32_t level = n == LEVEL_WINDOW ? variance >> 8 : ((variance / n) << 8) / n;
+        window[count++] = level;
+        if (level > peak) peak = level;
     }
 #ifdef PLANT_PCM_POWER
-    (void)sum;
-    return bytes ? 1 : 0;           /* tests/test_pcm_paula.py: every sample equally loud */
+    (void)total;
+    levels->power = bytes ? 1 : 0;  /* tests/test_pcm_paula.py: every sample equally loud */
 #else
-    return bytes ? sum / bytes : 0;
+    levels->power = bytes ? total / bytes : 0;
+#endif
+    levels->audible_bytes = bytes;
+    if (peak) {
+        uint32_t floor = (peak + TAIL_POWER_RATIO - 1) / TAIL_POWER_RATIO;
+        while (window[count - 1] < floor) --count;
+        uint32_t end = count * LEVEL_WINDOW;
+        if (end < bytes) levels->audible_bytes = end;
+    }
+#ifdef PLANT_PCM_TAIL_THRESHOLD
+    levels->audible_bytes = bytes;  /* the window scan finds no quiet tail */
 #endif
 }
 
@@ -188,7 +217,7 @@ static void stage_silence(struct staged *s, const struct pcm_chan *o, uint32_t r
 {
     s->loop.pcm = silent;
     s->loop.bytes = 4;
-    s->loop.power = 0;
+    s->loop.levels = (struct pcm_levels){0, 0};
     s->nbase = PCM_SILENT;
     s->nper = period_of(o->step, rate);
     s->nvol = volume_of(o->shift);
@@ -251,6 +280,10 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
                 if (skip >= s->cur.bytes) skip = s->cur.bytes - 2;
                 s->cur.pcm += skip;
                 s->cur.bytes -= skip;
+#ifndef PLANT_PCM_TAIL_SKIP
+                uint32_t end = s->cur.levels.audible_bytes;
+                s->cur.levels.audible_bytes = end > skip ? end - skip : 0;
+#endif
                 s->per = period_of(o->step, rate);
                 s->vol = volume_of(o->shift);
             } else if (queued) {
@@ -312,6 +345,20 @@ static uint32_t fields_of(uint32_t bytes, uint16_t per)
     return n ? n : 1;
 }
 
+/* Round a sample's end up. A trimmed sound gets a further field to play its tail
+ * past the cutoff, allowing for DMA startup and field timing. */
+static uint32_t end_fields(uint32_t bytes, uint16_t per)
+{
+    return (bytes * per + field_clocks - 1) / field_clocks;
+}
+
+static void mark_segment(struct chan *h)
+{
+    uint32_t end = h->cur.levels.audible_bytes;
+    h->tail_cut = 0;
+    h->audible_until = h->began + (end ? end_fields(end, h->per) + 1 : 0);
+}
+
 /* Current segment, independently of whether it has a physical voice. A displaced
  * rotor can return at its current position; a one-shot never waits to play later. */
 static int in_loop(const struct chan *h, uint32_t field)
@@ -328,10 +375,11 @@ static uint32_t score(const struct chan *h, uint32_t field)
 {
     if (!h->active || h->suppressed == base_at(h, field)) return 0;
     int loop = in_loop(h, field);
-    /* A field estimates the end only to a field: leave the one-shot's tail on its
-     * voice until the driver releases it. Never bring back an expired displaced one. */
+    if (h->tail_cut && (!loop || h->nbase == PCM_SILENT)) return 0;
+    /* Keep a one-shot on its voice up to the rounded cutoff with its guard field.
+     * Never bring back an expired displaced one. */
     uint32_t power = loop ? (h->nbase == PCM_SILENT ?
-                            (h->voice >= 0 ? h->cur.power : 0) : h->loop.power) : h->cur.power;
+                            (h->voice >= 0 ? h->cur.levels.power : 0) : h->loop.levels.power) : h->cur.levels.power;
     uint32_t vol = loop ? h->nvol : h->vol;
 #ifdef PLANT_PCM_SHIFT
     vol = PCM_VOLUME;              /* tests/test_pcm_paula.py: the driver's shift ignored */
@@ -358,10 +406,14 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
                 h->vol = s->vol;
                 h->began = field;
                 h->anchor = field + fields_of(h->cur.bytes, h->per);
+                mark_segment(h);
                 ++pcm_starts;
                 break;
             case LATCH:
                 /* What is playing now stays until its next end, even without a voice. */
+#ifdef PLANT_PCM_TAIL_REPLAY
+                h->tail_cut = 0;    /* a newly queued successor brings the old tail back */
+#endif
                 if (in_loop(h, field)) {
                     h->cur = h->loop;
                     h->base = h->nbase;
@@ -369,6 +421,7 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
                     h->vol = h->nvol;
                     h->began = h->anchor + ((field - h->anchor) / h->loop_fields) * h->loop_fields;
                     h->anchor = h->began + h->loop_fields;
+                    mark_segment(h);
                 }
                 ++pcm_latches;
                 break;
@@ -387,6 +440,20 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
             s->action = NONE;
         }
     }
+#ifndef PLANT_PCM_TAIL_RELEASE
+    for (uint16_t c = 0; c < PCM_CHANNELS; ++c) {
+        struct chan *h = &chans[c];
+        if (!h->active || h->tail_cut || field < h->audible_until) continue;
+#ifndef PLANT_PCM_TAIL_QUEUED
+        if (h->nbase != PCM_SILENT) continue;
+#endif
+        if (h->voice >= 0 && h->cur.levels.audible_bytes < h->cur.bytes) ++pcm_tail_releases;
+        h->tail_cut = 1;
+        /* If the guest later queues a sample, keep advancing the old segment to
+         * its full end. A fresh DMA start can only land on a field boundary. */
+        h->anchor = h->began + end_fields(h->cur.bytes, h->per);
+    }
+#endif
     /* One instance per sample. A newer play takes the old voice and restarts it;
      * the older driver's instance must not reappear when that newer play ends. */
     for (uint16_t c = 0; c < PCM_CHANNELS; ++c)
