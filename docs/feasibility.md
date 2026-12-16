@@ -376,6 +376,39 @@ meter called it slower in all three: +27.3% for the title, +25.3% for the load a
 for the flight. One build entered as both arms came out within noise in all three (+1.4%,
 +0.1%, +0.8%). The switch (16p): the 40 MHz arm of the 16j image +24.1% slower (noise 8).
 
+### Opening cockpit benchmark
+
+```sh
+. amiga/env.sh
+nice -n 10 python3 tools/perf_meter.py tmp/meter-cockpit --cockpit \
+  --arm parent parent.exe parent.elf --arm candidate candidate.exe candidate.elf
+```
+
+Use each image with its matching ELF. The meter runs two trials per arm on the pinned
+cycle-exact 50 MHz 68030. It measures the elapsed PAL fields from guest flip 10 to 25
+after `DEMO1.SCR` opens. The sound bank copy count must rise before flip 10 and
+hold through flip 25, which must precede the first `CONSOL5S.PCX` open. The fixture
+ends at that open. It counts actual display handoffs at `amiga_display_shown` between
+the two guest flips and cross-checks the count against `amiga_display_count`.
+The report gives the elapsed time for the 15 guest flip intervals, the handoff
+count, and the mean and median of the complete gaps between those handoffs.
+
+The elapsed time for matched guest flips is the primary A/B measure. The handoff
+count and gaps show whether a gain reaches the display. The meter applies F9
+to each timing measure, with a floor of one PAL field for elapsed time and the
+median, and one field divided by the number of handoff gaps for the mean.
+`python3 tools/test_perf_meter.py` exercises the window and plants rejected traces.
+`--plant` runs the parent image at 40 MHz as an extra arm.
+
+**MEASURED 2026-12-16.** Two 50 MHz arms of the same `efb55c0` A1200 test image
+landed within noise on all measures. Across four trials, 15 guest flip intervals
+took 155–162 PAL fields (3.10–3.24 s), with 15 display handoffs per trial. The mean
+handoff gap was 207–216 ms and the median was 200–220 ms. Two sound banks had
+been copied after the demo open by flip 10, with no more copies through flip 25.
+The session's elapsed-time noise was four fields, giving an eight-field F9 threshold.
+The 40 MHz plant took 4.05 s on average (+25.4% against the parent arm), with a
+260 ms median handoff gap, and was judged slower on all three timing measures.
+
 ## The steps' A/B
 
 Each step's image against its parent's, both release images, measured by the meter (two

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The step 16 meter: the A/B of a speed change on the A1200 image, without profiling.
 
-  perf_meter.py OUT [--arm NAME EXE ELF]... [--runs 2] [--flight 1000] [--plant]
+  perf_meter.py OUT [--arm NAME EXE ELF]... [--runs 2] [--flight 1000 | --cockpit] [--plant]
 
 Each arm (default: one, the release image amiga/out/Comanche-release.exe with
 build/amiga-release/out/Comanche.elf) runs RUNS times, all runs side by side, under
@@ -23,18 +23,26 @@ with no input. From each run's flips and file opens, in emulated fields (PAL, 20
           the demo's, to the next flip; the game reloads the console at each switch between
           the cockpit and the external view, which the original makes in 100-150 ms on the
           reference machine (MEASURED, probe-n's flips) and the 16j image in some 160 fields
+
+--cockpit: time guest flips 10–25 after DEMO1.SCR using amiga/perf_cockpit.gdb. Require
+the startup bank copies before flip 10, no copies in the measured window, and the first
+CONSOL5S.PCX open after it. Report the elapsed time for the 15 flip intervals and the
+count, mean gap and median gap of actual display handoffs between the two flips.
+
 The noise of a measure is its largest spread between two runs of one arm, at least its
-quantum (one field over the span: 1/frames, or 1 for the load). The first arm is the
+quantum (one field for an elapsed time or median, one field over the span for a mean).
+The first arm is the
 control (the parent); each other arm's change in a measure counts (port plan F9) only at
 twice the noise or more: "faster", "slower" or "within noise". Output OUT/: NAME-K/ per
 run (gdb.log, fixture.gdb), meter.json.
 
---plant: also runs the first arm on a 40 MHz 68030 (--uae_cpu_frequency) as arm "plant":
-the meter must call it slower in all four measures, or it exits 1.
+--plant: also runs the first arm on a 40 MHz 68030 (--uae_cpu_frequency) as arm "plant".
+The meter must call it slower in every measure, or it exits 1.
 Written for this project.
 """
 import argparse
 import json
+import os
 import statistics
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +58,8 @@ TITLE_END = "WIN3.PCX"                       # the picture after the title's fli
 SWITCH = "CONSOL5S"                          # the console, reloaded at each view switch
 PLANT = "--uae_cpu_frequency=40000000"
 MEASURES = ("title", "load", "flight", "switch")
+FIRST_FLIP, LAST_FLIP = 10, 25
+COCKPIT_MEASURES = ("cockpit_elapsed", "cockpit_mean", "cockpit_median")
 
 
 def cond(name):
@@ -101,6 +111,43 @@ def parse(lines, flight):
             "switch_open": sw[0], "switch": swflip[0] - sw[0], "switch_q": 1}
 
 
+def parse_cockpit(lines):
+    """Measure a fixed guest-flip window and its physical handoffs in log order."""
+    demo = switch = None
+    flips, handoffs = [], []
+    for line in lines:
+        if line.startswith("DEMO "):
+            demo = tuple(map(int, line.split()[1:]))
+        elif demo is not None and line.startswith("FLIP "):
+            field, shown, copies = map(int, line.split()[1:])
+            flips.append((field, shown, copies, len(handoffs)))
+        elif demo is not None and line.startswith("SHOWN "):
+            handoffs.append(int(line.split()[1]))
+        elif demo is not None and line.startswith("SWITCH "):
+            switch = int(line.split()[1])
+            break
+    if demo is None or switch is None or len(flips) < LAST_FLIP:
+        raise ValueError(f"guest flips {FIRST_FLIP}–{LAST_FLIP} must be reached between "
+                         "DEMO1.SCR and the first CONSOL5S.PCX open")
+    start, shown_start, copies_start, tap_start = flips[FIRST_FLIP - 1]
+    end, shown_end, copies_end, tap_end = flips[LAST_FLIP - 1]
+    if copies_start <= demo[1] or copies_end != copies_start:
+        raise ValueError(f"bank copies at demo open, flip {FIRST_FLIP} and flip {LAST_FLIP}: "
+                         f"{demo[1]}, {copies_start}, {copies_end}")
+    fields = handoffs[tap_start:tap_end]
+    gaps = [b - a for a, b in zip(fields, fields[1:])]
+    if (len(fields) != shown_end - shown_start or not gaps or min(gaps) <= 0
+            or not demo[0] <= start <= fields[0] <= fields[-1] <= end <= switch):
+        raise ValueError("incomplete or out-of-order cockpit display handoffs")
+    return {"demo_open": demo[0], "switch_open": switch, "first_flip_field": start,
+            "last_flip_field": end, "bank_copies_at_open": demo[1],
+            "bank_copies_in_window": copies_end - copies_start, "bank_copies_at_first_flip": copies_start,
+            "cockpit_elapsed": end - start, "cockpit_elapsed_q": 1,
+            "handoffs": len(fields), "handoff_fields": fields,
+            "cockpit_mean": statistics.mean(gaps), "cockpit_mean_q": 1 / len(gaps),
+            "cockpit_median": statistics.median(gaps), "cockpit_median_q": 1}
+
+
 def run_one(out, arm, k, exe, elf, extra, text, timeout):
     d = out / f"{arm}-{k}"
     d.mkdir(parents=True)
@@ -113,7 +160,9 @@ def main() -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--arm", nargs=3, action="append", metavar=("NAME", "EXE", "ELF"))
     ap.add_argument("--runs", type=int, default=2)
-    ap.add_argument("--flight", type=int, default=1000, help="fields of the demo flight measured")
+    window = ap.add_mutually_exclusive_group()
+    window.add_argument("--flight", type=int, default=1000, help="fields of the demo flight measured")
+    window.add_argument("--cockpit", action="store_true", help="time only the opening cockpit")
     ap.add_argument("--plant", action="store_true")
     ap.add_argument("--timeout", type=int, default=7200)
     args = ap.parse_args()
@@ -130,24 +179,41 @@ def main() -> int:
     out = args.out.resolve()
     if out.exists():
         sys.exit(f"{out} exists; never overwrite a measurement")
-    text = (ROOT / "amiga/perf_meter.gdb").read_text()
+    fixture = "perf_cockpit.gdb" if args.cockpit else "perf_meter.gdb"
+    text = (ROOT / "amiga" / fixture).read_text()
+    text = text.replace("@DEMO_COND@", cond(DEMO)).replace("@SWITCH_COND@", cond(SWITCH))
     text = text.replace("@TITLE@", TITLE).replace("@DEMO@", DEMO).replace("@FLIGHT@", str(args.flight))
-    text = text.replace("@TITLE_COND@", cond(TITLE)).replace("@DEMO_COND@", cond(DEMO))
-    text = text.replace("@SWITCH@", SWITCH).replace("@SWITCH_COND@", cond(SWITCH))
+    text = text.replace("@TITLE_COND@", cond(TITLE)).replace("@SWITCH@", SWITCH)
     jobs = [(a, k) for a in arms for k in range(args.runs)]
-    with ThreadPoolExecutor(len(jobs)) as pool:
+    half_cores = max(1, (os.cpu_count() or 1) // 2)
+    workers = min(len(jobs), half_cores, int(os.environ.get("COM_WORKERS", half_cores)))
+    with ThreadPoolExecutor(workers) as pool:
         logs = list(pool.map(lambda j: run_one(out, j[0][0], j[1], j[0][1], j[0][2], j[0][3], text,
                                                args.timeout), jobs))
     runs = {}
     for (a, k), lines in zip(jobs, logs):
-        runs.setdefault(a[0], []).append(parse(lines, args.flight))
+        try:
+            result = parse_cockpit(lines) if args.cockpit else parse(lines, args.flight)
+        except ValueError as exc:
+            sys.exit(f"perf_meter: {exc}; see {out / f'{a[0]}-{k}' / 'gdb.log'}")
+        runs.setdefault(a[0], []).append(result)
+    measures = COCKPIT_MEASURES if args.cockpit else MEASURES
     noise = {m: max(max(max(r[m] for r in rs) - min(r[m] for r in rs), max(r[m + "_q"] for r in rs))
-                    for rs in runs.values()) for m in MEASURES}
+                    for rs in runs.values()) for m in measures}
     names = [a[0] for a in arms]
-    res = {"fs-uae": emulator, "flight_fields": args.flight, "arms": {a[0]: a[1:] for a in arms},
+    res = {"fs-uae": emulator, "arms": {a[0]: a[1:] for a in arms},
            "runs": runs, "noise": noise, "verdict": {}}
-    unit = {"title": "fields a shown frame", "load": "fields", "flight": "fields a frame", "switch": "fields"}
-    for m in MEASURES:
+    unit = {"title": "fields a shown frame", "load": "fields", "flight": "fields a frame", "switch": "fields",
+            "cockpit_elapsed": "fields for matched flips", "cockpit_mean": "fields between handoffs",
+            "cockpit_median": "fields between handoffs"}
+    if args.cockpit:
+        res["cockpit_flips"] = [FIRST_FLIP, LAST_FLIP]
+        print(f"Cockpit guest flips {FIRST_FLIP}–{LAST_FLIP}, display handoffs per trial:")
+        for n in names:
+            print(f"  {n:10} " + " ".join(str(r["handoffs"]) for r in runs[n]))
+    else:
+        res["flight_fields"] = args.flight
+    for m in measures:
         print(f"{m} ({unit[m]}; noise {noise[m]:.3f}):")
         base = statistics.mean(r[m] for r in runs[names[0]])
         for n in names:
@@ -163,11 +229,11 @@ def main() -> int:
     (out / "meter.json").write_text(json.dumps(res, indent=1) + "\n")
     print(f"meter: {out / 'meter.json'}")
     if args.plant:
-        missed = [m for m in MEASURES if res["verdict"]["plant"][m]["verdict"] != "slower"]
+        missed = [m for m in measures if res["verdict"]["plant"][m]["verdict"] != "slower"]
         if missed:
             print(f"PLANT MISSED: the 40 MHz arm not slower in {' '.join(missed)}")
             return 1
-        print("plant: the 40 MHz arm slower in all four measures")
+        print(f"plant: the 40 MHz arm slower in all {len(measures)} measures")
     return 0
 
 

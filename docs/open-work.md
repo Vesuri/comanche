@@ -90,13 +90,10 @@ DEMO1.SC --fields 100 --captures 3` cover the steady window at fields 1,254–1,
 before `CONSOL5S.PCX`. They contain 198 complete fields and 19 display handoffs.
 The median gap between handoffs within each capture is 220 ms. Aim first for 200 ms.
 
-1. **Build a cockpit A/B meter.** Extend `tools/perf_meter.py` to time the same guest
-   flips in both images, initially flips 10–25 after `DEMO1.SCR`. Verify the window
-   is after the banks are ready and before `CONSOL5S.PCX` opens. Count actual display
-   handoffs and report the mean and median gaps as well as the time for the matched
-   flips. Run two parent and two candidate trials per change on the same preset.
-   Prototype a change once its profile price is at least twice the measured noise
-   (F9), and keep it only if the matched A/B confirms a gain above that threshold.
+Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the remaining
+items. Prototype a change once its profile price is at least twice the measured noise
+(F9), and keep it only if the matched A/B confirms a gain above that threshold.
+
 2. **Simplify terrain draw setup.** At roughly 8,460 spans per displayed frame,
    draw setup, including stub decoding, takes 11.9% of the steady window and the
    row-writing loops take 2.7%.
