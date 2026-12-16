@@ -90,20 +90,10 @@ and 19 display handoffs before `CONSOL5S.PCX` (MEASURED, captures 1 and 2 of
 `tools/perf_flight.py OUT --after-open DEMO1.SC --fields 100 --captures 3`).
 Aim first for a median gap of 200 ms between handoffs.
 
-Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the remaining
-items. Prototype a change once its profile price is at least twice the measured noise
-(F9), and keep it only if the matched A/B confirms a gain above that threshold.
-
-- **Check VGA byte stores once per view-copy span.** At (root, 0929Bh), setup and
-  shown-page accounting for 20 inline stores take 2.31% of the cockpit window
-  ([feasibility](feasibility.md#short-cockpit-vga-copies)). Price a translator path
-  that guards the full span and resolves its single enabled plane once after the
-  poll, with the current stores as fallback. Preserve the shown change count,
-  destination bytes, VGA latches and guest registers. Apply the same approach to
-  the panel scaler (root, 171AFh) if the view copy clears the cockpit A/B. Price a
-  native twin if the translator path cannot capture the saving.
-
-Reprofile the same cockpit window after each accepted change to price the next item.
+Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for further
+cockpit changes. Prototype a change once its profile price is at least twice the
+measured noise (F9), and keep it only if the matched A/B confirms a gain at that
+threshold. Reprofile the same cockpit window after each accepted change.
 
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's

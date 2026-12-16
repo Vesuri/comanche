@@ -503,9 +503,36 @@ the second.
 On the parent profile, the inline view copy (root, 0929Bh) took 3.01% of
 captured cycles, with 2.31% in per-byte VGA address setup and shown-page
 accounting. The panel scaler (root, 171AFh) took 4.85%, with 2.25% in those
-checks. Each block uses 20 inline byte stores. The view copy's fixed contiguous
-destination offsets make it the first candidate for one checked span per
-iteration. Price that on its own before replacing either guest routine.
+checks. Each block uses 20 inline byte stores.
+
+#### Inline VGA checks in the view copy
+
+The translator prototype checked the full 20-byte destination span after
+the poll at (root, 0929Bh). It resolved the single enabled VGA plane once,
+copied the source bytes in guest order, and published the shown-page count
+after writing. Spans that crossed the window, plane or shown-page boundaries
+and other VGA write forms took the ordinary lowering.
+The block differential, both attract locksteps, mission flight lockstep and
+Amiga palette check passed. The boundary fixture caught the shortened bounds
+guard and the missing shown change.
+
+**MEASURED 2026-12-16.** Both builds completed 3,344 spans across 200 steady
+PAL fields and 19 display handoffs on the pinned 50 MHz 68030. Every span
+used the guarded path on the prototype. The block fell from 1,817 to 224
+profiler cycle units per span (3.01% → 0.37% of captured cycles).
+The guest's retrace loop (root, 17482h) made 4,274 → 5,728 reads of port 3DAh
+over the same 19 flips.
+
+With deterministic I/O, two paced trials per arm took 154 → 153 PAL fields
+for guest flips 10–25. Each trial had 15 display handoffs and a 200 ms median
+gap. A run with ordinary I/O took 153 → 154.5 fields on average, within its
+four-field threshold. The deterministic result fell below its two-field F9
+threshold, so the experiment was reverted.
+
+**DERIVED.** A native twin of the same block would have at most the guarded
+path's remaining 0.37% of the window to save beyond the translator attempt.
+The deterministic F9 threshold is 1.30% of the matched flip time. The VGA
+span experiment ends with the view copy.
 
 ## The steps' A/B
 
