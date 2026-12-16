@@ -58,6 +58,33 @@ idle (MEASURED twice on 2026-11-29, once on a quiet machine). macOS `ps -S` sums
 children into their parent (INFERRED fix). `tools/ledger.py` is an input of every
 check, so the fix reruns them all: do it with the next full run.
 
+Step 14, P7 platform, the digital channels against the music (owner, 2026-12-16; the
+0.6 release was withdrawn for it): samples take so many Paula voices that in a battle
+the music is down to one note. `src/platform/amiga/pcm_paula.c` (16o, `d60dd36`) mirrors
+the driver's three channels each on its own voice, voices 3, 2, 1, 0 in that order,
+given back only when the driver shows the channel silent. MEASURED on the emulated
+68030, 0.4's image and `0364501`'s alike (a mission by the m07-m10 keys, X for rockets,
+then Space every 50 fields, 20 times; field by field, the reserve mask `fm_field`
+receives): the samples hold 2.39 voices a field on average, three in half the fields,
+and the music plays 1.4 voices while firing, then 1. From the flight's start one channel
+loops a 728-byte sample whose next is itself (step 4F00h): the rotor's sound (INFERRED),
+a voice for the whole flight. The owner's rules for the change:
+- at most two voices for samples, whatever the driver's three channels play; none while
+  no sample plays (as now);
+- the rotor's loop may keep one voice; better if it gives way to a louder sample and comes
+  back after it;
+- which channels sound, when more play than the voices allow, by loudness: each sample's
+  loudness computed once, when its bank is copied to Chip (`pcm386.c`), with the channel's
+  volume (its shift) applied;
+- one instance per sample: a sample played while it is already playing restarts that
+  voice instead of taking another (an explosion during an explosion).
+The driver's state is untouched (the mixer's twin and the lockstep compare it); only the
+voices change. Checks: `tests/test_pcm_paula.py` extended (two voices at most, the
+loudest kept, the rotor's loop yielding and coming back, a repeated sample on one voice)
+with a plant for each; the battle route above as a committed tool counting the voices
+samples hold and the music plays, against `0364501`'s figures; `make t-pcm`,
+`t-sab-pcm`, smoke and `t-fm`.
+
 Step 15, P9 the 0.1 alpha package ([release](release.md), [whdload](whdload.md)), left:
 the Amiga joystick's directions,
 pin 9's button, the `ANALOG` pot counters and port 1's throttle reaching the gameport in
