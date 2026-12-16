@@ -111,11 +111,13 @@ def stale_terrain(e, elf: "H.Elf", cap: dict) -> None:
     gen = e.read(elf.sym("tr_gen"), 2)
     stubs = e.read(cap["regs"]["a3"] + 0xafe0, 192 * 48)
     tab = bytearray()
-    for k in range(192):
+    for k in reversed(range(192)):
         o, long_ = k * 48, 3 if k >= 112 else 0
         b = stubs[o:o + 48]
+        roll = b[18 + long_] + 1
+        row = ((roll - 1) & 0xff) ^ 0x80
         tab += bytes(reversed(b[4:8])) + b[33 + 2 * long_:37 + 2 * long_] + \
-            bytes([(b[18 + long_] + 1) & 0xff, b[1]]) + gen + b"\0" * 4
+            bytes([row, b[1]]) + gen + b"\0" * 4
     e.write(elf.sym("tr_tab"), bytes(tab))
 
 

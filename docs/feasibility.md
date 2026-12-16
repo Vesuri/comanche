@@ -409,6 +409,26 @@ The session's elapsed-time noise was four fields, giving an eight-field F9 thres
 The 40 MHz plant took 4.05 s on average (+25.4% against the parent arm), with a
 260 ms median handoff gap, and was judged slower on all three timing measures.
 
+#### Terrain draw setup
+
+The terrain twin indexes its decoded stubs in the order of the march countdown.
+Each entry caches the column and the biased roll in the same word. The row writer
+adds the old horizon to its high byte and advances that byte for each row. The
+16-bit index keeps wrap within the slice's 64 KiB row buffer. Stub generation
+checks, the guest return-address push and the poll exits still apply.
+
+**MEASURED 2026-12-16.** In the cockpit meter against `2c0a2ae`'s A1200 test
+image, two trials per arm, the 15 guest flip intervals took 160.0 → 152.5 PAL
+fields (3.20 → 3.05 s, 4.7% less time). The difference of 7.5 fields cleared the
+four-field F9 threshold. Both arms showed 15 handoffs per trial. Mean gap fell
+from 213 to 203 ms, and the median went from 215 to 200 ms within noise.
+
+In the same steady cockpit profile window (`tools/perf_flight.py OUT --after-open
+DEMO1.SC --fields 100 --captures 3`, captures 1 and 2), draw setup including stub
+decoding fell from 11.9% to 10.3% of captured cycles, or from about 148 to 124
+profiler cycle units per span. The row-writing loops accounted for 2.7% on both
+builds. The candidate reached the same cockpit window on the a1200-060 model.
+
 ## The steps' A/B
 
 Each step's image against its parent's, both release images, measured by the meter (two

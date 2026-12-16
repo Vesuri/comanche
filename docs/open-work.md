@@ -84,36 +84,29 @@ field task (`amiga386_field`) 10.2%, the c2p 8.9%, `rt_vga_string` 4.6%, the sor
 about 3.6%, the sky twin 2.5%, `plat_now` 2.4%, `vga_status_at` 1.8%, `rt_out16` 1.6%;
 generated code 16.9% (the guest's own routines, the largest 2.9%).
 
-**Opening cockpit flight.** MEASURED on `efb55c0`'s A1200 test image and the pinned
-cycle-exact 50 MHz 68030. Captures 1 and 2 of `tools/perf_flight.py OUT --after-open
-DEMO1.SC --fields 100 --captures 3` cover the steady window at fields 1,254–1,454,
-before `CONSOL5S.PCX`. They contain 198 complete fields and 19 display handoffs.
-The median gap between handoffs within each capture is 220 ms. Aim first for 200 ms.
+**Opening cockpit flight.** After the [terrain draw change](feasibility.md#terrain-draw-setup),
+the steady cockpit profile on the pinned cycle-exact 50 MHz 68030 covers 200 PAL fields
+and 19 display handoffs before `CONSOL5S.PCX` (MEASURED, captures 1 and 2 of
+`tools/perf_flight.py OUT --after-open DEMO1.SC --fields 100 --captures 3`).
+Aim first for a median gap of 200 ms between handoffs.
 
 Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the remaining
 items. Prototype a change once its profile price is at least twice the measured noise
 (F9), and keep it only if the matched A/B confirms a gain above that threshold.
 
-2. **Simplify terrain draw setup.** At roughly 8,460 spans per displayed frame,
-   draw setup, including stub decoding, takes 11.9% of the steady window and the
-   row-writing loops take 2.7%.
-   In `src/hle386/terrain.s`'s `TR_DRAW`, price caching the biased row destination
-   and column bits in the decoded-stub table. Preserve generation invalidation,
-   guest stack writes, row wrap, and poll exits. Run the terrain boundary oracle,
-   a row-wrap plant, and the affected cockpit and Detail locksteps.
 3. **Measure repeated map cells.** Map stepping, projection, and the horizon
-   compare take 11.8%, with roughly 33,000 probes per displayed frame. Count adjacent
+   compare take 12.1%, with roughly 34,600 probes per displayed frame. Count adjacent
    probes of the same cell on each half of the march. If the savings justify a
    guard, try reusing the map height within an uninterrupted slice. Check aliases,
    re-read after a poll exit, and preserve projection and comparison order. Check
    both scan directions, coordinate wrap, and interrupt exits with the terrain oracle.
-4. **Convert narrower spans.** The display field task and c2p take 16.9%. Count
+4. **Convert narrower spans.** The display field task and c2p take 17.6%. Count
    changed 32-pixel groups in successive cockpit frames and track pending changes
    per bitmap. If the skipped conversion pays for the comparisons and extra calls,
    send 32-pixel-aligned spans from `platform386.c` through `DisplayQueue` to the
    existing c2p. Compare all 320×240 pixels and the palette on both bitmaps through
    a view switch, then run `make smoke`.
-5. **Narrow the VGA string path.** `rt_vga_string` takes 5.8%. Count copies by guest
+5. **Narrow the VGA string path.** `rt_vga_string` takes 6.2%. Count copies by guest
    site, length, plane mask, and write mode. If short forward single-plane copies
    dominate, prototype a guarded path in `src/runtime386/entry386.s` that skips
    the generic plane loop and copy setup. Check destination bytes, VGA latches,

@@ -26,8 +26,9 @@
 ; stack must not meet. Each is checked; a failure stops (rt_twin_stop).
 ;
 ; A stub is decoded (16r) into tr_tab, 16 bytes a stub: its colour displacement in host
-; order, its pushed return address as the stub holds it, its roll, its column and the
-; entry's generation. The stubs are written only by the march's setup ((root, 07461h) and
+; order, its pushed return address as the stub holds it, its biased row and column and the
+; entry's generation. The table runs from stub 191 down to 0 to use the march's DBRA count.
+; The stubs are written only by the march's setup ((root, 07461h) and
 ; (root, 09692h) on, code-writes.csv), which runs outside the twin, but guest code runs
 ; between an exit and the next entry: every entry starts a generation (tr_gen), and a
 ; stub is decoded again at its first draw in it. An entry decodes nothing itself: with an
@@ -42,8 +43,7 @@ TR_RET	equ	33			; its pushed return address
 TR_LONG	equ	112			; from this stub on, [esp + K] takes a disp32: the roll 3 on, the push 6
 TT_DISP	equ	0			; tr_tab's entry: the colour displacement, host order
 TT_RET	equ	4			; the pushed return address, the stub's bytes
-TT_ROLL	equ	8			; the roll
-TT_COL	equ	9			; the column
+TT_ROW	equ	8			; high byte: (roll - 1) xor 80h, low byte: column
 TT_GEN	equ	10			; the generation it was decoded in (tr_gen; 0 never)
 
 ; a little-endian dword from guest memory into a data register, and back
@@ -87,19 +87,22 @@ TR_HOLD	macro
 	subq.l	#4,d6
 	move.l	d6,tr_retp
 	endm
-; step k's stub and the run writer, inline (d6 = k, d3 = EBX, d7 = AH, \1 the column's
-; horizon byte): mov cl, col; mov al, [ebx + disp]; xor ebx, ebx; mov bl, [esp + K];
+; step k's stub and the run writer, inline (d1 = \2 - k, \3 the half's table offset,
+; d3 = EBX, d7 = AH, \1 the column's horizon byte):
+; mov cl, col; mov al, [ebx + disp]; xor ebx, ebx; mov bl, [esp + K];
 ; mov ch, bl; add ch, roll; mov [esp + K], ah; sub bl, ah; lea ebx, [ebx * 4 + 6C80h];
 ; push ret; jmp ebx; then mov [ecx], al; inc ch for each row up to AH, and its ret. EAX
 ; and EBX are not read again before they are written (the next step, the slice's end);
 ; a1, the map's base, is loaded again after.
 TR_DRAW	macro
-	lsl.w	#4,d6
-	lea	tr_tab,a1
-	adda.w	d6,a1			; the stub's entry
+	move.w	d1,d6
+	add.w	d6,d6
+	lea	(tr_tab+\3,za0,d6.w*8),a1
 	move.w	tr_gen,d0
 	cmp.w	TT_GEN(a1),d0
 	beq.s	.k\@
+	move.w	#\2,d6
+	sub.w	d1,d6			; the stub's number
 	bsr	.stub			; not yet decoded in this entry
 .k\@:	move.l	TT_DISP(a1),d0
 	add.l	d3,d0
@@ -107,32 +110,32 @@ TR_DRAW	macro
 	move.l	tr_retp,d0
 	move.l	TT_RET(a1),(a2,d0.l)	; the pushed return address
 	moveq	#0,d0
-	move.b	\1,d0			; BL: the horizon before
-	move.b	d7,\1			; the new horizon
-	move.b	TT_ROLL(a1),d6
-	add.b	d0,d6			; CH: the first row
-	sub.b	d7,d0
-	neg.b	d0			; the rows: AH - BL, 1-255
+	move.b	d7,d0			; AH: the new horizon
+	move.b	\1,d7			; BL: the horizon before
+	move.b	d0,\1
+	sub.b	d7,d0			; the rows: AH - BL, 1-255
 	ifd	PLANT_TWIN_TERRAIN
 	subq.b	#1,d0			; tests/hle386_sabotage.py: one row short
 	beq.s	.n\@
 	endc
 	subq.w	#1,d0
-	moveq	#0,d7
-	move.b	TT_COL(a1),d7		; CL
+	lsl.w	#8,d7			; old horizon in the row byte
+	move.w	TT_ROW(a1),d6
+	add.w	d7,d6			; biased index of the row before the first
 	movea.l	tr_rows,a1
-	adda.l	d7,a1
-	lsl.w	#8,d7			; ECX's low word at the run's end: CH + rows - 1, CL
-	move.b	d6,d7
-	add.b	d0,d7
-	rol.w	#8,d7
-	move.w	d7,tr_ecx+2
-	lsl.w	#8,d6			; a signed word index from the 64 KiB's middle
-	eori.w	#$8000,d6
 	move.w	#$100,d7
-.p\@:	move.b	d3,(a1,d6.w)
-	add.w	d7,d6
+	ifd	PLANT_TWIN_TERRAIN_WRAP
+	ext.l	d6			; tests/hle386_sabotage.py: carry across the row byte
+	move.l	#$100,d7
+.p\@:	add.l	d7,d6
+	move.b	d3,(a1,d6.l)
+	else
+.p\@:	add.w	d7,d6
+	move.b	d3,(a1,d6.w)		; signed index from the middle of the 64 KiB
+	endc
 	dbra	d0,.p\@
+	eori.w	#$8000,d6
+	move.w	d6,tr_ecx+2		; CH: last row, CL: column
 .n\@:	movea.l	G_GSH(a6),a1
 	endm
 ; d7 = the step's projected height (AH), d0 its AL: mov eax, [esp]; add al, gs:[ebx];
@@ -286,11 +289,9 @@ hle_terrain:
 	cmp.b	-(a0),d7
 	dbhi	d1,.s1
 	bls	.mid0
-	moveq	#95,d6			; step k = 95 - d1 draws
-	sub.w	d1,d6
 	tst.b	G_IRQ(a6)
-	bne	.xstub
-	TR_DRAW	(a0)
+	bne	.xleft
+	TR_DRAW	(a0),95,96*16
 	dbra	d1,.s1
 .mid0:	bra.s	.mid1
 
@@ -329,11 +330,9 @@ hle_terrain:
 	cmp.b	(a0)+,d7
 	dbhi	d1,.s2
 	bls	.end0
-	move.l	#191,d6			; step k = 191 - d1 draws
-	sub.w	d1,d6
 	tst.b	G_IRQ(a6)
-	bne	.xstub
-	TR_DRAW	-1(a0)
+	bne	.xright
+	TR_DRAW	-1(a0),191,0
 	dbra	d1,.s2
 .end0:	move.l	tr_ecx,d1
 	move.l	tr_esp,d4
@@ -382,8 +381,12 @@ hle_terrain:
 	movea.l	(a0,d6.w*4),a0
 	jmp	(a0)
 
-; a stub's poll point with G_IRQ set (d6 = k): the guest state of the stub's entry
-.xstub:	ror.w	#8,d0			; AH = the projected height
+; a stub's poll point with G_IRQ set: calculate k and restore the stub's entry state
+.xleft:	moveq	#95,d6
+	bra.s	.xstub
+.xright:	move.l	#191,d6
+.xstub:	sub.w	d1,d6			; k = 95 - d1 on the left, 191 - d1 on the right
+	ror.w	#8,d0			; AH = the projected height
 	move.b	d7,d0
 	ror.w	#8,d0
 	move.l	tr_ecx,d1
@@ -397,25 +400,25 @@ hle_terrain:
 	movea.l	G_GSH(a6),a1
 	rts
 
-; stub k's entry decoded (a1 the entry, d6 = k * 16, d0 = tr_gen; d0 and d6 not kept):
+; stub k's entry decoded (a1 the entry, d6 = k, d0 = tr_gen; d0 and d6 not kept):
 ; CS's base is DS's, checked at the entry
 .stub:	move.w	d0,TT_GEN(a1)
 	move.l	a4,-(a7)
-	lsr.w	#4,d6
 	move.w	d6,d0
 	mulu.w	#48,d0
-	lea	(TR_STUBS,a3),a4
-	adda.l	d0,a4			; the stub
+	lea	(TR_STUBS,a3,d0.l),a4	; the stub
 	TR_LD	TR_DISP(a4),d0
 	move.l	d0,TT_DISP(a1)
-	move.b	TR_COL(a4),TT_COL(a1)
+	move.b	TR_COL(a4),TT_ROW+1(a1)
 	cmpi.w	#TR_LONG,d6
 	bcs.s	.sshort
 	addq.l	#3,a4			; the roll 3 on, the push 6 on
 	move.l	TR_RET+3(a4),TT_RET(a1)
 	bra.s	.sroll
 .sshort:	move.l	TR_RET(a4),TT_RET(a1)
-.sroll:	move.b	TR_ROLL(a4),TT_ROLL(a1)
+.sroll:	move.b	TR_ROLL(a4),d0
+	subi.b	#$81,d0			; roll - 1, with the sign bit biased
+	move.b	d0,TT_ROW(a1)
 	movea.l	(a7)+,a4
 	rts
 
