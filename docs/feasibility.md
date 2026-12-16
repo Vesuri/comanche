@@ -429,6 +429,26 @@ decoding fell from 11.9% to 10.3% of captured cycles, or from about 148 to 124
 profiler cycle units per span. The row-writing loops accounted for 2.7% on both
 builds. The candidate reached the same cockpit window on the a1200-060 model.
 
+#### Repeated terrain map cells
+
+**MEASURED 2026-12-16.** On `6e12267`'s image and the pinned 50 MHz 68030, two
+steady cockpit captures covered 196 interior PAL fields and 19 display handoffs.
+A repeat requires the next probe in the same half of the slice, with the same map
+base and 20-bit cell index. The count resets at each terrain twin entry and each
+capture boundary. Both captures recorded zero file opens and runtime stops.
+
+| Scan half | Probes | Adjacent repeats | Share of probes |
+|---|---:|---:|---:|
+| Left | 328,320 | 78,765 | 24.0% |
+| Right | 328,320 | 78,785 | 24.0% |
+
+**DERIVED.** Removing the entire height-load instruction on every repeat, including
+its fused add, would save at most 0.36% of captured cycles. Removing all four
+map-index instructions on those repeats as well raises the ceiling to 1.52%.
+Both ceilings are below the 2.62% F9 threshold from the terrain draw A/B
+(four fields over the current 152.5-field cockpit window), before the cache guard,
+updates or alias checks. The proposed repeat cache fails the pricing gate.
+
 ## The steps' A/B
 
 Each step's image against its parent's, both release images, measured by the meter (two

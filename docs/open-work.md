@@ -94,12 +94,6 @@ Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the re
 items. Prototype a change once its profile price is at least twice the measured noise
 (F9), and keep it only if the matched A/B confirms a gain above that threshold.
 
-3. **Measure repeated map cells.** Map stepping, projection, and the horizon
-   compare take 12.1%, with roughly 34,600 probes per displayed frame. Count adjacent
-   probes of the same cell on each half of the march. If the savings justify a
-   guard, try reusing the map height within an uninterrupted slice. Check aliases,
-   re-read after a poll exit, and preserve projection and comparison order. Check
-   both scan directions, coordinate wrap, and interrupt exits with the terrain oracle.
 4. **Convert narrower spans.** The display field task and c2p take 17.6%. Count
    changed 32-pixel groups in successive cockpit frames and track pending changes
    per bitmap. If the skipped conversion pays for the comparisons and extra calls,
