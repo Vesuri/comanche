@@ -24,6 +24,7 @@
  * DMA, the donor for the Sound Blaster model) and X-Wing's OPL timer status (both
  * pinned in manifest/references.tsv). */
 #include "rt386.h"
+#include <string.h>
 
 /* Microseconds in PIT ticks, in 32 bits (up to 16.7 s). */
 static uint32_t ticks_us(uint32_t us)
@@ -272,23 +273,92 @@ static uint8_t opl_index, opl_status;
  * counted, wrapping): the FM re-hoster's input (src/audio/fm_paula.h). */
 uint8_t rt_opl[256];
 volatile uint8_t rt_opl_keyon[9];
-/* Each channel's IRQ0 period at its last key-on edge (rt_irq_requested[0], the periods the
- * platform has posted): the Amiga starts the note's voice that many periods on, so notes
- * keep the music driver's tick instead of the field's (Audio.cpp, AmigaXDev's
- * rt_opl_keyon_at). Live builds only: a replay has no posted periods. Not guest state. */
-uint32_t rt_opl_keyon_at[9];
+
+#ifdef RT_LIVE
+static struct opl_snapshot {
+    uint8_t regs[256];
+    uint8_t keyon[9];
+    uint32_t keyon_at[9];
+} opl_snapshot[2];
+static volatile uint8_t opl_published;
+static uint32_t opl_update_depth;
+static uint16_t opl_new_keys;
+static uint8_t opl_dirty;
+
+static void opl_publish(void)
+{
+    if (!opl_dirty) {
+        return;
+    }
+    uint8_t slot = opl_published ^ 1;
+    struct opl_snapshot *next = &opl_snapshot[slot];
+    const struct opl_snapshot *prev = &opl_snapshot[slot ^ 1];
+    /* The whole update starts together. Stamp completion, since a long guest
+     * callback can finish after its entry tick's scheduled playback time. */
+    uint32_t stamp = rt_irq_requested[0];
+#ifdef PLANT_OPL_STALE_STAMP
+    --stamp;                     /* tests/host386_live_sabotage.py: one PIT period early */
+#endif
+    memcpy(next->regs, rt_opl, sizeof next->regs);
+    for (unsigned c = 0; c < sizeof next->keyon; ++c) {
+        next->keyon[c] = rt_opl_keyon[c];
+        next->keyon_at[c] = opl_new_keys & (1u << c) ? stamp : prev->keyon_at[c];
+    }
+    /* Paula's field task can interrupt the guest while the new slot is copied. */
+    __asm__ volatile("" ::: "memory");
+    opl_published = slot;
+    opl_dirty = 0;
+    opl_new_keys = 0;
+}
+
+void dev_opl_irq0_begin(void)
+{
+    ++opl_update_depth;
+}
+
+void dev_opl_irq0_end(void)
+{
+    if (!--opl_update_depth) {
+        opl_publish();
+    }
+}
+
+void dev_opl_snapshot(uint8_t *regs, uint8_t *keyon, uint32_t *keyon_at)
+{
+    const struct opl_snapshot *s = &opl_snapshot[opl_published];
+    memcpy(regs, s->regs, sizeof s->regs);
+    memcpy(keyon, s->keyon, sizeof s->keyon);
+    memcpy(keyon_at, s->keyon_at, sizeof s->keyon_at);
+}
+#endif
 
 static void opl_data(uint8_t b)
 {
-    if (opl_index >= 0xb0 && opl_index <= 0xb8 && (b & 0x20) && !(rt_opl[opl_index] & 0x20)) {
+    uint8_t old = rt_opl[opl_index];
 #ifndef PLANT_OPL_KEYON
-        ++rt_opl_keyon[opl_index - 0xb0];   /* tests/amiga_smoke386_sabotage.py: never */
-#endif
+    if (opl_index >= 0xb0 && opl_index <= 0xb8 && (b & 0x20) && !(old & 0x20)) {
+        unsigned c = opl_index - 0xb0;
+        ++rt_opl_keyon[c];   /* tests/amiga_smoke386_sabotage.py: never */
 #ifdef RT_LIVE
-        rt_opl_keyon_at[opl_index - 0xb0] = rt_irq_requested[0];   /* the platform's periods */
+        opl_new_keys |= (uint16_t)(1u << c);
 #endif
     }
+#endif
     rt_opl[opl_index] = b;
+#ifdef RT_LIVE
+    if (old != b) {
+        opl_dirty = 1;
+#ifdef PLANT_OPL_PUBLISH_WRITE
+        opl_publish();          /* tests/host386_live_sabotage.py: publish partial updates */
+#else
+        if (!opl_update_depth) {
+            opl_publish();      /* initialization and stops also write outside IRQ0 */
+        }
+#endif
+    }
+#elif defined(PLANT_OPL_KEYON)
+    (void)old;
+#endif
     if (opl_index != 4) {
         return;
     }

@@ -444,6 +444,8 @@ static uint8_t pic_irr, pic_isr;
 uint8_t rt_poll_every;                  /* the host platform: every poll point asks (its clock) */
 uint32_t rt_irq_taken[8];               /* deliveries per IRQ (the harnesses check them) */
 uint32_t rt_irq_requested[8];           /* requests per IRQ: IRQ0 periods, IRQ1 bytes, IRQ 7 block ends */
+void *rt_opl_irq0_handler;
+extern void rt_opl_irq0(void);
 
 void rt_irq_tick(uint32_t n)
 {
@@ -552,6 +554,11 @@ void *rt_poll_c(uint32_t eip)
         ++rt_irq_taken[i];
         void *c = deliver(8 + i, eip);
         if (c) {
+            if (!i) {
+                dev_opl_irq0_begin();
+                rt_opl_irq0_handler = c;
+                return (void *)rt_opl_irq0;
+            }
             return c;
         }
         if (rt_return_eip != (eip & 0xFFFF)) {

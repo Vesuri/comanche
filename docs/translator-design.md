@@ -527,11 +527,20 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     both, throughout; MEASURED over the four sound references), the loops 6 dB low
     (`FM_LEVEL_SHIFT` 6; owner, 2026-12-02). Its Paula backend (`paula_out.c`) plays every
     command one field after the field that made it (delay 1) and a key-on's restart at its
-    tick's time plus 2.5 fields: the driver keys notes on in the game's IRQ0 (65.0 Hz, not
-    locked to the field; the references' onsets are whole periods apart, and at the field
-    37–58% of their tick gaps landed on two field counts, MEASURED). The runtime stamps each
-    channel's key-on edge with the posted periods (`devices386.c rt_opl_keyon_at`, live
-    builds only); the CIA tick calls `po_tick` before posting (`clock386.c`, `Audio.cpp
+    published tick's time plus 2.5 fields. The driver keys notes on in the game's IRQ0
+    (65.0 Hz, independent of the field). The live IRQ0 wrapper publishes the register
+    file and key-on counters when the handler returns (`entry386.s rt_opl_irq0`,
+    `devices386.c dev_opl_irq0_end`). Key-ons in that update share the posted PIT period
+    at publication, and `Audio::service` reads the completed buffer. Writes outside
+    IRQ0 publish directly, including initialization and stops. The live-host check
+    (`tests/host386_live.py opl_problems`) verifies the partial, complete and stopped
+    states and the common timestamp. On the 68040 model every write of the opening
+    chord belonged to one IRQ0 callback, whose first key-on through the last retune
+    took 67 ms in the traced run (MEASURED). In two 68040 runs after the change, Paula's
+    first music start enabled all four voices together at the completed pitches, and
+    the opening tune's eleven paired key-ons were each seen in one snapshot (MEASURED).
+    The CIA tick calls
+    `po_tick` before posting (`clock386.c`, `Audio.cpp
     amiga_audio_tick`); the vertical blank `po_vblank`; three copper interrupts a field, at
     its quarters, `po_step` (`Comanche.cpp`), without which a restart came up to 180 lines
     after its time (the 65 Hz tick is slower than a quarter field). Delay 0 left one restart

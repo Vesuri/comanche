@@ -150,7 +150,7 @@ $(O386I):
 $(O386I)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386I)
 	$(CC386I) -c -o $@ $<
 $(O386I)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386I)
-	$(VASM) $(VASMGEN) -I"$(GEN)" -o $@ $<
+	$(VASM) $(VASMGEN) -DRT_LIVE -I"$(GEN)" -o $@ $<
 $(O386I)/root386.o: $(GEN)/root386.s | $(O386I)
 	$(VASM) $(VASMGEN) -DRT_LIVE -o $@ $<
 
@@ -226,7 +226,7 @@ $(O386L)/clock386.o: $(AMIGA_SRC)/clock386.c $(RT386)/rt386.h $(GEN)/state386.h 
 $(O386L)/rt386_%.o: $(RT386)/%.c $(RT386)/rt386.h $(GEN)/state386.h | $(O386L)
 	$(CC386L) -c -o $@ $<
 $(O386L)/entry386.o: $(RT386)/entry386.s $(GEN)/state386.inc | $(O386L)
-	$(VASM) $(VASMGEN) $(PLANT386) -I"$(GEN)" -o $@ $<
+	$(VASM) $(VASMGEN) -DRT_LIVE $(PLANT386) -I"$(GEN)" -o $@ $<
 $(O386L)/root386.o: $(GEN)/root386.s | $(O386L)
 	$(VASM) $(VASMGEN) -DRT_LIVE -o $@ $<
 $(OUT386L).elf: $(OBJ386L) | out verify-runtime

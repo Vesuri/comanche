@@ -24,6 +24,8 @@ snapshot site visit with:
   the reference (its port 40h writes, the reference's ports.csv);
 - set_flags_word re-arming G_IRQ when it sets IF from clear, and not when IF was already
   set, checked on a fresh image first: with IF clear rt_poll_c asks nothing (rearm_problems).
+- the OPL snapshot holding the previous update through partial writes, publishing the new
+  chord with one completion timestamp, and reflecting a stop outside the timer callback.
 
 At the milestone's snapshots the state is compared with the reference's and the
 differences are reported, not failed: the live timing need not reproduce the reference's
@@ -272,6 +274,60 @@ def rearm_problems(h: H.Host) -> list[str]:
     return problems
 
 
+def opl_problems(h: H.Host) -> list[str]:
+    """Drive the OPL ports and the two IRQ0 boundaries on a fresh live image."""
+    e = h.e
+    ret = h.elf.sym("plat_exit")
+    regs, keys, stamps = H.GUEST, H.GUEST + 256, H.GUEST + 272
+    posted = h.elf.sym("rt_irq_requested")
+    problems = []
+
+    def call(name, *args):
+        stack = H.STACK_TOP - 4 * (len(args) + 1)
+        e.write(stack, struct.pack(f">{len(args) + 1}I", ret, *args))
+        e.reg_write(H.U.M68K["sr"], 0x2700)
+        e.reg_write(H.U.M68K["a7"], stack)
+        e.start(h.elf.sym(name), ret, timeout_us=1_000_000)
+        if e.reg_read(H.U.M68K["pc"]) != ret:
+            raise RuntimeError(f"{name} did not return during the OPL check")
+
+    def write(reg, val):
+        call("dev_out", 0x388, reg, 0)
+        call("dev_out", 0x389, val, 0)
+
+    def snapshot():
+        call("dev_opl_snapshot", regs, keys, stamps)
+        return (e.read(regs + 0xa0, 2), e.read(regs + 0xb0, 2), e.read(keys, 2),
+                struct.unpack(">II", e.read(stamps, 8)))
+
+    write(0xa0, 0x10)
+    quiet = (b"\x10\0", b"\0\0", b"\0\0", (0, 0))
+    if snapshot() != quiet:
+        problems.append("OPL initialization outside IRQ0 was not published")
+    e.write(posted, struct.pack(">I", 10))
+    call("dev_opl_irq0_begin")
+    write(0xb0, 0x3f)
+    if snapshot() != quiet:
+        problems.append("OPL partial IRQ0 update was published")
+    e.write(posted, struct.pack(">I", 11))
+    write(0xb1, 0x3f)
+    write(0xa0, 0x0b)
+    write(0xb0, 0x32)
+    write(0xb1, 0x2e)
+    e.write(posted, struct.pack(">I", 12))
+    call("dev_opl_irq0_end")
+    chord = snapshot()
+    if chord[:3] != (b"\x0b\0", b"\x32\x2e", b"\x01\x01"):
+        problems.append("OPL completed chord has incorrect pitches or key-ons")
+    if chord[3] != (12, 12):
+        problems.append(f"OPL chord completion timestamps {chord[3]} instead of (12, 12)")
+    write(0xb0, 0x12)
+    write(0xb1, 0x0e)
+    if snapshot() != (chord[0], b"\x12\x0e", chord[2], chord[3]):
+        problems.append("OPL stop outside IRQ0 changed the key-on events or left a note keyed")
+    return problems
+
+
 def reference_divisor(ref) -> int:
     """PIT channel 0's divisor from the reference's port 40h writes (low byte, high byte)."""
     import csv
@@ -295,8 +351,11 @@ def main() -> int:
                     help="press a key at the entry, in real mode: the BIOS's INT 09h takes it")
     args = ap.parse_args()
     ref = (MapReference if key_schedule(args.milestone) else H.Reference)(args.milestone)
-    rearm = rearm_problems(LiveHost(ref, False, args.elf))
+    checks = LiveHost(ref, False, args.elf)
+    rearm = rearm_problems(checks)
+    opl = opl_problems(checks)
     print(f"set_flags_word re-arms G_IRQ: {'; '.join(rearm) or 'yes'}")
+    print(f"OPL completion: {'; '.join(opl) or 'whole chord published with one timestamp'}")
     h = LiveHost(ref, args.verbose, args.elf)
     h.dump = args.dump
     h.boot_key = args.boot_key
@@ -308,7 +367,7 @@ def main() -> int:
           f"services {h.svc_at} (the reference's {len(h.ref.services)})")
     for name, diffs in h.differences.items():
         print(f"snapshot {name} against the reference: {'; '.join(diffs) or 'equal'}")
-    problems = list(rearm)
+    problems = rearm + opl
     if rc:
         problems.append("the run did not reach its last snapshot site visit")
     if not 0 <= posted - taken[0] <= 2:

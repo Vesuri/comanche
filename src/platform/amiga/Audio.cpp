@@ -15,12 +15,9 @@ void pcm386_pool(int8_t* chip, uint32_t bytes);
 #include "Audio.h"
 #include "AmigaHardware.h"
 
-// The runtime's (src/runtime386/rt386.h): the OPL's registers, key-on edges and their
-// periods, the DSP's speaker.
+// The runtime's (src/runtime386/rt386.h): the completed OPL update and DSP speaker.
 extern "C" {
-extern uint8_t rt_opl[256];
-extern volatile uint8_t rt_opl_keyon[9];
-extern uint32_t rt_opl_keyon_at[9];
+void dev_opl_snapshot(uint8_t *regs, uint8_t *keyon, uint32_t *keyon_at);
 extern uint8_t rt_sb_speaker;
 }
 
@@ -34,8 +31,8 @@ extern uint8_t rt_sb_speaker;
 #define PCM_POOL_BYTES (320u * 1024u)
 #define AUDIO_DMA (DMAF_AUD0 | DMAF_AUD1 | DMAF_AUD2 | DMAF_AUD3)
 // The backend (src/audio/paula_out.h): every command plays AUDIO_DELAY fields after the
-// field that made it, a key-on's restart at its tick's time plus AUDIO_DELAY + 1.5 fields
-// (the music driver keys notes on in the game's IRQ0, 65.0 Hz, not locked to the field).
+// field that made it, a key-on's restart at its publishing tick's time plus AUDIO_DELAY
+// + 1.5 fields (the game's IRQ0 runs at 65.0 Hz, independent of the field).
 // The delay covers the lag from a key-on to the field task that sees it (MEASURED on the
 // 68030 model, make smoke: delay 0 left a restart late, 1 none). No quarter-field steps
 // (owner, 2026-12-11): on the 68030 they cost about 4% of flight and 13% of the title
@@ -128,21 +125,12 @@ void Audio::handBack()
 void Audio::service()
 {
     if (!running) return;
-    // The OPL state between two ticks' writes (Secret Weapons of the Luftwaffe's
-    // docs/irq-plan.md I5): the field task runs at interrupt level, the tick masked for
-    // the copy. The runtime keeps no rhythm drums' counts: the game never sets BDh's rhythm
-    // bit (MEASURED, the sound references).
-    typedef uint32_t __attribute__((may_alias)) Long;
+    // A completed OPL update. The unused rhythm counts stay zero because the
+    // game leaves BDh's rhythm bit clear (the sound references).
     static uint8_t opl[256] __attribute__((aligned(4)));
     static uint8_t keyon[FM_KEYS];
     static uint32_t keyonAt[FM_SOURCES] __attribute__((aligned(4)));
-    Disable();
-    for (uint16_t k = 0; k < 256; k += 4) *(Long*)(opl + k) = *(const Long*)(rt_opl + k);
-    for (uint16_t k = 0; k < 9; ++k) {
-        keyon[k] = rt_opl_keyon[k];
-        keyonAt[k] = rt_opl_keyon_at[k];
-    }
-    Enable();
+    dev_opl_snapshot(opl, keyon, keyonAt);
     struct fm_voice v[FM_VOICES], pcm[FM_VOICES];
     uint16_t held = pcm_field(amiga_frames, pcm);
 #ifndef PLANT_FM_FIELD
@@ -188,7 +176,7 @@ extern "C" void amiga_audio_service(void)
 }
 
 // The CIA interrupt that posts an IRQ0 period (clock386.c pit_tick), at its entry with the
-// periods posted before it: a key-on stamped after it (rt_opl_keyon_at, a larger count)
+// periods posted before it: a key-on published after it (a larger count)
 // finds this tick's time.
 extern "C" void amiga_audio_tick(uint32_t posted)
 {

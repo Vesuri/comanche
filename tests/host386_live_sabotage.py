@@ -47,6 +47,10 @@ PLANTS = [
      "m08-main-menu", "the keys' screen"),
     ("BIOS_KEY", "the BIOS's INT 09h buffers no key (keyboard386.c add_key)", "m02-logo --boot-key enter",
      "the BIOS's buffer"),
+    ("OPL_PUBLISH_WRITE", "partial OPL updates become visible (devices386.c opl_data)", "m02-logo",
+     "OPL partial IRQ0 update"),
+    ("OPL_STALE_STAMP", "OPL key-ons stamped before completion (devices386.c opl_publish)", "m02-logo",
+     "OPL chord completion timestamps"),
 ]
 
 

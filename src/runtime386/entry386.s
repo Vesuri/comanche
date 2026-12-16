@@ -145,6 +145,22 @@ rt_poll_back	equ	*		; a delivered handler's return (tests/irq_footprint386.py)
 	addq.l	#4,a7
 	rts
 
+	ifd	RT_LIVE
+	xdef	rt_opl_irq0
+	xref	rt_opl_irq0_handler
+	xref	dev_opl_irq0_end
+
+; The live poll opened an OPL update. Complete it after the guest IRQ0's IRET,
+; while keeping its return EIP and the guest registers for the poll's return check.
+rt_opl_irq0:
+	movea.l	rt_opl_irq0_handler,a0
+	jsr	(a0)
+	movem.l	d0-d1/a0-a1,-(a7)
+	jsr	dev_opl_irq0_end
+	movem.l	(a7)+,d0-d1/a0-a1
+	rts
+	endc
+
 ; Indirect transfers: d7 = the target EIP (CS already loaded for the far ones). The near
 ; and far jumps were jmp'd, the calls jsr'd, so jumping to the target's code is right for
 ; all four: the callee's rts returns to the call site. rt_dispatch_c gives the code; a

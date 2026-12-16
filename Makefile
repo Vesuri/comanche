@@ -260,8 +260,11 @@ $(H386)/host386.o: src/platform/host/host386.c src/runtime386/rt386.h build/gen/
 $(H386)/%.o: src/runtime386/%.c src/runtime386/rt386.h src/runtime386/platform.h build/gen/state386.h
 	@mkdir -p $(dir $@)
 	@$(ENV) $(CROSS)gcc $(RT386_CFLAGS) $(PLANT386) -c -o $@ $<
-$(H386)/comanche386.elf: $(HOST386_OBJ)
-	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start --gc-sections -Map=$(@:.elf=.map) -o $@ $(HOST386_OBJ)
+# Keep the live OPL snapshot entry reachable for tests/host386_live.py's device check.
+$(H386)/comanche386.elf: $(HOST386_OBJ) Makefile
+	@$(ENV) $(CROSS)ld -Ttext=0x10000 -e _start --gc-sections \
+		$(if $(findstring -DRT_LIVE,$(PLANT386)),-u dev_opl_snapshot) \
+		-Map=$(@:.elf=.map) -o $@ $(HOST386_OBJ)
 host386: gen386
 	@$(MAKE) -s $(H386)/comanche386.elf
 # Gates 5 and 6, the host lockstep (tests/host386.py) over every milestone, each from the
