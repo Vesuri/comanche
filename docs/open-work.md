@@ -94,12 +94,6 @@ Use the [cockpit A/B meter](feasibility.md#opening-cockpit-benchmark) for the re
 items. Prototype a change once its profile price is at least twice the measured noise
 (F9), and keep it only if the matched A/B confirms a gain above that threshold.
 
-4. **Convert narrower spans.** The display field task and c2p take 17.6%. Count
-   changed 32-pixel groups in successive cockpit frames and track pending changes
-   per bitmap. If the skipped conversion pays for the comparisons and extra calls,
-   send 32-pixel-aligned spans from `platform386.c` through `DisplayQueue` to the
-   existing c2p. Compare all 320×240 pixels and the palette on both bitmaps through
-   a view switch, then run `make smoke`.
 5. **Narrow the VGA string path.** `rt_vga_string` takes 6.2%. Count copies by guest
    site, length, plane mask, and write mode. If short forward single-plane copies
    dominate, prototype a guarded path in `src/runtime386/entry386.s` that skips

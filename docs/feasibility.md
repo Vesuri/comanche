@@ -449,6 +449,32 @@ Both ceilings are below the 2.62% F9 threshold from the terrain draw A/B
 (four fields over the current 152.5-field cockpit window), before the cache guard,
 updates or alias checks. The proposed repeat cache fails the pricing gate.
 
+#### Narrower cockpit display spans
+
+**MEASURED 2026-12-16.** Across 15 cockpit updates, 18,474 of the 36,000
+32-pixel groups differed from the preceding source frame. Accumulating those
+changes separately for the two Chip bitmaps left 19,479 groups to convert,
+or 22,212 groups when using one bounding span per row.
+
+Two prototypes trimmed unchanged left and right edges to 32-pixel boundaries.
+The second also batched adjacent rows with matching bounds by passing the source
+pitch to the existing c2p. The conversion counts below come from replaying the
+captured rectangles and bitmap assignments. Timings are the mean of two paced
+trials per arm on the pinned 50 MHz 68030, at guest flips 10–25.
+
+| Path | 32-pixel groups (DERIVED) | c2p calls (DERIVED) | Matched flip time (MEASURED) |
+|---|---:|---:|---:|
+| Full rows | 28,040 | 53 | 3.08 s |
+| Cropped rows | 22,276 | 1,561 | 3.08 s |
+| Batched cropped rows | 22,296 | 295 | 3.06 s |
+
+Each arm presented 15 display handoffs per trial. The batched version saved one PAL
+field, below the two-field F9 threshold. In steady profiles with 200 fields and
+19 handoffs on each image, the display field task and c2p took 17.60% of cycles
+for full rows, 16.42% for cropped rows and 15.97% for batches. The complete
+320×240 picture and palette matched the VGA source on both bitmaps through the
+first view switch, and `make smoke` passed for both prototypes.
+
 ## The steps' A/B
 
 Each step's image against its parent's, both release images, measured by the meter (two
