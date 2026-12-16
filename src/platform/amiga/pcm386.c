@@ -10,7 +10,8 @@
  * counted from the sample), its step word, its unsigned 8-bit bytes from offset 4. SND1
  * (7 samples, 74,610 bytes), SPEAK1 (15, 192,451) and SPEAK0 (2, 20,052) in flight. A
  * bank is copied whole at the first play from it, each sample from a long-aligned Chip
- * address, signed, a longword at a time; a copy is kept until a file opens, after which
+ * address, signed, a longword at a time, its mean square power cached once per copy for
+ * the voice allocator; a copy is kept until a file opens, after which
  * the bank is copied again at its next play, in place when its layout is unchanged. The
  * game reads a bank's file (SND1.RLE, SPEAK1.RLE) through its own buffer and decodes it
  * into the bank with its own code (MEASURED, open work 16s: no DOS read lands in a bank),
@@ -47,6 +48,7 @@ struct bank {
     uint32_t table, head, gen;
     uint16_t count;
     uint32_t off[BANK_SAMPLES], lim[BANK_SAMPLES];
+    uint32_t power[BANK_SAMPLES];
     int8_t *chip[BANK_SAMPLES];
     int8_t *at;                     /* its Chip bytes */
     uint32_t size;
@@ -155,6 +157,10 @@ static void copy(struct bank *b)
         if (ds + b->table + b->off[i] + PCM_HEADER + n > GUEST_BYTES)
             rt_stop("a sound bank's sample past guest RAM (bank, sample)", b->table, i);
         convert(dst, src, n);
+        b->power[i] = pcm_power(dst, n);
+#ifdef PLANT_PCM_BANK_POWER
+        b->power[i] ^= 1;           /* tests/amiga_pcm386.py: wrong cached power */
+#endif
         pcm386_copied += n;
     }
     b->gen = open_gen;
@@ -268,11 +274,19 @@ static int resolve(uint32_t base, uint32_t lim, struct pcm_sample *out, uint32_t
         if (b->lim[i] != lim) rt_stop("a sample's length not its bank's (sample, length)", base, lim);
         out->pcm = b->chip[i];
         out->bytes = even_bytes(lim);
+        out->power = b->power[i];
 #ifdef PCM386_CHECK
         const uint8_t *g = rt_guest + ds + table + b->off[i] + PCM_HEADER;
         for (uint32_t k = 0; k < out->bytes; ++k)
             if ((uint8_t)out->pcm[k] != (uint8_t)(g[k] ^ 0x80))
                 rt_stop("a sample's Chip bytes not its guest bytes (DS offset, byte)", base, k);
+        uint32_t sum = 0;
+        for (uint32_t k = 0; k < out->bytes; ++k) {
+            int32_t v = (int32_t)g[k] - 128;
+            sum += (uint32_t)(v * v);
+        }
+        if (out->power != (out->bytes ? sum / out->bytes : 0))
+            rt_stop("a sample's power not its guest bytes (DS offset, power)", base, out->power);
         ++pcm386_checked;
 #endif
         return out->bytes >= 2;

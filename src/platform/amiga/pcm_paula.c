@@ -14,7 +14,9 @@
  * the voice restarts on a play, the queued sample is latched (AUDxLC/LEN, taken at the
  * end of the loop playing: the sample itself when it repeats, the silent loop when the
  * next is the driver's silence), and the voice goes back to the music once the driver
- * shows the channel silent. A queued sample's period and volume, when they differ, are
+ * shows the channel silent. At most two distinct samples sound, ranked by the cached
+ * power with the channel's shift applied; a newer instance restarts its existing voice.
+ * Displaced channels keep their timeline and can return. A queued sample's period and volume are
  * set at the field its latch is taken, as the voice's durations give it. The voice's
  * playback starts with the state the mixer starts from, so the voice runs level with the
  * mixer's calls, PCM_BLOCK samples ahead of the PC's output (whose DMA plays the half the
@@ -37,6 +39,7 @@ enum { NONE = PCM_NONE, START = PCM_START, LATCH = PCM_LATCH, RELEASE = PCM_RELE
 struct staged {
     uint8_t action;
     struct pcm_sample cur, loop;
+    uint32_t base, nbase;
     uint16_t per, nper;
     uint8_t vol, nvol;
 };
@@ -46,8 +49,10 @@ struct chan {
     uint8_t have, on;
     /* the field task's */
     int8_t voice;
-    uint8_t restart;
+    uint8_t restart, active;
+    uint32_t began, order, suppressed;
     struct pcm_sample cur, loop;
+    uint32_t base, nbase;
     uint16_t per, nper;
     uint8_t vol, nvol;
     uint32_t anchor;                /* the field the playing segment ends (latches are taken) */
@@ -61,7 +66,24 @@ static volatile uint32_t staged_seq;
 static uint32_t taken_seq;
 static const int8_t *silent;
 static uint32_t clock_hz, field_clocks;
-static uint32_t generation;
+static uint32_t generation, order;
+
+/* Mean square ranks RMS loudness without a square root. The sample length is a word,
+ * so even 65530 bytes of -128 fit the 32-bit sum. Never scanned by the field task. */
+uint32_t pcm_power(const int8_t *pcm, uint32_t bytes)
+{
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < bytes; ++i) {
+        int32_t v = pcm[i];
+        sum += (uint32_t)(v * v);
+    }
+#ifdef PLANT_PCM_POWER
+    (void)sum;
+    return bytes ? 1 : 0;           /* tests/test_pcm_paula.py: every sample equally loud */
+#else
+    return bytes ? sum / bytes : 0;
+#endif
+}
 
 void pcm_init(const int8_t *silence, uint8_t ntsc)
 {
@@ -166,6 +188,8 @@ static void stage_silence(struct staged *s, const struct pcm_chan *o, uint32_t r
 {
     s->loop.pcm = silent;
     s->loop.bytes = 4;
+    s->loop.power = 0;
+    s->nbase = PCM_SILENT;
     s->nper = period_of(o->step, rate);
     s->nvol = volume_of(o->shift);
 }
@@ -222,6 +246,7 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
                     continue;
                 }
                 s->action = START;
+                s->base = o->base;
                 uint32_t skip = ((o->pos >> 16) - PCM_HEADER) & ~1u;
                 if (skip >= s->cur.bytes) skip = s->cur.bytes - 2;
                 s->cur.pcm += skip;
@@ -241,6 +266,7 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
                     break;
                 }
                 if (r) {
+                    s->nbase = o->next;
                     s->nper = period_of(o->nstep, rate);
                     s->nvol = volume_of(o->nshift);
                     continue;
@@ -261,6 +287,7 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
             /* a start the field task has not taken yet still happens, with the latest latch */
             if (stage[c].action == START && next[c].action == LATCH && staged_seq != taken_seq) {
                 stage[c].loop = next[c].loop;
+                stage[c].nbase = next[c].nbase;
                 stage[c].nper = next[c].nper;
                 stage[c].nvol = next[c].nvol;
             } else {
@@ -281,7 +308,35 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
 
 static uint32_t fields_of(uint32_t bytes, uint16_t per)
 {
-    return bytes * per / field_clocks;
+    uint32_t n = bytes * per / field_clocks;
+    return n ? n : 1;
+}
+
+/* Current segment, independently of whether it has a physical voice. A displaced
+ * rotor can return at its current position; a one-shot never waits to play later. */
+static int in_loop(const struct chan *h, uint32_t field)
+{
+    return field >= h->anchor;
+}
+
+static uint32_t base_at(const struct chan *h, uint32_t field)
+{
+    return in_loop(h, field) && h->nbase != PCM_SILENT ? h->nbase : h->base;
+}
+
+static uint32_t score(const struct chan *h, uint32_t field)
+{
+    if (!h->active || h->suppressed == base_at(h, field)) return 0;
+    int loop = in_loop(h, field);
+    /* A field estimates the end only to a field: leave the one-shot's tail on its
+     * voice until the driver releases it. Never bring back an expired displaced one. */
+    uint32_t power = loop ? (h->nbase == PCM_SILENT ?
+                            (h->voice >= 0 ? h->cur.power : 0) : h->loop.power) : h->cur.power;
+    uint32_t vol = loop ? h->nvol : h->vol;
+#ifdef PLANT_PCM_SHIFT
+    vol = PCM_VOLUME;              /* tests/test_pcm_paula.py: the driver's shift ignored */
+#endif
+    return power * vol * vol;
 }
 
 uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
@@ -294,42 +349,106 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
             switch (s->action) {
             case START:
                 h->restart = 1;
+                h->active = 1;
+                h->suppressed = 0;
+                h->order = ++order;
                 h->cur = s->cur;
-                h->loop = s->loop;
+                h->base = s->base;
                 h->per = s->per;
                 h->vol = s->vol;
-                h->nper = s->nper;
-                h->nvol = s->nvol;
+                h->began = field;
+                h->anchor = field + fields_of(h->cur.bytes, h->per);
                 ++pcm_starts;
                 break;
             case LATCH:
-                if (h->voice >= 0) {
-                    /* taken at the end of the loop playing */
-                    if (field >= h->anchor && h->loop_fields)
-                        h->anchor += ((field - h->anchor) / h->loop_fields + 1) * h->loop_fields;
-                    h->loop = s->loop;
-                    h->nper = s->nper;
-                    h->nvol = s->nvol;
-                    h->loop_fields = fields_of(s->loop.bytes, s->nper);
-                    ++pcm_latches;
+                /* What is playing now stays until its next end, even without a voice. */
+                if (in_loop(h, field)) {
+                    h->cur = h->loop;
+                    h->base = h->nbase;
+                    h->per = h->nper;
+                    h->vol = h->nvol;
+                    h->began = h->anchor + ((field - h->anchor) / h->loop_fields) * h->loop_fields;
+                    h->anchor = h->began + h->loop_fields;
                 }
+                ++pcm_latches;
                 break;
             case RELEASE:
-                if (h->voice >= 0) ++pcm_releases;
-                h->voice = -1;
+                h->active = 0;
                 h->restart = 0;
                 break;
+            }
+            if (s->action == START || s->action == LATCH) {
+                h->loop = s->loop;
+                h->nbase = s->nbase;
+                h->nper = s->nper;
+                h->nvol = s->nvol;
+                h->loop_fields = fields_of(h->loop.bytes, h->nper);
             }
             s->action = NONE;
         }
     }
-    uint16_t held = 0;
+    /* One instance per sample. A newer play takes the old voice and restarts it;
+     * the older driver's instance must not reappear when that newer play ends. */
     for (uint16_t c = 0; c < PCM_CHANNELS; ++c)
-        if (chans[c].voice >= 0) held |= (uint16_t)(1u << chans[c].voice);
+        if (chans[c].suppressed != base_at(&chans[c], field)) chans[c].suppressed = 0;
+#ifndef PLANT_PCM_DUPLICATE
+    for (uint16_t c = 0; c < PCM_CHANNELS; ++c) {
+        struct chan *h = &chans[c];
+        if (!score(h, field)) continue;
+        for (uint16_t k = 0; k < PCM_CHANNELS; ++k) {
+            struct chan *old = &chans[k];
+            if (old->active && old->order < h->order && base_at(old, field) == base_at(h, field)) {
+                old->suppressed = base_at(old, field);
+                if (h->voice < 0 && old->voice >= 0) {
+                    h->voice = old->voice;
+                    h->restart = 1;
+                }
+                old->voice = -1;
+            }
+        }
+    }
+#endif
+    uint8_t selected[PCM_CHANNELS] = {0};
+    for (uint16_t n = 0; n < PCM_VOICES; ++n) {
+        int best = -1;
+        uint32_t loudest = 0;
+        for (uint16_t c = 0; c < PCM_CHANNELS; ++c) {
+            uint32_t level = score(&chans[c], field);
+#ifdef PLANT_PCM_LOUDEST
+            level = level ? PCM_CHANNELS - c : 0; /* channel order instead of loudness */
+#endif
+            if (!selected[c] && (level > loudest || (level && level == loudest &&
+                best >= 0 && chans[c].voice >= 0 && chans[best].voice < 0))) {
+                best = c;
+                loudest = level;
+            }
+        }
+        if (best < 0) break;
+        selected[best] = 1;
+    }
+#ifdef PLANT_PCM_LIMIT
+    for (uint16_t c = 0; c < PCM_CHANNELS; ++c) selected[c] = score(&chans[c], field) != 0;
+#endif
+    uint16_t held = 0;
+    for (uint16_t c = 0; c < PCM_CHANNELS; ++c) {
+        struct chan *h = &chans[c];
+        if (!selected[c] && h->voice >= 0) {
+            ++pcm_releases;
+            h->voice = -1;
+        }
+        if (h->voice >= 0) held |= (uint16_t)(1u << h->voice);
+    }
     uint16_t mask = 0;
     for (uint16_t c = 0; c < PCM_CHANNELS; ++c) {
         struct chan *h = &chans[c];
-        if (h->restart && h->voice < 0) {
+        if (!selected[c]) {
+            h->restart = 0;
+            continue;
+        }
+        if (h->voice < 0) {
+#ifdef PLANT_PCM_RETURN
+            if (!h->restart) continue; /* a displaced rotor never returns */
+#endif
             static const int8_t prefer[FM_VOICES] = {3, 2, 1, 0};
             for (uint16_t k = 0; k < FM_VOICES; ++k) {
 #ifdef PLANT_PCM_VOICE
@@ -338,34 +457,35 @@ uint16_t pcm_field(uint32_t field, struct fm_voice *voice)
                 if (!(held >> prefer[k] & 1)) {
                     h->voice = prefer[k];
                     held |= (uint16_t)(1u << prefer[k]);
+                    h->restart = 1;
                     break;
                 }
             }
         }
-        if (h->voice < 0) continue;
+        int loop = in_loop(h, field);
+        const struct pcm_sample *s = loop ? &h->loop : &h->cur;
+        uint16_t per = loop ? h->nper : h->per;
         struct fm_voice *v = &voice[(uint8_t)h->voice];
         v->channel = -1;
-        v->steps = 0;               /* a sample's command holds its field */
+        v->steps = 0;
         if (h->restart) {
-            h->restart = 0;
-            v->loop = h->cur.pcm;
-            v->bytes = (uint16_t)(h->cur.bytes > 0xfffe ? 0xfffe : h->cur.bytes);
+            uint32_t elapsed = field - (loop ? h->anchor : h->began);
+            uint32_t skip = elapsed * field_clocks / per;
+            if (loop) skip %= s->bytes;
+            if (skip >= s->bytes) skip = s->bytes - 2;
+            skip &= ~1u;
+            v->loop = s->pcm + skip;
+            v->bytes = (uint16_t)(s->bytes - skip);
             v->restart = 1;
-            h->anchor = field + fields_of(v->bytes, h->per);
-            h->loop_fields = fields_of(h->loop.bytes, h->nper);
+            h->restart = 0;
         } else {
-            if (field >= h->anchor) {
-                h->per = h->nper;
-                h->vol = h->nvol;
-            }
             v->loop = h->loop.pcm;
-            v->bytes = (uint16_t)(h->loop.bytes > 0xfffe ? 0xfffe : h->loop.bytes);
+            v->bytes = (uint16_t)h->loop.bytes;
             v->restart = 0;
         }
-        v->period = h->per;
-        v->volume = h->vol;
+        v->period = per;
+        v->volume = loop ? h->nvol : h->vol;
         mask |= FM_RESERVE(h->voice);
     }
     return mask;
 }
-

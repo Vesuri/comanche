@@ -25,7 +25,8 @@ extern uint8_t rt_sb_speaker;
 }
 
 // Voice v plays on Paula channel v: 0 and 3 left, 1 and 2 right. The FM re-hoster has the
-// voices no digital channel holds; a channel takes voice 3, 2, 1 or 0 while it plays
+// voices no digital sample holds; at most two distinct samples take voices, the loudest
+// after the driver's shift, preferring 3 and 2 while they play
 // (pcm_paula.c, FM_RESERVE), lent to it in the backend's terms (its commands at the next
 // vertical blank). The channels' samples are copied to PCM_POOL_BYTES of Chip, a bank at a
 // time (pcm386.c): the three banks of flight hold 287,113 bytes (MEASURED).

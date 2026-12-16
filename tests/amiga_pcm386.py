@@ -39,6 +39,7 @@ OUT = REPO / "tmp/amiga-pcm386"
 CAP, FIELDS = 4000, 150         # the run's last field without the flip; fields after it
 CHECK = "-DPCM386_CHECK"
 PLANTS = [("PCM_CONVERT", "a byte of every long left unconverted (pcm386.c convert)", "Chip bytes"),
+          ("PCM_BANK_POWER", "a sample's cached mean square changed (pcm386.c copy)", "power not its guest bytes"),
           ("PCM_OPEN", "a file open leaves the copies (pcm386.c pcm386_opened)", "Chip bytes"),
           ("PCM_GAP", "a bank placed over the copies there (pcm386.c gap)", "Chip bytes"),
           ("PCM_EVICT", "every copy taken as one the tables point to (pcm386.c evict)", "no stale copy dropped")]

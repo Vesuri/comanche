@@ -556,7 +556,8 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     banks (the dwords at DS:19F28h, 19F2Ch, 19F30h; MEASURED in the reference snapshots:
     in flight SND1, SPEAK1 and SPEAK0, 287,113 bytes). `src/platform/amiga/pcm386.c`
     copies a bank to a 320 KiB Chip pool at the first play from it, each sample signed
-    from a long-aligned address a longword at a time, into the pool's first gap that
+    from a long-aligned address a longword at a time, caching each sample's mean square
+    signed-byte power once per copy, into the pool's first gap that
     holds it (when none does, the copies of banks the tables no longer point to are
     dropped first, and the whole pool only when that is not enough), and copies it again
     at its next play after a file opens (the game decodes a bank's file into it with its
@@ -571,8 +572,15 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     changed queued sample is latched as the voice's loop, which Paula takes at the
     sample's end (a direct change of the next step counts, the rotor's pitch at
     (root, 1A892h)); a silent channel gives its voice back. Once a field the voices the
-    channels hold are fm_voice commands, voices 3, 2, 1 and 0 in channel order, taken
-    from the FM re-hoster only while a channel plays (`FM_RESERVE`, as X-Wing's effects).
+    channels hold are fm_voice commands, at most two distinct samples, preferring voices
+    3 and 2 (`FM_RESERVE`, as X-Wing's effects). Rank by the cached mean square times
+    the square of the channel's Paula volume (32 >> shift); keep existing voices on a
+    tie. A newer instance of the same sample takes and restarts its existing voice,
+    suppressing the older instance until its next play or a different queued sample.
+    A displaced channel's segment and queue still advance: the rotor yields to louder
+    samples and returns at its current position; an expired one-shot cannot return.
+    An already playing one-shot keeps its tail until the driver releases it, since the
+    end estimate has field precision (owner's allocation rules, 2026-12-16).
     The speaker off silences them; the hand-back clears them. A
     departure from the original's output: no echo ring or output table, each channel at
     the mix's half scale. In live builds the mixer's twin no longer mixes: it skips to
@@ -581,10 +589,16 @@ core, `cputype 386`, its default S3 Trio) is the ground truth.
     its exits, the output half and the ring excepted; its plant leaves the ring count
     behind). `make t-pcm` runs the channels' logic on the host: on a synthetic driver
     against a model of Paula and the field task (a loop, a one-shot, a queue, a replay,
-    three channels, a clear; PAL and NTSC), and on the driver's calls recorded in the host
+    three channels competing by loudness and shift for two voices, the rotor yielding
+    and returning, repeated samples sharing and restarting one voice, a clear; PAL and
+    NTSC), and on the driver's calls recorded in the host
     lockstep of m04-attract-external and m05-attract-cockpit (111 and 198 blocks: each
-    play a start, each queue a latch); `make t-sab-pcm` catches four plants (the
-    prediction, the latch, the release, the voices).
+    play a start, each queue a latch); `make t-sab-pcm` catches ten plants (the
+    prediction, latch, release, voice assignment, sample power, two-voice limit,
+    loudness ranking, shift, return and repeated-sample suppression). The Chip check
+    also compares cached power with the guest bytes and catches a wrong-cache plant.
+    `make t-pcm-battle` counts the sample reservations and music voices field by field
+    on the mission/rockets route; [feasibility](feasibility.md#digital-samples-and-music-step-14).
   - Sound during disk I/O (after X-Wing's 00183a9): each dos.library call runs in an I/O
     window, which hands the VERTB and SOFTINT vectors back to Exec (`Comanche.cpp`
     beginIO). The window's vertical blank server counts the field, runs

@@ -1,6 +1,6 @@
 /* The game's digital channels on Paula (open work 16o; docs/translator-design.md, Sound):
- * the three channels the Sound Blaster mixer (root, 06AB0h) mixes, each played on a
- * Paula voice of its own from the samples' Chip copies, with no mixing. The channels'
+ * the three channels the Sound Blaster mixer (root, 06AB0h) mixes, the two loudest
+ * distinct samples played from their Chip copies, with no mixing. The channels'
  * state is read at each DSP block (the IRQ 7 handler starts the next block, then calls
  * the mixer), where the driver's plays and queues show against the state the mixer's
  * last call left (pcm_block); once a field the voices they hold are given as fm_voice
@@ -14,6 +14,7 @@
 #include "fm_paula.h"
 
 #define PCM_CHANNELS 3
+#define PCM_VOICES 2                /* leave at least two Paula voices for music */
 #define PCM_SILENT 0x417au          /* the driver's silent sample (root, 417Ah): step 0 */
 #define PCM_BLOCK 2048u             /* samples a mixer call: half the DMA buffer */
 #define PCM_HEADER 4u               /* a sample's length and step words; its bytes follow */
@@ -31,7 +32,11 @@ struct pcm_chan {
 struct pcm_sample {
     const int8_t *pcm;
     uint32_t bytes;
+    uint32_t power;                 /* mean square of the signed bytes, before the shift */
 };
+
+/* Once per sample when its bank is copied; bytes <= 65530 (the length word's payload). */
+uint32_t pcm_power(const int8_t *pcm, uint32_t bytes);
 
 /* The platform's copies (Audio.cpp, the banks in Chip): the sample at DS offset `base`
  * with length word `lim`; 0 when there is none to play (no bytes after the header). It
@@ -48,8 +53,9 @@ void pcm_block(const struct pcm_chan ch[PCM_CHANNELS], uint32_t rate, pcm_resolv
 /* Every channel silent and its voice given back (an I/O window, the hand-back). */
 void pcm_clear(void);
 /* The field task, `field` the field count: fills voice[v] for each Paula voice a channel
- * holds (voices 3, 2, 1, 0 in that order of preference) and returns their FM_RESERVE
- * mask for fm_field. */
+ * holds (voices 3, 2 preferred) and returns their FM_RESERVE mask for fm_field. At most
+ * PCM_VOICES distinct samples, by power with the channel's shift applied. A repeated
+ * sample restarts its existing voice; a displaced channel remains eligible to return. */
 uint16_t pcm_field(uint32_t field, struct fm_voice *voice);
 /* Diagnostics: blocks seen, voice starts, latches and voices given back taken by the
  * field task; each channel's decision at the last block. */

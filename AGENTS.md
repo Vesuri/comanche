@@ -27,7 +27,9 @@ the game without the reference, on the host and on the 68030 model (`make t-live
 `make t-amiga-live386`); the A1200 image shows it from the takeover, a frame equal to the
 reference's logo (`make smoke`). The first target profile is measured, and the VGA model's direct path and the flags at
 the poll points cut its costs (`docs/feasibility.md`). The keyboard reaches the game
-through port 60h and IRQ1, and the music and the Sound Blaster's three channels play on Paula.
+through port 60h and IRQ1, and the music and Sound Blaster samples play on Paula; at
+most two distinct samples borrow voices, ranked by cached loudness and the driver's
+shift (step 14).
 The joystick reaches the game through the gameport's model, port 201h, from port 2
 (digital, or analog with a throttle); the 1992 release has no mouse. Step 13's lockstep is
 clean over all twenty-six milestones, the keys, the joystick, the abort's roster file and

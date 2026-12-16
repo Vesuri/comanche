@@ -52,6 +52,7 @@ help:
 	@echo 'make sound-reference milestone runs with the OPL log (ref/dosbox/runs/sound-*)'
 	@echo 'make t-fm           the FM re-hoster against Nuked OPL on them; t-sab-fm its plants'
 	@echo 'make t-pcm          the digital channels on Paula against the driver and the original; t-sab-pcm'
+	@echo 'make t-pcm-battle   P7 battle: at most two sample voices, and the music voice census'
 	@echo 'make t-gameport     the gameport model against the joystick references; t-sab-gameport'
 	@echo 'make t-file-buffer  the files' read-ahead against dos.library's semantics; t-sab-file-buffer'
 	@echo 'make t-vga386       the VGA model: the shown rows over the game mode set; t-sab-vga386'
@@ -381,6 +382,12 @@ t-pcm: host386
 	$(call RUN,pcm-paula,python3 tests/test_pcm_paula.py,$(PCM_IN))
 t-sab-pcm: host386
 	$(call RUN,sabotage-pcm-paula,python3 tests/test_pcm_paula.py --sabotage,$(PCM_IN))
+# P7's battle route: sample reservations and the music voices on every field.
+.PHONY: t-pcm-battle
+BATTLE_IN = $(SMOKE386_IN) --input tools/pcm_battle.py --input tools/perf_flight.py \
+	--input manifest/perf-tools.sha256
+t-pcm-battle: amiga
+	$(call RUN,pcm-battle,sh -c 'python3 tools/pcm_battle.py --self-test && python3 tools/pcm_battle.py tmp/pcm-battle',$(BATTLE_IN))
 # The gameport (step 14): the model against the joystick milestones' recorded 201h (make host-ref).
 GAMEPORT_IN = --input src/runtime386/gameport386.c --input src/runtime386/gameport386.h \
 	--input ref/dosbox/runs/host-m13-joystick --input ref/dosbox/runs/host-m14-flightstick \

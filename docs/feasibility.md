@@ -275,6 +275,52 @@ image 1.5%, poll checks 1.3%), the c2p 5.7%, interrupt transitions 2.2%.
 | the sound banks' copy to Chip RAM (`pcm386.c`) | 2.2% | all in captures 0 (459,360 bytes, 15.0% of the capture: about 15 fields) and 5 (74,580 bytes), about 33 units a byte, byte stores into Chip RAM; INFERRED from the sizes, SND1 once and SPEAK1 twice in capture 0 and SND1 after the switch's opens (a bank is copied again at its next play after any file open) |
 | VGA string ops and word stores (`rt_vga_string`, `rt_vga_st16`) | 1.7%, 0.9% | 55 and 51 a field |
 
+## Digital samples and music (step 14)
+
+The driver's three digital channels compete for at most two Paula voices (owner,
+2026-12-16). Each sample's mean square signed-byte power is cached once at its bank's
+Chip copy (`pcm386.c`); the allocator ranks that power times the square of the channel's
+volume (32 >> shift), keeping existing voices on ties. Replaying a sample on another
+channel takes and restarts its existing voice and suppresses the older instance. A
+quieter loop yields while two louder samples play and resumes at its current position;
+a displaced one-shot that expired cannot start late. The driver and its mixer state
+are untouched.
+
+**Method.** `make t-pcm-battle` (`tools/pcm_battle.py`) runs on the cycle-exact 50 MHz
+68030 of the profile, with the emulator verified against `manifest/perf-tools.sha256`.
+The test image's `KEYS` follows the m07–m10 menu route: Enter at field 1600, Up at 1900
+and 2000, Enter at 2100, 2500, 2900, 3300 and 3900; X at 4900 selects rockets; Space
+every 50 fields from 4950 to 5900, twenty times. Two debugger taps on every field
+4900–6200 count the reservations passed to `fm_field` and the nonzero, unreserved
+music commands passed to `po_field`. The masks must agree. The tool requires every
+field, all keys and releases, the mission's file opens and an explicit end. Its
+self-test plants missing events and completion, a third sample voice and lost music.
+The first through last Space inclusive is the firing window (951 fields); the next
+300 fields are the after window. This counts commanded voices, not music quality or
+frame speed.
+
+MEASURED 2026-12-16, the same route on the preserved pre-change test image (0364501's
+source) and the new allocator; the measured image hashes are pinned in
+`manifest/pcm-battle.tsv`, also recorded with the emulator hash in each run's ignored
+`voices.json`. The original census reported 2.39 sample voices
+on average, three in half the fields, 1.4 music voices while firing and 1 afterward.
+
+| Voice count | Pre-change image | Two sample voices |
+|---|---:|---:|
+| Sample voices, mean | 2.406 | 1.887 |
+| Sample voices, maximum | 3 | 2 |
+| Fields with three sample voices | 671 | 0 |
+| Music voices while firing, mean | 1.652 | 2.102 |
+| Music voices after firing, mean | 1.177 | 2.000 |
+
+`make t-pcm` checks byte playback, periods, shifts and queues against a Paula model on
+PAL and NTSC, the allocation rules, and the original driver's recorded calls in the
+m04 and m05 locksteps. `make t-sab-pcm` catches ten plants, including one per new rule.
+`make t-amiga-pcm386` independently checks every resolved sample's cached power against
+its unsigned guest bytes, alongside its Chip bytes; `make t-sab-amiga-pcm386` catches
+five plants including the wrong cached power. `make smoke` checks the live image,
+keyboard, joystick, sound and reference logo; `make t-fm` keeps the FM fidelity bars.
+
 ## The meter (step 16a)
 
 **Instrument.** `tools/perf_meter.py OUT --arm NAME EXE ELF ...` runs each arm twice side by

@@ -14,8 +14,8 @@ playing; the period and volume always) to a model of Paula's voices, each a loop
 AUDxLEN words from AUDxLC at AUDxPER colour clocks a sample. Every sample is tagged; the
 bytes heard on a channel's voice must be its samples in the driver's order: a looping
 sample end to end with no gap and no restart, a one-shot once and then silence, a queued
-sample straight after the one before, a played sample from its start; each channel on
-its own voice (3, 2, 1 in that order), the voice back to the music once the driver shows
+sample straight after the one before, a played sample from its start; at most two distinct samples, the loudest after the driver
+shift on voices 3 and 2, a displaced loop returning, a repeated sample restarting one voice, the voice back to the music once the driver shows
 the channel silent; the period from the step and the volume from the shift. PAL and
 NTSC.
 
@@ -62,7 +62,7 @@ class Chan(C.Structure):
 
 
 class Sample(C.Structure):
-    _fields_ = [("pcm", C.c_void_p), ("bytes", C.c_uint32)]
+    _fields_ = [("pcm", C.c_void_p), ("bytes", C.c_uint32), ("power", C.c_uint32)]
 
 
 class Step(C.Structure):
@@ -85,6 +85,8 @@ def build(plant: str | None) -> C.CDLL:
                     f"-I{SRC}", f"-I{SRC.parents[1] / 'audio'}", "-o", str(out), str(SRC / "pcm_paula.c")],
                    check=True)
     lib = C.CDLL(str(out))
+    lib.pcm_power.argtypes = [C.c_void_p, C.c_uint32]
+    lib.pcm_power.restype = C.c_uint32
     lib.pcm_init.argtypes = [C.c_void_p, C.c_uint8]
     lib.pcm_block.argtypes = [C.POINTER(Chan), C.c_uint32, RESOLVE]
     lib.pcm_field.argtypes = [C.c_uint32, C.POINTER(Voice)]
@@ -152,6 +154,7 @@ class Rig:
             n = len(self.chip_bytes(base))
             out[0].pcm = C.addressof(buf)
             out[0].bytes = n
+            out[0].power = sum((x - 128) ** 2 for x in self.chip_bytes(base)) // n if n else 0
             return 1 if n >= 2 else 0
         self.resolve = RESOLVE(resolve)
         self.driver = Driver(samples)
@@ -165,6 +168,7 @@ class Rig:
         self.heard = [[] for _ in range(4)]   # per voice: (field, base, offset) heard, volume > 0
         self.masks = []
         self.actions = []
+        self.commands = []
 
     def chip_bytes(self, base: int) -> bytes:
         data = self.samples[base]
@@ -190,6 +194,8 @@ class Rig:
             v[k].loop = None
         mask = self.lib.pcm_field(self.field, v)
         self.masks.append(mask)
+        self.commands.append({k: (self.addr_of(v[k].loop), v[k].restart, v[k].volume)
+                              for k in range(4) if mask >> (12 + k) & 1})
         for k in range(4):
             if not mask >> (12 + k) & 1:
                 vo = self.voices[k]
@@ -297,17 +303,70 @@ def synthetic(lib_of, mode: int) -> list[str]:
     if rig.voices[3]["vol"] != 16 and rig.masks[-1]:
         bad.append(f"replay: volume {rig.voices[3]['vol']}, want 16 at shift 1")
 
-    # three channels: voices 3, 2, 1 in channel order; one ends and gives its voice back
+    # Three channels, only the two loudest; after B ends the rotor returns.
     rig = Rig(lib_of(), mode, samples)
     rig.run(120, {2: [lambda d: d.play(2, R, 0xC000, 2, True), lambda d: d.play(0, A, 0xFFFF, 0, True),
                       lambda d: d.play(1, B, 0x8000, 0, False)]})
-    seen = {m for m in rig.masks}
-    if (1 << 15 | 1 << 14 | 1 << 13) not in seen or rig.masks[-1] != (1 << 15 | 1 << 13):
-        bad.append(f"three channels: masks {sorted(seen)}, last {rig.masks[-1]:#x} (want 3, 2, 1, then 3, 1)")
-    for k, base in ((3, A), (2, B), (1, R)):
-        got = {b for _, b, _ in rig.heard[k]} - {SILENT}
-        if got != {base}:
-            bad.append(f"three channels: voice {k} heard {sorted(map(hex, got))}, want {base:#x}")
+    if max(m.bit_count() for m in rig.masks) > 2:
+        bad.append("limit: more than two sample voices")
+    heard = lambda k: {b for _, b, _ in rig.heard[k]} - {SILENT}
+    if heard(3) != {A} or heard(2) != {B, R} or heard(1) or heard(0):
+        bad.append(f"loudest/return: heard {[heard(k) for k in range(4)]}, want A and B then R on two voices")
+
+    # Stop a looping channel explicitly, before its sample ends (release control).
+    rig = Rig(lib_of(), mode, samples)
+    rig.run(30, {0: [lambda d: d.play(0, S, 0xFFFF, 0, True)],
+                 10: [lambda d: d.play(0, SILENT, 0, 0, False)]})
+    if rig.masks[-1]:
+        bad.append("release: explicitly stopped loop keeps a voice")
+
+    # Known powers, independent of the player: a longer, quieter sample must lose to
+    # two short loud ones, regardless of channel order; shift 2 reverses their rank.
+    shaped = {A: bytes([132, 124]) * 20000, B: bytes([160, 96]) * 4000,
+              R: bytes([144, 112]) * 362, S: bytes([140, 116]) * 10000}
+    rig = Rig(lib_of(), mode, shaped)
+    rig.run(20, {0: [lambda d: d.play(0, A, 0x8000, 0, True),
+                     lambda d: d.play(1, B, 0x8000, 2, True),
+                     lambda d: d.play(2, R, 0x4F00, 0, True)]})
+    sounding = {cmd[0][0] for cmd in rig.commands[-1].values()}
+    if sounding != {B, R}:
+        bad.append(f"loudest: heard {sounding}, want B and R over quiet long A")
+    rig.run(30, {20: [lambda d: d.play(1, B, 0x8000, 3, True)]})
+    # B's effective amplitude 4 ties A. Replace A with amplitude 12, so shift matters.
+    rig.run(20, {50: [lambda d: d.play(0, S, 0x8000, 0, True)]})
+    sounding = {cmd[0][0] for cmd in rig.commands[-1].values()}
+    if sounding != {S, R}:
+        bad.append(f"shift: heard {sounding}, want S and R over attenuated B")
+    # A queued louder sample must re-enter even when the channel lost its voice.
+    rig.run(180, {70: [lambda d: d.queue(1, B, 0x8000, 0)]})
+    if B not in {cmd[0][0] for cmd in rig.commands[-1].values()}:
+        bad.append("queue without voice: louder queued sample never returns")
+
+    # Rotor starts alone, yields to two loud one-shots and returns without a new play.
+    rig = Rig(lib_of(), mode, samples)
+    rig.run(180, {0: [lambda d: d.play(2, R, 0x4F00, 3, True)],
+                  20: [lambda d: d.play(0, A, 0xFFFF, 0, False),
+                       lambda d: d.play(1, B, 0x8000, 0, False)]})
+    sounding = [{cmd[0][0] for cmd in cs.values()} for cs in rig.commands]
+    if sounding[10] != {R} or {A, B} not in sounding[20:80] or sounding[-1] != {R}:
+        bad.append(f"rotor: did not yield and return ({sounding[10]}, {sounding[30]}, {sounding[-1]})")
+
+    # Same sample on a second channel: retain the old voice and restart from zero.
+    # The older instance must not return, even though the driver still loops it.
+    rig = Rig(lib_of(), mode, samples)
+    rig.run(140, {0: [lambda d: d.play(0, S, 0xFFFF, 0, True)],
+                  20: [lambda d: d.play(1, S, 0xFFFF, 0, False)]})
+    repeated = [(k, cs[3]) for k, cs in enumerate(rig.commands) if 3 in cs and cs[3][1]]
+    if max(m.bit_count() for m in rig.masks) != 1 or len(repeated) != 2 or repeated[1][1][0] != (S, 0):
+        bad.append(f"duplicate: want one voice, restarted at zero; restarts {repeated[:4]}")
+    if rig.masks[-1]:
+        bad.append("duplicate: older instance reappeared after the newer ended")
+    # A different queued sample ends that suppression; queueing S again is a new
+    # instance and must be eligible too, without an explicit driver play.
+    rig.run(100, {140: [lambda d: d.queue(0, A, 0xFFFF, 0)]})
+    rig.run(120, {240: [lambda d: d.queue(0, S, 0xFFFF, 0)]})
+    if {cmd[0][0] for cmd in rig.commands[-1].values()} != {S}:
+        bad.append("duplicate: a later queued instance stays suppressed")
 
     # pcm_clear (a DSP halt): every voice back; the next block starts what plays
     rig = Rig(lib_of(), mode, samples)
@@ -462,11 +521,24 @@ PLANTS = [
     ("PCM_LATCH", "a queued sample never latched"),
     ("PCM_RELEASE", "a silenced channel keeps its voice"),
     ("PCM_VOICE", "every channel on voice 3"),
+    ("PCM_POWER", "all samples have the same power"),
+    ("PCM_LIMIT", "all three channels take voices"),
+    ("PCM_LOUDEST", "channel order instead of loudness"),
+    ("PCM_SHIFT", "volume shifts ignored in ranking"),
+    ("PCM_RETURN", "a displaced sample cannot return"),
+    ("PCM_DUPLICATE", "a repeated sample takes another voice"),
 ]
 
 
 def check(plant: str | None, quiet: bool) -> list[str]:
     bad = []
+    power_lib = build(plant)
+    for values in ([], [-128] * 65530, [0] * 700, [-32, 16, 0, 127], [1, -1] * 55):
+        buf = (C.c_int8 * len(values))(*values)
+        want = sum(x * x for x in values) // len(values) if values else 0
+        got = power_lib.pcm_power(buf, len(values))
+        if got != want:
+            bad.append(f"sample power: {got}, want mean square {want}")
     for mode in (0, 1):
         bad += [f"{'NTSC' if mode else 'PAL'} {b}" for b in synthetic(lambda: build(plant), mode)]
     lib = build(plant)
