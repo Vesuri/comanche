@@ -74,15 +74,58 @@ flight takes 206 ms, the load 5.4 s, the title's flight 41 ms, the demo's view s
 0.94 s (the original's 0.1 s), the pilot selector's cursor 0.08 s (the original's 20 ms)
 and the main menu's 0.10–0.12 s (MEASURED, every step's A/B in
 [feasibility](feasibility.md#the-steps-a-b)). The owner's plan of 2026-12-03 (16r–16x)
-is done; no step is queued. A next step is priced by the profile window, and a native
-twin after the translator and runtime changes that compete for its prize (port plan F9).
-It keeps its fidelity gates green with a new plant caught, and is judged by the meter
-against its parent's image (`tools/perf_meter.py`) and the profile window again
+is done. Price each new step from the profile. Consider a native twin after the
+translator and runtime paths that compete for the same gain (port plan F9).
+Keep its fidelity gates green, catch a new plant, and measure against its parent's image
+with the meter (`tools/perf_meter.py`) and the profile window
 (`tools/perf_flight.py --after-open DEMO1.SC --captures 8`). The window after 16w
 (MEASURED, fields 1,138–1,938, 93 flips): the terrain twin (`hle_terrain`) 36.3%, the
 field task (`amiga386_field`) 10.2%, the c2p 8.9%, `rt_vga_string` 4.6%, the sort twin
 about 3.6%, the sky twin 2.5%, `plat_now` 2.4%, `vga_status_at` 1.8%, `rt_out16` 1.6%;
 generated code 16.9% (the guest's own routines, the largest 2.9%).
+
+**Opening cockpit flight.** MEASURED on `efb55c0`'s A1200 test image and the pinned
+cycle-exact 50 MHz 68030. Captures 1 and 2 of `tools/perf_flight.py OUT --after-open
+DEMO1.SC --fields 100 --captures 3` cover the steady window at fields 1,254–1,454,
+before `CONSOL5S.PCX`. They contain 198 complete fields and 19 display handoffs.
+The median gap between handoffs within each capture is 220 ms. Aim first for 200 ms.
+
+1. **Build a cockpit A/B meter.** Extend `tools/perf_meter.py` to time the same guest
+   flips in both images, initially flips 10–25 after `DEMO1.SCR`. Verify the window
+   is after the banks are ready and before `CONSOL5S.PCX` opens. Count actual display
+   handoffs and report the mean and median gaps as well as the time for the matched
+   flips. Run two parent and two candidate trials per change on the same preset.
+   Prototype a change once its profile price is at least twice the measured noise
+   (F9), and keep it only if the matched A/B confirms a gain above that threshold.
+2. **Simplify terrain draw setup.** At roughly 8,460 spans per displayed frame,
+   draw setup, including stub decoding, takes 11.9% of the steady window and the
+   row-writing loops take 2.7%.
+   In `src/hle386/terrain.s`'s `TR_DRAW`, price caching the biased row destination
+   and column bits in the decoded-stub table. Preserve generation invalidation,
+   guest stack writes, row wrap, and poll exits. Run the terrain boundary oracle,
+   a row-wrap plant, and the affected cockpit and Detail locksteps.
+3. **Measure repeated map cells.** Map stepping, projection, and the horizon
+   compare take 11.8%, with roughly 33,000 probes per displayed frame. Count adjacent
+   probes of the same cell on each half of the march. If the savings justify a
+   guard, try reusing the map height within an uninterrupted slice. Check aliases,
+   re-read after a poll exit, and preserve projection and comparison order. Check
+   both scan directions, coordinate wrap, and interrupt exits with the terrain oracle.
+4. **Convert narrower spans.** The display field task and c2p take 16.9%. Count
+   changed 32-pixel groups in successive cockpit frames and track pending changes
+   per bitmap. If the skipped conversion pays for the comparisons and extra calls,
+   send 32-pixel-aligned spans from `platform386.c` through `DisplayQueue` to the
+   existing c2p. Compare all 320×240 pixels and the palette on both bitmaps through
+   a view switch, then run `make smoke`.
+5. **Narrow the VGA string path.** `rt_vga_string` takes 5.8%. Count copies by guest
+   site, length, plane mask, and write mode. If short forward single-plane copies
+   dominate, prototype a guarded path in `src/runtime386/entry386.s` that skips
+   the generic plane loop and copy setup. Check destination bytes, VGA latches,
+   and final guest registers against the current path and DOSBox-X. Reprofile the
+   panel scaler at (root, 171AFh) and the view copy at (root, 0929Bh) before deciding
+   whether either warrants a native twin.
+
+Reprofile the same cockpit window after each accepted change to price the next item.
+
 - not now (owner, 2026-12-03: the title is fine after 16q's first field,
   [feasibility](feasibility.md#the-steps-a-b)), measured and not built: the logo's
   rise is a CRTC scroll (MEASURED: 152 flips over fields 304–546 alternate the two pages
@@ -95,7 +138,8 @@ generated code 16.9% (the guest's own routines, the largest 2.9%).
   bitmaps' changes), the scroll 21.2 against 83.3, the hover 85.0 against 88.9; with
   changed 32-pixel column spans 17.5 row-equivalents a frame (spans in today's path:
   55.5). Both leave the unchanged-row compare (9.3% of the title); marks from the VGA
-  model's writes would replace it. The flight changes every row and gains nothing.
+  model's writes would replace it. Whole-row caching saves no row conversions in
+  the flight, where every row changes.
 - not now: asynchronous IRQ0 (the owner's condition of 2026-11-20: the poll checks cost
   1.8% of the flight, 3.5% of the load, below the items above); the sound's synthesis
   and channels (2.2% of the 0.1 image's flight); the title's retrace wait (17.9%, a wait
