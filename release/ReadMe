@@ -145,14 +145,8 @@
  History:
  --------
  version 0.6 (16.12.2026):
- - the opening chord starts together, without the stray high beep
- - the music's melody keeps playing when many notes sound at once
- - every drum hit in the music plays
- - noisy instruments in the music sound less repetitive
- - the loudest sound effects take priority, and quiet tails stop early
-   so more music can be heard during combat
- - the opening cockpit flight took 4.7% less time over 15 frame intervals
-   in the benchmark on an emulated A1200 with a 50 MHz 68030
+ - Music starts more cleanly and is easier to hear during combat.
+ - Faster cockpit rendering in the opening demo.
 
  version 0.5 (11.12.2026):
  - the music keeps an even tempo: notes start on the beat instead of
